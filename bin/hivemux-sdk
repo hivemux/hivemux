@@ -476,6 +476,9 @@ def go_back(sid, argv, carry=None):
     # 여기로 보내 끝없이 돈다
     if sid:
         os.environ["HIVEMUX_BACK"] = sid
+    if os.environ.get("TMUX_PANE"):
+        # the key's no longer: early() and the status line find the account again (the mod sets it at start)
+        tmux("set", "-pu", "-t", os.environ["TMUX_PANE"], "@hivemux-mod-account")
     hc = os.path.join(HERE, "hivemux-claude")
     os.execv(hc, [hc, *args])
 
@@ -1607,6 +1610,10 @@ async def run(argv):
     os.environ["HIVEMUX_SDK"], os.environ["HIVEMUX_SDK_FOR"] = "1", sid
 
     key = os.environ.get("HIVEMUX_SDK_KEY_ACCOUNT", "")
+    if pane:
+        # the account the status line shows for this pane; no mod reads the pane's inbox here (bin/hivemux-mod)
+        tmux("set", "-p", "-t", pane, "@hivemux-mod-account", key or "default")
+        tmux("set", "-pu", "-t", pane, "@hivemux-mod")
     if sid:
         settle(sid)     # back here after a way back: go on with the SDK conversation unless Claude Code answered
                         # 돌아갔다가 다시 옴: Claude Code 가 답하지 않았으면 SDK 대화를 이어 간다
@@ -1668,7 +1675,7 @@ async def run(argv):
     # 답은 입력창 위에 찍힌다
     st = {"total": 0.0, "conn_cost": 0.0, "first": bool(intro), "busy": False, "t0": 0.0, "doing": "", "back": False, "done": False,
           "switch": False, "img": 0, "pasted": {}, "ctx": 0, "ctx_first": 0, "diet": "", "diet_before": 0,
-          "diet_start": False, "next": None, "clear": False, "asked": [], "shown": [], "client": None,
+          "diet_start": False, "diet_held": False, "next": None, "clear": False, "asked": [], "shown": [], "client": None,
           "verb": DOING[0], "tokens": {}, "interrupted": False, "model": model_name(model[0]),
           "bash": False, "bash_ctx": [], "pastes": {}, "sel": 0, "menu_for": None, "flash": ("", 0.0), "cc_at": 0.0,
           # background work running now (shells, subagents): task id -> (type, what it does)
@@ -2193,7 +2200,10 @@ async def run(argv):
         elif st["bash"]:
             s = f"{PINK}! for bash mode{GRAY} · " + tr("이 폴더에서 셸 명령을 돌립니다", "runs a shell command in this folder")
         else:
+            # a diet held while this window is read says so, else it looked stuck / 읽는 동안 미룬 다이어트는 그렇다고 보인다. 아니면 멈춘 듯했다
+            held = st["diet_held"] and st["diet"] == "pending"
             parts = ([mode()] if mode() else []) + ([bg_part()] if st["bg"] else []) \
+                + ([f"{TEAL}" + tr("다이어트 대기 · 이 창을 떠나면 시작", "Diet waiting · starts once you leave this window")] if held else []) \
                 + [f"{GRAY}API · {st['model'] or tr('기본 모델', 'default model')}"]
             if st["ctx"]:
                 parts.append(f"{GRAY}{st['ctx'] // 1000}K")
@@ -2510,10 +2520,17 @@ async def run(argv):
             if st["busy"] or session.app.current_buffer.text:
                 continue
             if st["diet"] in ("pending", "go"):
+                # once asked to wrap up its background work it was told the notes request comes when that work is
+                # over, and the window said so: held for a reader then, it waited on with nothing to say why
+                # (bin/hivemux-team on_stop does the same for Claude Code)
+                # 배경 작업을 마무리하라고 한 뒤에는 그 일이 끝나면 노트 요청이 온다고 말했고 창에도 보였다: 그때 읽는
+                # 사람 때문에 미루면 아무 말 없이 계속 기다렸다 (Claude Code 는 bin/hivemux-team on_stop 이 같게 한다)
                 try:
-                    held = st["diet"] == "pending" and pane and team_module().watched(pane)
+                    held = (st["diet"] == "pending" and not st["wrap"][1] and pane
+                            and team_module().watched(pane))
                 except Exception:
                     held = False
+                st["diet_held"] = bool(held)
                 if not held and st["bg"]:
                     # background work left: asked to wrap it up, once more after a while, then it waits (a server
                     # kept in a background shell would have it asked forever), as for Claude Code (bin/hivemux-team wrap_up)

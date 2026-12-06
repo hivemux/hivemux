@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- A diet that had asked Claude to wrap up its background work no longer waits on while you keep that window in
+  front of you: Claude was told the notes request would come once the work was over, and it waited with nothing
+  saying why (API terminal and Claude Code alike). In the API terminal a diet held for a reader now says so on the
+  mode row: "Diet waiting · starts once you leave this window".
+- Teams: a role told mid-turn to stop for a fresh start (its conversation past its line) now gets it right away.
+  If you had once typed into that role's window, the fresh start waited for you to look at it again, and the role
+  sat idle meanwhile (one waited four and a half hours). Its last answer is shown again after the fresh start.
+- Teams: a role that waits on a teammate writes "Waiting: <role> — <what> (since 14:10)" in its notes, and when the
+  wait passes 15 minutes while that teammate has rested 10, hivemux tells the teammate (at most three times, an
+  hour apart; the lead when no such role exists). It is read by code, so it costs nothing until someone is told.
+  The lead also carries requests it has not answered yet through a fresh start. One team stood still for hours:
+  a role waited on a commit nobody told it about, another on a question that was never sent.
+- Teams: a fresh start held for you no longer comes in the middle of your talk with that role, an answer you were
+  reading is shown again after a fresh start that did not wait, and one held up by text left in the prompt now
+  starts once the prompt is clear, however long that takes.
+- Moving before the usage limit no longer lights a "done" on every Claude it asks to write down its work: that
+  answer is for hivemux, so a Claude that was resting goes back to resting. One that had an answer you had not
+  read stays done.
+- The status line names the account the Claude in front of you runs on. While it has not moved yet it says so
+  ("◉ default → jijh-api"); before, it named the account it would move to, as if it had already moved.
 - German: the screens now say "Konto" like the docs, instead of mixing "Account" and "Konto".
 
 ## 0.1.107 — 2026-12-04

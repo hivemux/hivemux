@@ -367,6 +367,16 @@ case "$event" in
     ;;
   UserPromptSubmit|PermissionDenied)
     [ "$event" = UserPromptSubmit ] && locked "touched$TMUX_PANE" t set -pu -t "$TMUX_PANE" @claude_touched   # a new turn / 새 턴
+    # hivemux's own wrap-up request (bin/hivemux-account early, @hivemux-wrap-key): its answer is not news, so the
+    # turn ends in the state it found (@claude_quiet). Twenty Claudes asked at once showed twenty "done"
+    if [ "$event" = UserPromptSubmit ]; then
+      q=""; wk="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-wrap-key 2>/dev/null)"
+      if [ -n "$wk" ] && [ "$wk" = "$(python3 "$(dirname "$0")/hivemux_type.py" key "$(field prompt | head -c 400)" 2>/dev/null)" ]; then
+        q="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @claude_state 2>/dev/null)"
+        t set -pu -t "$TMUX_PANE" @hivemux-wrap-key
+      fi
+      if [ -n "$q" ]; then t set -p -t "$TMUX_PANE" @claude_quiet "$q"; else t set -pu -t "$TMUX_PANE" @claude_quiet; fi
+    fi
     # the user typed into a team role's window: its open questions count as answered (bin/hivemux-team)
     # 사용자가 팀 역할 창에 입력함: 그 역할의 열린 질문은 답한 것으로 (bin/hivemux-team)
     [ "$event" = UserPromptSubmit ] && [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ] &&
@@ -478,7 +488,9 @@ case "$event" in
       [ "$bga" -eq 0 ] 2>/dev/null && teamlog states.log shell
     else
       t set -pu -t "$TMUX_PANE" @claude_bg; t set -wu -t "$TMUX_PANE" @claude_bg
-      t set -pu -t "$TMUX_PANE" @claude_bg_what; t set -pu -t "$TMUX_PANE" @claude_bg_cpu; state done
+      t set -pu -t "$TMUX_PANE" @claude_bg_what; t set -pu -t "$TMUX_PANE" @claude_bg_cpu
+      q="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @claude_quiet 2>/dev/null)"; t set -pu -t "$TMUX_PANE" @claude_quiet
+      if [ "$q" = idle ]; then state idle; else state done; fi
     fi
     # Agent SDK (bin/hivemux-sdk): no diet nor names, they type into Claude Code's prompt
     # Agent SDK (bin/hivemux-sdk): 다이어트도 이름도 없다. Claude Code 입력창에 치는 것들이다

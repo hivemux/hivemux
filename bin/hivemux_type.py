@@ -132,6 +132,7 @@ if __name__ == "__main__":
     #   python3 hivemux_type.py type-in <pane> <text> [--free] [--offscreen]
     #   python3 hivemux_type.py prompt-free <pane>
     #   python3 hivemux_type.py wait-free <pane> <seconds>
+    #   python3 hivemux_type.py key <text>         prints typed_key(text)
     import sys
     a = sys.argv[1:]
     if len(a) >= 3 and a[0] == "type-in":
@@ -140,4 +141,7 @@ if __name__ == "__main__":
         sys.exit(0 if prompt_free(a[1]) else 1)
     if len(a) == 3 and a[0] == "wait-free":
         sys.exit(0 if wait_free(a[1], float(a[2])) else 1)
+    if len(a) == 2 and a[0] == "key":
+        print(typed_key(a[1]))
+        sys.exit(0)
     sys.exit(2)

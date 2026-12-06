@@ -144,7 +144,7 @@ export const register: Register = on => {
 
   // a /clear ends the session and goes on in this one: the pane keeps the mod
   on('session.end', async ($, e, next) => {
-    if (w.id && e.reason !== 'clear') await tmux($, ['set', '-pu', '-t', w.id, '@hivemux-mod'])
+    if (w.id && e.reason !== 'clear') await tmux($, ['set', '-pu', '-t', w.id, '@hivemux-mod', ';', 'set', '-pu', '-t', w.id, '@hivemux-mod-account'])
     return next(e)
   })
 

@@ -496,9 +496,14 @@ def early(pane):
                 continue
             note = wrap_note(sid)
             os.makedirs(os.path.dirname(note), exist_ok=True)
-            if ask_in(p, wrap_ask(name, to, note, why_text)):
+            ask = wrap_ask(name, to, note, why_text)
+            # set first: the hook may see the prompt before ask_in returns (bin/hivemux-hook, @claude_quiet)
+            tmux("set", "-p", "-t", p, "@hivemux-wrap-key", hivemux_type.typed_key(ask))
+            if ask_in(p, ask):
                 tmux("set", "-p", "-t", p, "@hivemux-wrap", f"{int(time.time())} {note}")
                 asked += 1
+            else:
+                tmux("set", "-pu", "-t", p, "@hivemux-wrap-key")
     n = restart(now=False)          # the ones wrapping up wait for their note (restart) / 정리 중인 것은 노트를 기다린다
     watch_limits()
     tell("⚠ " + tr(f"{name} 계정이 {why_text}. Claude {len(moving)}개가 지금 일을 마치면 {fb} 로 "
@@ -542,7 +547,7 @@ def wrapped(pane):
         done = False
     if not done and time.time() - at < WRAP_WAIT:
         return
-    tmux("set", "-pu", "-t", pane, "@hivemux-wrap")
+    tmux("set", "-pu", "-t", pane, "@hivemux-wrap"); tmux("set", "-pu", "-t", pane, "@hivemux-wrap-key")
     restart(now=False)
 
 
@@ -977,7 +982,7 @@ def restart(now=True):
     # 옮기기 전에 일을 적는 중인 것 (early) 은 그것을 기다린다. 방금 계정을 고른 것이면 기다리지 않는다
     if now:
         for pane, _ in moved:
-            tmux("set", "-pu", "-t", pane, "@hivemux-wrap")
+            tmux("set", "-pu", "-t", pane, "@hivemux-wrap"); tmux("set", "-pu", "-t", pane, "@hivemux-wrap-key")
     else:
         moved = [(p, s) for p, s in moved if not tmux("show", "-pqv", "-t", p, "@hivemux-wrap").strip()]
     for pane, _ in moved:
