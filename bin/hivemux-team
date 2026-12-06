@@ -59,6 +59,7 @@ import hivemux_i18n          # the screen's language, one place for every helper
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
 from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
+import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
 
@@ -972,7 +973,12 @@ def build_prompt(session, folder, team, role):
               f"Keep {notes_path(folder, role['id'])} current and within {role['diet']['notes']} letters. Use these four headings, in this order, with no time or comment added: "
               "'## Now' (its first line a one-line summary), '## Next', '## Decisions', '## Key files'. Other sections go below them. The team page shows the first two.",
               f"Update it after each piece of work. Records of finished work and the reasons of past decisions go to {ref_path(folder, role['id'])}, looked up when needed. Make no copies of the notes.",
-              "When the conversation is cleared (a fresh start), go on from these notes."] + (["", "## Board (lead)",
+              "When the conversation is cleared (a fresh start), go on from these notes.",
+              "When you wait on a teammate (an answer, a review, a commit), send the request first, then add under '## Now' a line "
+              "'Waiting: <their role id> — <what> (since HH:MM)'; delete it when it comes. hivemux tells them if they rest while you wait. "
+              "Not for the user's questions (the questions file) nor for a watch."] + ([
+              "Requests teammates sent you that you have not answered yet go under '## Next' as 'Owe: <role id> — <what>', so a fresh start does not lose them."]
+              if role["lead"] else []) + (["", "## Board (lead)",
               f"Keep the team's board {board_path(folder)} within {BOARD_MAX} letters. The user reads it on the team page's Board tab. Use these headings: "
               "'## Now' (a one-line summary, dates and deadlines, what is deployed: builds, PRs), '## Progress' (the goal, work just finished with its result's path), '## Next' (each role's next step), "
               "'## For the user' (what the user must do, and what needs approval: production deploys, database writes, sending outside), '## Decisions' (recent ones and who made them: the user or the lead), "
@@ -2273,6 +2279,9 @@ def nudge_check(pane, n):
     folder, role = found[1], found[3]
     if role["diet"]["how"] == "off" or tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() not in ("", "pending"):
         return
+    # the user is talking with it: held as on_stop holds the diet, not told to stop
+    if tmux("show", "-pqv", "-t", pane, "@hivemux-asked").strip() and n < diet_line(folder, role) * 1.5:
+        return
     st = tmux("show", "-pqv", "-t", pane, "@hivemux-diet-nudge").strip().split()
     if not st:
         if n >= diet_line(folder, role) + NUDGE_OVER:
@@ -2323,12 +2332,14 @@ def wrap_up(pane, folder, role, n, st, asked):
     턴이 끝났는데 배경 일이 남았고 다이어트할 때다: 마무리하라고 한다 (@hivemux-diet: wrap; @hivemux-diet-wrap "<시각> <횟수>").
     WRAP_AGAIN 뒤에 한 번 더, 그 뒤로는 말하지 않는다 (켜 둔 서버가 있으면 끝없이 듣게 된다). 다음에 쉬며 끝나는 턴이
     다이어트로 간다. 사용자가 그 창을 읽거나 질문이 열려 있으면 다이어트처럼 미룬다 (기준 1.5배 전까지)"""
-    if n < diet_line(folder, role) * 1.5 and (tmux("show", "-pqv", "-t", pane, "@hivemux-asked").strip()
-                                              or watched(pane) or asked):
+    # nudged: it was told the fresh start comes right after, so not held (as on_stop)
+    nudged = tmux("show", "-pqv", "-t", pane, "@hivemux-diet-nudge").strip().startswith("sent")
+    if not nudged and n < diet_line(folder, role) * 1.5 and (tmux("show", "-pqv", "-t", pane, "@hivemux-asked").strip()
+                                                             or watched(pane) or asked):
         return
     was = (tmux("show", "-pqv", "-t", pane, "@hivemux-diet-wrap").split() + ["", ""])[:2]
     at, times = (int(x) if x.isdigit() else 0 for x in was)
-    if st == "wrap" and at:
+    if at:                              # this diet's (diet_begin and diet_reset clear it), wrap or pending
         times = times or 1
         if times >= WRAP_ASKS or time.time() - at < WRAP_AGAIN:
             return
@@ -2351,6 +2362,7 @@ def on_stop(pane, transcript):
     if not found:
         return
     session, folder, team, role = found
+    waits_start(session, folder)
     # every turn, so the mark follows what is open (new_questions) / 턴마다: 표시가 열린 것을 따라간다 (new_questions)
     asked = new_questions(pane, folder, team, role)
     st = tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip()
@@ -2412,6 +2424,14 @@ def on_stop(pane, transcript):
         text = last_answer(transcript)
         # asked: a question opened in this turn (new_questions) / 이 턴에 연 질문 (new_questions)
         held = tmux("show", "-pqv", "-t", pane, "@hivemux-asked").strip() or asked or watched(pane)
+        # asked to wrap up its background work (wrap_up), it was told the notes request comes once that work is
+        # over: held for a reader then, it waited on with nothing to say why. The answer is kept (unseen) and shown
+        # again after the fresh start (bin/hivemux-sdk does the same)
+        # Same when nudged mid-turn: it was told the fresh start comes "right after" and stopped for it. Held on
+        # @hivemux-asked (a user prompt long ago) with nobody looking, a role sat idle 4.5 hours.
+        forced = st == "wrap" or tmux("show", "-pqv", "-t", pane, "@hivemux-diet-nudge").strip().startswith("sent")
+        if forced:
+            held = ""
         over = held and n >= diet_line(folder, role) * 1.5 and role["diet"]["how"] != "compact"
         # an answer not seen yet ("done", not "idle": the sidebar marks it seen) that goes now, not held: kept too, so
         # nothing unread is cleared, whatever it says (a question asked in the window and not in questions.md)
@@ -2419,7 +2439,7 @@ def on_stop(pane, transcript):
         # 남긴다: 무슨 말이든 (questions.md 가 아니라 창에서 물은 질문도) 읽지 않은 것은 지우지 않는다
         unseen = not held and state == "done"
         try:
-            if asked or over or unseen:
+            if asked or over or unseen or forced:
                 with open(last_path(folder, role["id"]), "w", encoding="utf-8") as f:
                     f.write(text)
             else:
@@ -2429,12 +2449,16 @@ def on_stop(pane, transcript):
         if over:
             tmux("set", "-pu", "-t", pane, "@hivemux-asked")
             held = ""
+        tmux("set", "-pu", "-t", pane, "@hivemux-diet-watch")    # this Stop decides; an older watcher ends
         if held:
             tmux("set", "-p", "-t", pane, "@hivemux-diet", "pending")
             subprocess.Popen([os.path.abspath(__file__), "seen", pane], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
             return
-        diet_begin(pane, folder, role, n)
+        if not diet_begin(pane, folder, role, n):
+            # the prompt is not free yet: nothing else would retry while the role rests
+            subprocess.Popen([os.path.abspath(__file__), "seen", pane, "go"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     elif tmux("show", "-pqv", "-t", pane, "@hivemux-diet-nudge").strip().startswith("sent"):
         # told to stop for a diet that is not due after all (the conversation got smaller, or was read wrong): it
         # would wait for nobody, so it is told to go on / 다이어트하라고 멈췄는데 다이어트할 때가 아니다 (대화가 줄었거나
@@ -2470,16 +2494,25 @@ def last_path(folder, rid):
     return os.path.join(team_dir(folder), "notes", rid + ".last-answer.md")
 
 
-def on_seen(pane):
+def on_seen(pane, go=""):
     """A diet held for the user (bin/hivemux_sidebar_view.py when they look, on_stop when it is held): it starts once
     they have seen the answer (idle) and been away from that window a minute, the role resting with an empty
     prompt. A new turn ends this; its Stop decides again. One watcher a pane (@hivemux-diet-watch)
     사용자 때문에 미룬 다이어트: 답을 봤고 (idle) 그 창을 1분 떠나 있으면, 역할이 쉬고 입력창이 비었을 때 시작한다.
-    새 턴이 오면 그만둔다. 그 Stop 이 다시 정한다. 칸마다 감시 하나 (@hivemux-diet-watch)"""
-    me = str(os.getpid())
+    새 턴이 오면 그만둔다. 그 Stop 이 다시 정한다. 칸마다 감시 하나 (@hivemux-diet-watch)
+    go: not held for anyone, only waiting for a free prompt (on_stop)"""
+    me = ("go:" if go else "") + str(os.getpid())
+    was = tmux("show", "-pqv", "-t", pane, "@hivemux-diet-watch").strip()
+    if not go and was.startswith("go:") and was[3:].isdigit():
+        try:
+            os.kill(int(was[3:]), 0)
+            return                      # a diet not held for anyone stays so when the user looks
+        except OSError:
+            pass
     tmux("set", "-p", "-t", pane, "@hivemux-diet-watch", me)
     away = 0.0
-    for _ in range(6 * 360):            # six hours at most / 많아야 여섯 시간
+    # go: until the prompt is free, however long (the band above it says the diet waits); else six hours at most
+    for _ in (iter(int, 1) if go else range(6 * 360)):
         time.sleep(10)
         st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
         if st == "idle":                # they have seen what they asked for / 물은 것의 답을 봤다
@@ -2489,17 +2522,30 @@ def on_seen(pane):
             return
         if st in ("run", "wait", ""):
             break                       # a new turn, or gone / 새 턴, 또는 없어짐
+        if go:
+            if not role_of(pane):
+                break
+            if prompt_free(pane) and tmux("show", "-pqv", "-t", pane, "@claude_state").strip() in ("idle", "done"):
+                found = role_of(pane)
+                n = tmux("show", "-pqv", "-t", pane, "@claude_ctx").strip()
+                if found:
+                    diet_begin(pane, found[1], found[3], int(n) if n.isdigit() else 0)
+                break
+            continue
         if st != "idle" or watched(pane):
             away = 0.0                  # not seen yet, or being read / 아직 안 봤거나, 읽는 중
             continue
         away = away or time.time()
-        if time.time() - away >= AWAY and prompt_free(pane):
+        if (time.time() - away >= AWAY and prompt_free(pane)
+                and tmux("show", "-pqv", "-t", pane, "@claude_state").strip() == "idle"):
             found = role_of(pane)
             if found:
                 tmux("set", "-pu", "-t", pane, "@hivemux-asked")
                 n = tmux("show", "-pqv", "-t", pane, "@claude_ctx").strip()
                 diet_begin(pane, found[1], found[3], int(n) if n.isdigit() else 0)
             break
+    else:
+        tmux("set", "-pu", "-t", pane, "@hivemux-asked")     # six hours on: no longer the user's live talk
     if tmux("show", "-pqv", "-t", pane, "@hivemux-diet-watch").strip() == me:
         tmux("set", "-pu", "-t", pane, "@hivemux-diet-watch")
 
@@ -2692,6 +2738,9 @@ def on_prompt(pane, text=""):
     # the user's own turn, not a diet's typed step / 다이어트가 친 단계가 아닌 사용자의 턴
     if role_of(pane) and tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() not in ("notes", "compacting", "clear", "after"):
         tmux("set", "-p", "-t", pane, "@hivemux-asked", "1")
+        tmux("set", "-pu", "-t", pane, "@hivemux-diet-nudge")    # the user's talk now, not the old nudge
+        if tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() == "wrap":
+            tmux("set", "-p", "-t", pane, "@hivemux-diet", "pending")   # held for them like any diet, not forced
 
 
 def question_done(session, index, head=""):
@@ -3260,6 +3309,80 @@ def _watch_wake(folder, path, w):
             return
 
 
+def waits_lock(folder):
+    """The waits loop's lock, taken without waiting: the open file, else None"""
+    import fcntl
+    f = open(os.path.join(team_dir(folder), "waits.lock"), "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
+def waits_start(session, folder):
+    """A role's Stop: a waits loop while any notes say "Waiting: ...", unless one runs"""
+    if not hivemux_waits.waits(os.path.join(team_dir(folder), "notes"), time.time()):
+        return
+    f = waits_lock(folder)
+    if not f:
+        return
+    f.close()
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "waits-loop", session, folder], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=quiet_env())
+
+
+def waits_loop(session, folder):
+    """Once a minute, tell a resting role that a teammate waits on it (hivemux_waits); ends when no notes wait.
+    Code only: no tokens until a role is told"""
+    held = waits_lock(folder)
+    if not held:
+        return
+    tdir = team_dir(folder)
+    notes, told_path = os.path.join(tdir, "notes"), os.path.join(tdir, "waits.json")
+    log = os.path.join(tdir, "waits.log")
+    while True:
+        now = time.time()
+        if not hivemux_waits.waits(notes, now):
+            try:
+                os.remove(told_path)    # nothing waits: a new wait starts its count afresh
+            except OSError:
+                pass
+            break
+        try:
+            roles = [{"id": r["id"], "label": label(r), "lead": r["lead"]} for r in load(tdir)["role"]]
+        except Exception as e:
+            hivemux_logs.log(log, f"{time.strftime('%F %T')} team.toml: {e!r}")
+            break
+        panes = {}
+        for line in tmux("list-panes", "-a", "-F", "#{pane_id}\t#{@hivemux-teamdir}\t#{@hivemux-role}\t#{pane_current_command}"
+                         "\t#{@claude_state}\t#{@claude_state_at}\t#{@hivemux-diet}").splitlines():
+            p = line.split("\t")
+            if len(p) == 7 and p[1] == tdir and p[2] and not SHELLS.match(p[3]):
+                at = int(p[5]) if p[5].isdigit() else int(now)
+                # a diet under way, or a draft in its prompt: nothing is typed (a held "pending" one may be told)
+                busy = p[6] in ("wrap", "notes", "compacting", "clear", "after") or (
+                    p[4] in ("idle", "done") and now - at >= hivemux_waits.RESTING and not prompt_free(p[0]))
+                panes[p[2]] = (p[0], p[4], at, "busy" if busy else "")
+        if not panes:
+            break                       # the team is not up: its next Stop starts this again
+        try:
+            told = json.load(open(told_path))
+        except (OSError, ValueError):
+            told = {}
+        try:
+            out, told = hivemux_waits.due(notes, roles, session, panes, told, now)
+            for pane, text in out:
+                type_in(pane, text)
+                hivemux_logs.log(log, f"{time.strftime('%F %T')} told {pane}: {text[:160]}")
+            with open(told_path, "w") as f:
+                json.dump(told, f)
+        except Exception as e:          # logged; the next minute tries again
+            hivemux_logs.log(log, f"{time.strftime('%F %T')} {e!r}")
+        time.sleep(60)
+
+
 def watch_loop(folder):
     """The runner: every 20 seconds, the watches that are due; ends when none is on / 실행기: 20초마다 때가 된 감시. 켜진 것이 없으면 끝"""
     d = watch_dir(folder)
@@ -3594,7 +3717,7 @@ def main(argv):
         mark_typed(*args)        # bin/hivemux-account, before it types into a pane / 칸에 치기 전에
     elif cmd == "prompted" and len(args) in (1, 2):
         on_prompt(*args)
-    elif cmd == "seen" and len(args) == 1:
+    elif cmd == "seen" and len(args) in (1, 2):
         on_seen(*args)
     elif cmd == "may-write" and len(args) == 2:
         may_write(*args)
@@ -3616,6 +3739,8 @@ def main(argv):
         kickoff(session, " ".join(args))
     elif cmd == "watch":
         watch_cmd(session, os.environ.get("TMUX_PANE", ""), args, only or "")
+    elif cmd == "waits-loop" and len(args) == 2:
+        waits_loop(*args)
     elif cmd == "watch-loop" and len(args) == 1:
         watch_loop(args[0])
     elif cmd == "report":
