@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.108 — 2026-12-06
 
 - A diet that had asked Claude to wrap up its background work no longer waits on while you keep that window in
   front of you: Claude was told the notes request would come once the work was over, and it waited with nothing
