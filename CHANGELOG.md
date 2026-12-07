@@ -7,6 +7,11 @@
   before while the sidebar kept the new one.
 - Restarts no longer skip an API terminal whose process was not recorded on its pane (one open for days): an
   update, an account switch or clocking out did not see it and left it running, with no word.
+- Extensions can add items to the sidebar's right-click menu on a project: hivemux asks each installed
+  `hivemux-<name>` with `hivemux-<name> menu <project folder>`, and it answers with `label<TAB>on|off|-<TAB>command`
+  lines (`window:<command>` opens a new window of the project). hivemux swarm uses it for "send work to workers"
+  and its status screen. An extension gets half a second; a slow, missing or broken one adds nothing and the menu
+  opens as before.
 
 ## 0.1.111 — 2026-12-07
 

@@ -87,6 +87,10 @@ U
 # (hivemux-swarm: brew install hivemux/tap/hivemux-swarm). hivemux 는 명령을 넘기기만 하고 확장에 기대지 않으므로,
 # 확장이 없거나 망가져도 다른 것은 그대로다. hivemux 가 스스로 쓰는 이름 (bin/hivemux-*) 은 확장이 아니다:
 # Homebrew 에서는 그것도 PATH 에 있지만 "hivemux panes" 는 그대로 모르는 명령이다
+# The sidebar also asks each one for items of a project's right-click menu ("hivemux-<name> menu <folder>"), for
+# half a second at most (bin/hivemux_sidebar_view.py: ext_items)
+# 사이드바는 확장마다 프로젝트 오른쪽 클릭 메뉴의 항목도 묻는다 ("hivemux-<이름> menu <폴더>"). 길어야 반 초
+# (bin/hivemux_sidebar_view.py: ext_items)
 extension() { # extension <name> -> path of hivemux-<name>, or fail
   [[ "$1" =~ ^[a-z][a-z0-9-]*$ ]] && [ ! -e "$HM_BIN/hivemux-$1" ] && command -v "hivemux-$1"
 }
@@ -686,6 +690,9 @@ case "${1:-help}" in
   account) shift; exec "$HM_BIN/hivemux-account" "$@" ;;
   version|-v|--version) echo "hivemux $VERSION" ;;
   help|-h|--help) usage ;;
+  # name<TAB>path of each installed extension, for the sidebar's project menu (bin/hivemux_sidebar_view.py)
+  # 설치된 확장마다 이름<TAB>경로. 사이드바의 프로젝트 메뉴가 쓴다 (bin/hivemux_sidebar_view.py)
+  extensions) for x in $(extensions); do printf '%s\t%s\n' "$x" "$(extension "$x")"; done ;;
   *)
     if x="$(extension "$1")"; then shift; HIVEMUX_BIN="$HM_BIN" exec "$x" "$@"; fi
     usage; exit 2 ;;

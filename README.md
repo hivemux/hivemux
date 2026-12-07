@@ -773,6 +773,13 @@ or breaking an extension changes nothing else, and `hivemux help` lists the ones
 `HIVEMUX_BIN`, the folder of hivemux's own commands. Extensions from the hivemux project come from the same tap
 (`brew install hivemux/tap/hivemux-<name>`).
 
+An extension can also add items to the sidebar's right-click menu on a project. When that menu opens, hivemux runs
+`hivemux-<name> menu <project folder>`, which prints one line per item: `label<TAB>state<TAB>command`. The state
+is `on` or `off` for a switch (shown as ● or ○ before the label) or `-`; the command is a shell command run when
+the item is picked, or `window:<command>` to open it in a new window of the project, for a screen that stays.
+Extensions are asked all at once and get half a second; one that is slower, missing, failing or prints anything
+else adds nothing, and the menu opens as it would without it.
+
 ## How it works
 
 | Layer | Job |
