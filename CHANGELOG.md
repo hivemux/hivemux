@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.112 — 2026-12-08
 
 - `hivemux connect` also forwards a web page served by an extension's own program (hivemux-<name>) running in the
   background; only dev servers and what runs inside tmux were forwarded, so the page did not open from the other
