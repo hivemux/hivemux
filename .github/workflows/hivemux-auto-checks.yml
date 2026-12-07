@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Tools the tests need
+        run: |
+          for t in tmux; do
+            command -v "$t" >/dev/null && continue
+            if [ "$RUNNER_OS" = macOS ]; then brew install "$t"; else sudo apt-get update -q && sudo apt-get install -y -q "$t"; fi
+          done
       - name: Tests
         run: |
           if [ -d tests ]; then
