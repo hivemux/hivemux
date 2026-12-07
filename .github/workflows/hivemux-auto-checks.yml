@@ -1,0 +1,30 @@
+# Written by hivemux auto from a fixed template. Change it by hand only.
+name: hivemux auto checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests
+        run: |
+          if [ -d tests ]; then
+            python3 -I -m unittest discover -s tests -t .
+          else
+            echo "::notice::No tests/ folder yet, so there is nothing to run."
+          fi
