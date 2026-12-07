@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A name given in an API terminal stays on going back to Claude Code. The API terminal wrote it into the
+  conversation with spaces in the JSON, which the restart did not read, so Claude Code came back under the name
+  before while the sidebar kept the new one.
+- Restarts no longer skip an API terminal whose process was not recorded on its pane (one open for days): an
+  update, an account switch or clocking out did not see it and left it running, with no word.
+
 ## 0.1.111 — 2026-12-07
 
 - API key accounts: the spending shown for a key starts again from 0 when its credit runs out (the API terminal

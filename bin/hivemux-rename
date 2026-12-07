@@ -146,7 +146,7 @@ case "$1" in
     [ "$(rc_state)" = off ] || exit 0
     sid="$(t show -pqv -t "$pane" @claude_session)"
     tr_="$(ls "$HOME"/.claude/projects/*/"$sid".jsonl 2>/dev/null | head -1)"
-    name="$(grep -o '"type":"custom-title","customTitle":"[^"]*"' "$tr_" 2>/dev/null | tail -1 | cut -d'"' -f8)"
+    name="$(grep -o '"type": *"custom-title", *"customTitle": *"[^"]*"' "$tr_" 2>/dev/null | tail -1 | cut -d'"' -f8)"
     [ -n "$name" ] || name="$("$HM_BIN/hivemux-sidebar-view" --name "$pane" 2>/dev/null | tr -d '\n')"
     t set -p -t "$pane" @claude_rc_bridge reconnecting
     t send-keys -t "$pane" -l "/remote-control${name:+ $name}"; t send-keys -t "$pane" Enter
@@ -226,7 +226,7 @@ case "$1" in
       # the first connection of this pane, or the one our own reconnect made: nothing to do
       # 이 칸의 첫 연결, 또는 우리가 다시 연결해서 생긴 연결: 할 일 없음
       if [ -n "$seen" ] && [ "$seen" != reconnecting ]; then
-        name="$(grep -o '"type":"custom-title","customTitle":"[^"]*"' "$tr_" 2>/dev/null | tail -1 | cut -d'"' -f8)"
+        name="$(grep -o '"type": *"custom-title", *"customTitle": *"[^"]*"' "$tr_" 2>/dev/null | tail -1 | cut -d'"' -f8)"
         [ -n "$name" ] || name="$("$HM_BIN/hivemux-sidebar-view" --name "$pane" 2>/dev/null | tr -d '\n')"
         case "$name" in ""|"새 대화"|"new chat") ;; *)
           python3 "$HM_BIN/hivemux_type.py" wait-free "$pane" 4   # until the turn ends and the prompt is back / 응답이 끝나고 입력창이 돌아올 때까지
@@ -242,7 +242,7 @@ case "$1" in
       fi
     fi
     [ "$(t show -pqv -t "$pane" @claude_autonamed)" = "$sid" ] && exit 0
-    grep -q '"type":"custom-title"' "$tr_" 2>/dev/null && { t set -p -t "$pane" @claude_autonamed "$sid"; exit 0; }
+    grep -q '"type": *"custom-title"' "$tr_" 2>/dev/null && { t set -p -t "$pane" @claude_autonamed "$sid"; exit 0; }
     name="$("$HM_BIN/hivemux-sidebar-view" --name "$pane" 2>/dev/null | tr -d '\n')"
     # nothing to go by yet ("new chat"): try again at the next Stop / 아직 이름 거리가 없음 ("새 대화"): 다음 Stop 에 다시
     case "$name" in ""|"새 대화"|"new chat") exit 0 ;; esac

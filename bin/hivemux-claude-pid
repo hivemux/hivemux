@@ -9,7 +9,8 @@
 # time (@claude_pid "<pid> <start>"): the pid is used only while that very process lives. The pane's session id
 # (@claude_session) outlives a crash, and the old guess (the first `claude` or `node` under the pane's shell) took a
 # dev server started there afterwards (`node server.js`) for Claude: it was stopped and `claude --resume` typed over it.
-# For a Claude started before the hook wrote this, only a `claude` under the shell, or a `node` running Claude Code.
+# For a Claude started before the hook wrote this, only a `claude` under the shell, a `node` running Claude Code,
+# or the API terminal (python running hivemux-sdk).
 # Claude 의 SessionStart 훅 (bin/hivemux-hook) 이 훅을 돌린 Claude 의 pid 를 시작 시각과 함께 칸에 적는다
 # (@claude_pid "<pid> <시작 시각>"): 바로 그 프로세스가 살아 있는 동안만 그 pid 를 쓴다. 칸의 세션 id
 # (@claude_session) 는 Claude 가 죽어도 남아서, 예전의 짐작 (칸 셸 아래 첫 `claude` 나 `node`) 은 그 뒤 거기서 띄운
@@ -42,6 +43,10 @@ hivemux_claude_pid() {
         # (its script: the first word after node that is not an option / 그 스크립트: node 뒤 옵션 아닌 첫 낱말)
         args="$(ps -o args= -p "$pid" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) if ($i !~ /^-/) { print $i; exit } }')"
         if [ "${args##*/}" = claude ] || [[ "$args" == */@anthropic-ai/claude-code/* ]]; then echo "$pid"; return 0; fi ;;
+      [Pp]ython*)
+        # the API terminal: python …/bin/hivemux-sdk
+        args="$(ps -o args= -p "$pid" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) if ($i !~ /^-/) { print $i; exit } }')"
+        [ "${args##*/}" = hivemux-sdk ] && { echo "$pid"; return 0; } ;;
     esac
   done < <(ps -ax -o ppid=,pid=,comm= 2>/dev/null | awk -v p="$shell" '$1 == p { sub(/^ *[0-9]+ +/, ""); print }')
   return 1

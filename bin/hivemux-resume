@@ -47,7 +47,7 @@ fresh=0
 # app titled the session from its messages ("ds2 ds3 띄우기") rather than the name the conversation had
 # 대화의 이름은 재개에도 준다: Remote Control 이 시작할 때 연결되는데, 없으면 Claude 앱이 대화의 이름 대신 메시지로
 # 제목을 지었다 ("ds2 ds3 띄우기")
-name="$([ -n "$tr_" ] && grep -o '"type":"custom-title","customTitle":"[^"]*"' "$tr_" | tail -1 | cut -d'"' -f8)"
+name="$([ -n "$tr_" ] && grep -o '"type": *"custom-title", *"customTitle": *"[^"]*"' "$tr_" | tail -1 | cut -d'"' -f8)"
 if [ -n "$tr_" ] && grep -q '"type":"\(user\|assistant\)"' "$tr_"; then
   run="$claude_cmd --resume $sid${name:+ -n $(printf '%q' "$name")}"
 else

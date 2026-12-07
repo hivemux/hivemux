@@ -2780,7 +2780,7 @@ async def run(argv):
                         try:
                             with open(path, "a") as f:
                                 f.write(json.dumps({"type": "custom-title", "customTitle": name, "sessionId": s_},
-                                                   ensure_ascii=False) + "\n")
+                                                   ensure_ascii=False, separators=(",", ":")) + "\n")
                         except OSError:
                             pass
                 later = again_when_idle()
