@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `hivemux connect` also forwards a web page served by an extension's own program (hivemux-<name>) running in the
+  background; only dev servers and what runs inside tmux were forwarded, so the page did not open from the other
+  computer. Takes effect once the computer you connect from has this version.
 - The right-click menus of the tab bar stay open after you let go of the button; click an item to choose it, or
   outside to close. They closed the moment the button was released.
 - A name given in an API terminal stays on going back to Claude Code. The API terminal wrote it into the
