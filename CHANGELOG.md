@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.109 — 2026-12-07
 
 - API terminals no longer break on each turn after hivemux changes under them ("cannot import name 'wait_free' from
   'hivemux_type'"): one left open for days read the newer team script against helpers it had loaded at its start.
