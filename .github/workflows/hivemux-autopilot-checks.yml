@@ -1,5 +1,5 @@
-# Written by hivemux auto from a fixed template. Change it by hand only.
-name: hivemux auto checks
+# Written by hivemux Autopilot from a fixed template. Change it by hand only.
+name: hivemux autopilot checks
 on:
   pull_request:
   push:
