@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.111 — 2026-12-07
 
 - API key accounts: the spending shown for a key starts again from 0 when its credit runs out (the API terminal
   is told "Credit balance is too low", or the account list finds the key has no credit), so it shows what was
