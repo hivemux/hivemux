@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.110 — 2026-12-07
 
 - Teams: each question a role asks you is its own card on the Board tab, with its own answer box. A role used to
   list several under one heading, so the lead said "6 open questions" while the Board showed 2 cards. A question
