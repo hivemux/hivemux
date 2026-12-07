@@ -177,6 +177,8 @@ bind S-Down run-shell -b "#{@hivemux-bin}/hivemux-order step down '#{pane_id}'"
 # a chip of the pickup board (its range is "hm" + the pane number) goes to that task; elsewhere, the window under the mouse
 # 호출판의 칩 (범위 값이 "hm" + 칸 번호)은 그 작업으로, 그 밖은 마우스 아래 창으로
 bind -n MouseDown1Status if -F "#{m/r:^hm[0-9]+$,#{mouse_status_range}}" "run-shell -b \"#{@hivemux-bin}/hivemux-agents go '#{mouse_status_range}' '#{client_name}'\"" "select-window -t ="
+# Right-click menus of the tab bar stay open after the button is released (-O); they closed at once
+run-shell 'for k in MouseDown3Status MouseDown3StatusLeft; do tmux list-keys -T root $k 2>/dev/null | sed -E "s/display-menu (-O )*/display-menu -O /g" | tmux source-file -; done; true'
 
 # ── Mouse: border and sidebar grip resize ────────────────────────────────
 # tmux has no mouse-move events, so feedback starts on press, not on hover.

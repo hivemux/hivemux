@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The right-click menus of the tab bar stay open after you let go of the button; click an item to choose it, or
+  outside to close. They closed the moment the button was released.
 - A name given in an API terminal stays on going back to Claude Code. The API terminal wrote it into the
   conversation with spaces in the JSON, which the restart did not read, so Claude Code came back under the name
   before while the sidebar kept the new one.
