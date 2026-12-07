@@ -604,9 +604,34 @@ def add_cost(acc, cost, sid):
         pass
 
 
+def reset_cost(acc):
+    """The key's credit ran out: its count starts again from 0 (a "reset" line), so what it shows is what was spent
+    since it was topped up. Once per running out: not again while the last line is a reset"""
+    if not acc:
+        return
+    path = os.path.join(COSTS, f"{acc}.tsv")
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 200))
+            if (f.read().decode(errors="replace").strip().splitlines() or [""])[-1].split("\t")[1:2] == ["reset"]:
+                return
+    except OSError:
+        pass
+    try:
+        os.makedirs(COSTS, exist_ok=True)
+        with open(path, "a") as f:
+            f.write(f"{int(time.time())}\treset\t-\n")
+    except OSError:
+        pass
+
+
+_key_since = {}
+
+
 def key_total(acc):
-    """All the key's API terminals spent since its ledger began (read again only when it changed, at most every 2s)
-    그 키의 API 터미널들이 장부를 쓰기 시작한 뒤 쓴 합 (바뀌었을 때만, 2초에 한 번까지 다시 읽는다)"""
+    """All the key's API terminals spent since its credit last ran out, or since its ledger began (read again only
+    when it changed, at most every 2s); when it ran out is in _key_since"""
     if not acc:
         return None
     now = time.time()
@@ -621,16 +646,21 @@ def key_total(acc):
         _key_total[acc] = (now, None, None)
         return None
     if new != sig:
-        total = 0.0
+        total, since = 0.0, None
         try:
             with open(path) as f:
                 for ln in f:
+                    parts = ln.split("\t")
+                    if parts[1:2] == ["reset"]:
+                        total, since = 0.0, int(parts[0]) if parts[0].isdigit() else None
+                        continue
                     try:
-                        total += float(ln.split("\t")[1])
+                        total += float(parts[1])
                     except (IndexError, ValueError):
                         pass
         except OSError:
             pass
+        _key_since[acc] = since
     _key_total[acc] = (now, new, total)
     return total
 
@@ -2246,7 +2276,10 @@ async def run(argv):
             # 쓴 것은 빠지니 어디서 쓴 것인지 적는다
             all_ = key_total(key)
             if all_ is not None:
-                parts.append(f"{GRAY}{key} " + tr("이 컴퓨터에서", "on this computer") + f" ${all_:.2f}")
+                since = _key_since.get(key)
+                when = time.strftime("%m-%d", time.localtime(since)) if since else ""
+                parts.append(f"{GRAY}{key} " + (tr(f"이 컴퓨터에서 {when} 크레딧 소진 뒤", f"on this computer since credit ran out {when}")
+                                                 if since else tr("이 컴퓨터에서", "on this computer")) + f" ${all_:.2f}")
             if st["busy"]:
                 parts.append(f"{GRAY}esc to interrupt")
             s = f"{GRAY} · ".join(parts)
@@ -2449,6 +2482,7 @@ async def run(argv):
                 said = " ".join(b.text for b in m.content if isinstance(b, TextBlock))
                 err = getattr(m, "error", None)
                 if err == "billing_error" or (err and "credit balance is too low" in said.lower()):
+                    reset_cost(key)
                     tx.system(tr(f"크레딧 소진 ({key or 'API 키'}): 계정을 바꾸세요. 이 프로젝트의 계정을 바꾸면 그 계정으로 옮겨 이어 갑니다.",
                                  f"Credit used up ({key or 'API key'}): change the account. Set this project to another "
                                  "account and it moves there and goes on."), RED)

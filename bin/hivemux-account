@@ -749,8 +749,30 @@ def saved_state(name):
     return s if s.get("state") else {}
 
 
+def reset_cost(name):
+    """The key has no credit: its spending count (bin/hivemux-sdk, <data>/sdk/cost/<name>.tsv) starts again from 0,
+    so it shows what was spent since the next top-up. Once per running out: not while the last line is a reset"""
+    path = os.path.join(DATA, "sdk", "cost", f"{name}.tsv")
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 200))
+            if (f.read().decode(errors="replace").strip().splitlines() or [""])[-1].split("\t")[1:2] == ["reset"]:
+                return
+    except OSError:
+        pass
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(f"{int(time.time())}\treset\t-\n")
+    except OSError:
+        pass
+
+
 def keep_state(name, k, state, why):
     """What was found for the account's key k, kept with when / 그 계정의 키 k 에 대해 알아낸 것을 시각과 함께 남긴다"""
+    if state == "credit":
+        reset_cost(name)
     s = {"at": time.time(), "state": state, "why": why, "key": k[-4:]}
     try:
         os.makedirs(KEY_STATES, exist_ok=True)

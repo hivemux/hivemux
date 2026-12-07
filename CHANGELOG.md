@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- API key accounts: the spending shown for a key starts again from 0 when its credit runs out (the API terminal
+  is told "Credit balance is too low", or the account list finds the key has no credit), so it shows what was
+  spent since the key was topped up: "kimeg-api on this computer since credit ran out 12-05 $3.20". It used to
+  add up everything the key ever spent on this computer and never went down.
+
 ## 0.1.110 — 2026-12-07
 
 - Teams: each question a role asks you is its own card on the Board tab, with its own answer box. A role used to
