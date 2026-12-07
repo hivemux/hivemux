@@ -1294,6 +1294,126 @@ def project_hidden(sess):
         return False
 
 
+# Extensions' items in a project's menu (bin/hivemux: extensions). Each installed hivemux-<name> is asked
+# "hivemux-<name> menu <project folder>" and answers with lines of label<TAB>on|off|-<TAB>shell command; a command
+# that starts with "window:" opens the rest in a new tmux window of the project, for a screen that stays. An
+# extension that is slow, missing, failing or answers something else adds nothing, and the menu is as it was
+# 프로젝트 메뉴의 확장 항목 (bin/hivemux: extensions). 설치된 hivemux-<이름> 마다 "hivemux-<이름> menu <프로젝트
+# 폴더>" 로 묻고, 확장은 이름<TAB>on|off|-<TAB>셸 명령 줄로 답한다. "window:" 로 시작하는 명령은 나머지를 그
+# 프로젝트의 새 tmux 창에서 연다 (계속 보는 화면). 느리거나, 없거나, 실패하거나, 다른 것을 답한 확장은 아무것도
+# 더하지 않고, 메뉴는 그대로다
+EXT_WAIT = 0.5      # seconds the extensions get to answer / 확장이 답할 시간 (초)
+EXT_SHOW = 0.15     # the menu waits this long for them; later items join the open menu / 메뉴가 기다리는 시간. 늦으면 열린 메뉴에 붙는다
+EXT_MAX = 9         # items in all, keys 1 to 9 / 모두 합쳐 이만큼, 키 1~9
+
+
+def ext_parse(out):
+    """An extension's answer -> [(label, state, command)], or None when a line is not label<TAB>state<TAB>command
+    확장의 답 -> [(이름, 상태, 명령)]. 한 줄이라도 이름<TAB>상태<TAB>명령이 아니면 None"""
+    got = []
+    for ln in out.splitlines():
+        if not ln.strip():
+            continue
+        f = ln.split("\t")
+        if len(f) != 3 or f[1] not in ("on", "off", "-"):
+            return None
+        # no escapes or control letters in a frame the sidebar draws itself / 사이드바가 그리는 화면에 이스케이프나 제어 글자는 넣지 않는다
+        label = "".join(c for c in f[0] if c.isprintable()).strip()[:60]
+        cmd = f[2].strip()
+        if not label or not cmd or cmd == "window:":
+            return None
+        got.append((label, f[1], cmd))
+    return got
+
+
+def ext_items(d, wait=EXT_WAIT):
+    """[(label, state, command)] the installed extensions give for project folder d, all asked at once and given
+    wait seconds in all; whatever goes wrong gives []
+    설치된 확장들이 프로젝트 폴더 d 에 주는 [(이름, 상태, 명령)]. 한꺼번에 묻고 모두 합쳐 wait 초를 준다. 무엇이
+    잘못되든 []"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        found = subprocess.run([os.path.join(here, "hivemux"), "extensions"], capture_output=True, text=True,
+                               timeout=wait, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    env = dict(os.environ, HIVEMUX_BIN=here, HIVEMUX_LANG=LANG)
+    procs = []
+    for ln in found.splitlines():
+        path = ln.partition("\t")[2]
+        if path:
+            try:
+                procs.append(subprocess.Popen([path, "menu", d], cwd=d, env=env, stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True))
+            except OSError:
+                pass
+    # read them all side by side until each ends its answer or the time is up: one slow extension costs the others
+    # nothing / 모두 나란히 읽는다. 저마다 답을 끝내거나 시간이 다 될 때까지: 느린 확장 하나가 다른 확장을 막지 않는다
+    end = time.time() + wait
+    outs = {p.stdout: [] for p in procs}
+    reading = dict(outs)
+    while reading and time.time() < end:
+        for f in select.select(list(reading), [], [], max(0.0, end - time.time()))[0]:
+            chunk = os.read(f.fileno(), 65536)
+            if chunk:
+                reading[f].append(chunk)
+            else:
+                del reading[f]
+    got = []
+    for p in procs:
+        try:
+            if p.stdout in reading:
+                raise subprocess.TimeoutExpired(p.args, wait)
+            p.wait(0.1)                 # its answer is all here; its exit code comes right after / 답은 다 왔다. 종료 코드는 곧 온다
+        except subprocess.TimeoutExpired:
+            # too slow: it and what it started go / 너무 느리다: 그것과 그것이 띄운 것을 끝낸다
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                p.wait(1)
+            except subprocess.SubprocessError:
+                pass
+        finally:
+            p.stdout.close()
+        if p.returncode == 0:
+            got += ext_parse(b"".join(outs[p.stdout]).decode(errors="replace")) or []
+    return got[:EXT_MAX]
+
+
+def ext_run(cmd, sess, d, client):
+    """Run an extension's item: a shell command in the background, or with "window:" in a new window of the project
+    확장 항목 실행: 셸 명령은 뒤에서, "window:" 면 그 프로젝트의 새 창에서"""
+    if cmd.startswith("window:"):
+        tmux("new-window", "-t", f"={sess}:", "-c", d, cmd[len("window:"):])
+        tmux("switch-client", *(["-c", client] if client else []), "-t", f"={sess}")
+    else:
+        # run-shell reads #{...} and #S as tmux formats; ## stays # / run-shell 은 #{...} 와 #S 를 tmux 형식으로 읽는다. ## 는 # 로 남는다
+        bg_run("sh", "-c", cmd.replace("#", "##"))
+
+
+def ext_rows(found, sess, d, client):
+    """Menu rows for the extensions' items, after a separator: on / off as ● / ○ before the label (fit() cuts the end
+    of a long label), keys 1 to 9
+    확장 항목의 메뉴 줄. 구분선 뒤에: on / off 는 이름 앞의 ● / ○ (긴 이름은 fit() 이 끝을 자른다), 키 1~9"""
+    rows = [({"on": "● ", "off": "○ "}.get(state, "") + label, str(n), lambda c=cmd: ext_run(c, sess, d, client))
+            for n, (label, state, cmd) in enumerate(found, 1)]
+    return rows + [None] if rows else []
+
+
+def ext_merge():
+    """Put the extensions' items in the open menu once they came, keeping the item under the mouse
+    확장 항목이 오면 열린 메뉴에 넣는다. 마우스 아래의 항목은 그대로"""
+    ext = MENU.pop("ext", None)
+    if ext:
+        at = MENU["ext_at"]
+        MENU["rows"] = MENU["rows"][:at] + ext + MENU["rows"][at:]
+        for k in ("sel", "press"):
+            if MENU.get(k) is not None and MENU[k] >= at:
+                MENU[k] += len(ext)
+
+
 def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
     """Open the right-click menu under row y. pid: a card, sess: a project header.
     It is drawn by the sidebar itself, not tmux display-menu: tmux 3.7 draws a pane's Korean (wide)
@@ -1314,6 +1434,7 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
     src = pid or next((p["pane_id"] for p in items if p["session_name"] == sess), "") or ME
     d = tmux("display", "-p", "-t", src, "#{?@claude_cwd,#{@claude_cwd},#{pane_current_path}}").strip() or os.path.expanduser("~")
     rows = []
+    ext_at = None
     shift = os.path.join(here, "hivemux-shift")
     home = {p["pane_id"] for p in homes}
     if pid in home:                     # a Claude at home: only back to work / 집에 간 Claude: 출근만
@@ -1351,6 +1472,7 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
         if any(p["session_name"] == sess for p in homes):
             rows.append((tr("이 프로젝트 출근", "Clock this project in"), "i", lambda: bg_run(shift, "on", "--project", sess)))
         rows.append(None)
+        ext_at = len(rows)              # the extensions' items go here (ext_items) / 확장 항목은 여기에 (ext_items)
     if not empty:
         rows.append((tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)))
     rows.append((tr("새 프로젝트…", "New project…"), "p", lambda: bg_run(os.path.join(here, "hm"), "--ask", client, d)))
@@ -1379,7 +1501,28 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
     # 카드: 작업 이름, 프로젝트 이름 줄: 프로젝트 이름, 빈 곳: "새로 만들기"
     title = tr("새로 만들기", "New") if empty else (next((task_name(p) for p in list(items) + list(homes) if p["pane_id"] == pid), "") if pid else "") or sess
     kind = "empty" if empty else "home" if pid in home else "card" if pid else "project"
-    MENU = {"rows": rows, "y": y, "x": x, "sel": None, "title": title, "at": {}, "press": None, "kind": kind}
+    MENU = {"rows": rows, "y": y, "x": x, "sel": None, "title": title, "at": {}, "press": None, "kind": kind, "ext_at": ext_at}
+    if ext_at is not None:
+        # asked on the side: the menu waits a moment for them, then opens and takes what comes later (ext_merge)
+        # 옆에서 묻는다: 메뉴는 잠깐 기다린 뒤 열고, 늦게 온 것은 나중에 받는다 (ext_merge)
+        box = MENU
+        pd = tmux("display", "-p", "-t", f"={sess}:", "#{session_path}").strip() or d
+
+        def fetch():
+            try:
+                found = ext_rows(ext_items(pd), sess, pd, client) if os.path.isdir(pd) else []
+            except Exception:           # never the sidebar's end / 사이드바를 죽이지 않는다
+                found = []
+            if found and MENU is box:
+                box["ext"] = found
+                try:
+                    os.write(WAKE_W, b"p")
+                except OSError:
+                    pass
+        t = threading.Thread(target=fetch, daemon=True)
+        t.start()
+        t.join(EXT_SHOW)
+        ext_merge()
     sys.stdout.write("\x1b[?1003h")       # hover highlight: report plain moves too / 마우스만 움직여도 받아 강조
     sys.stdout.flush()
 
@@ -1402,7 +1545,8 @@ def menu_run(i):
     rows, kind = MENU["rows"], MENU.get("kind", "")
     menu_close()
     if 0 <= i < len(rows) and rows[i]:
-        use(f"menu.{kind}.{rows[i][1]}")         # by its key letter only / 키 글자로만
+        # by its key letter only; an extension's item as "ext" / 키 글자로만. 확장 항목은 "ext" 로
+        use(f"menu.{kind}.{'ext' if rows[i][1].isdigit() else rows[i][1]}")
         PENDING = rows[i][2]
 
 
@@ -1413,6 +1557,7 @@ def draw_menu(lines, w, h):
     # (it ran off the screen and the sidebar crashed: sidebar-errors.log)
     # (번호, 항목) 보일 것: 사이드바보다 길면 구분선부터 빼고, 그래도 길면 아래쪽을 자른다
     # (화면 밖으로 넘어가 사이드바가 죽었다: sidebar-errors.log)
+    ext_merge()
     shown = list(enumerate(MENU["rows"]))
     if len(shown) + 2 > h:
         shown = [(i, r) for i, r in shown if r is not None]
