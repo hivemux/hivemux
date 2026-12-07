@@ -1,0 +1,4 @@
+#!/bin/bash
+# stand-in for the claude CLI: no account, no network
+case "$1" in --version|-v) echo "2.0.0 (Claude Code)"; exit 0;; esac
+echo "claude stand-in ready"; exec cat

@@ -1,0 +1,5 @@
+{"scenarios": {"smoke": {"about": "the app starts and shows its first screen",
+  "steps": [{"op": "start", "scenario": ""},
+            {"op": "act", "action": {"type": "wait", "ms": 1000}},
+            {"op": "capture", "expect": ["Claude"]},
+            {"op": "stop"}]}}}
