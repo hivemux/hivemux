@@ -959,7 +959,10 @@ def build_prompt(session, folder, team, role):
         lines.append(f"When blocked or a decision is needed, message the lead ({session}-{lead['id']}). Do not report progress or finished work to the lead; "
                      "write it in your notes (the lead and the user read it there). Tell the lead in one line only when it must hand you the next piece; when the next piece is known, go on.")
     lines.append("Do not change files another role owns.")
-    lines.append(f"Questions for the user go to {os.path.join(team_dir(folder), 'questions.md')} under a heading '## {label(role)} · <time> (waiting for an answer)', numbered, word for word; in your answer write only one line, 'Wrote n questions' (the user reads and answers them on the team page's Board tab). "
+    lines.append(f"Questions for the user go to {os.path.join(team_dir(folder), 'questions.md')}, each under its own heading '## {label(role)} · <time> (waiting for an answer)', word for word: one question a heading, never several listed under one (the Board tab shows each heading as one card with one answer box, so the count you give is the cards the user sees). "
+                 "A question asked again (still open, or one you reopen) gets its own heading too. "
+                 "In your answer, in the user's language, say in one line how many questions you wrote and their headings, and that they are on the team page's Board tab. "
+                 "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
                  "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered), so a cleared conversation never loses a question. "
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "

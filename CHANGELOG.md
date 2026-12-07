@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Teams: each question a role asks you is its own card on the Board tab, with its own answer box. A role used to
+  list several under one heading, so the lead said "6 open questions" while the Board showed 2 cards. A question
+  asked again gets its own card too.
+- Teams: a report you asked a role for (a finished investigation, a result) is told in its window, in short, and
+  only what needs your answer goes to the Board tab. A lead that had promised "I'll sum it up when the report
+  comes" put the whole summary in a question and its window said only "Wrote 1 questions". That line now says, in
+  your language, how many questions went to the Board tab and what they are.
+
 ## 0.1.109 — 2026-12-07
 
 - API terminals no longer break on each turn after hivemux changes under them ("cannot import name 'wait_free' from
