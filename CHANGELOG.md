@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- API terminals no longer break on each turn after hivemux changes under them ("cannot import name 'wait_free' from
+  'hivemux_type'"): one left open for days read the newer team script against helpers it had loaded at its start.
+  The scripts it reads again now bring their helpers along, and an API terminal whose own code changed starts again
+  on it in the same conversation, once it is idle, its prompt is empty and its window is on no screen. Update
+  Claude also offers to restart API terminals that started before hivemux last changed.
+- Restarting Claudes (Update Claude, a usage limit that reset) no longer stops work still going on behind an idle
+  card: a shell Claude started, a subagent's own test run among them, now holds the restart until it ends.
+
 ## 0.1.108 — 2026-12-06
 
 - A diet that had asked Claude to wrap up its background work no longer waits on while you keep that window in

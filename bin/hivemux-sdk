@@ -45,6 +45,37 @@ os.environ["PATH"] = ":".join(dict.fromkeys([d for d in os.environ.get("PATH", "
                                             + ["/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin")]))
 
 
+STARTED = time.time()
+
+
+def code_changed():
+    """bin/hivemux-sdk or a bin/hivemux_*.py helper changed since this process started, has stayed so for half a
+    minute and compiles: a terminal left for days ran its old code against newer scripts"""
+    files = [os.path.realpath(__file__)] + glob.glob(os.path.join(HERE, "hivemux_*.py"))
+    try:
+        new = [f for f in files if os.stat(f).st_mtime > STARTED]
+        if not new or time.time() - max(os.stat(f).st_mtime for f in new) < 30:
+            return False
+        for f in new:
+            with open(f) as fh:
+                compile(fh.read(), f, "exec")
+    except (OSError, SyntaxError, ValueError):
+        return False
+    return True
+
+
+def shell_running():
+    """A shell the SDK's claude started (its Bash tool, a subagent's too) still runs: idle() does not see a
+    subagent's own background shell, and a restart would end that work"""
+    kids, cmd = {}, {}
+    for line in subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines():
+        f = line.split(None, 2)
+        if len(f) == 3:
+            kids.setdefault(f[1], []).append(f[0])
+            cmd[f[0]] = f[2]
+    return any("shell-snapshots/snapshot-" in cmd[g] for c in kids.get(str(os.getpid()), []) for g in [c] + kids.get(c, []))
+
+
 LANG = []
 
 
@@ -282,16 +313,25 @@ def account_module():
     """bin/hivemux-account as a module, loaded again only when the file changed (an update): it was run anew every
     5 seconds (watch_back)
     bin/hivemux-account 를 모듈로. 파일이 바뀌었을 때만 (업데이트) 다시 읽는다: 5초마다 새로 실행됐다 (watch_back)"""
+    return script_module("hivemux-account", ACCOUNT)
+
+
+def script_module(name, keep):
+    """bin/<name> as a module, read again when the file changed, with the bin/hivemux_*.py helpers it imports:
+    this process runs for days, and a newer script asked helpers cached at the start for names they lacked"""
     import importlib.machinery, importlib.util
-    path = os.path.join(HERE, "hivemux-account")
+    path = os.path.join(HERE, name)
     at = os.stat(path).st_mtime
-    if ACCOUNT.get("at") != at:
-        loader = importlib.machinery.SourceFileLoader("hivemux_account", path)
-        spec = importlib.util.spec_from_loader("hivemux_account", loader)
+    if keep.get("at") != at:
+        for k in [k for k, m in sys.modules.items() if k.startswith("hivemux_")
+                  and os.path.dirname(os.path.realpath(getattr(m, "__file__", None) or "/")) == HERE]:
+            del sys.modules[k]
+        loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
         mod = importlib.util.module_from_spec(spec)
         loader.exec_module(mod)
-        ACCOUNT.update(at=at, mod=mod)
-    return ACCOUNT["mod"]
+        keep.update(at=at, mod=mod)
+    return keep["mod"]
 
 
 def chosen_now(a):
@@ -495,18 +535,11 @@ def go_back(sid, argv, carry=None):
 # 기준 (@hivemux-sdk-diet, 천 토큰, 기본 150, off 로 끔), 노트 handoff/<id>.notes.md, 기록 sdk/diet.log 를 쓴다
 
 SDK_DIET_AT = 150
-TEAM = []
+TEAM = {}
 
 
 def team_module():
-    if not TEAM:
-        import importlib.machinery, importlib.util
-        loader = importlib.machinery.SourceFileLoader("hivemux_team", os.path.join(HERE, "hivemux-team"))
-        spec = importlib.util.spec_from_loader("hivemux_team", loader)
-        mod = importlib.util.module_from_spec(spec)
-        loader.exec_module(mod)
-        TEAM.append(mod)
-    return TEAM[0]
+    return script_module("hivemux-team", TEAM)
 
 
 def plain_notes(sid):
@@ -2504,6 +2537,9 @@ async def run(argv):
         held = held and not over
         st["diet"] = "pending" if held else "go"
 
+    def on_screen():
+        return tmux("display", "-p", "-t", pane, "#{window_id}").strip() in tmux("list-clients", "-F", "#{window_id}").split()
+
     def moving_to():
         """'back' (the subscription can be used again), 'switch' (the project set to another API key) or nothing
         'back' (구독을 다시 쓸 수 있다), 'switch' (프로젝트가 다른 API 키로 바뀜), 아니면 빈 값"""
@@ -2569,6 +2605,10 @@ async def run(argv):
                 if tick % 60 == 1:      # every 5 minutes, not every tick / 매번이 아니라 5분마다
                     flash(tr(f"계정 확인 실패: {clip(str(e), 80)}", f"Account check failed: {clip(str(e), 80)}"))
                 continue
+            # hivemux's code changed: start again on it the same way, once its window is on no screen (a redraw
+            # there would take the answer being read away)
+            if not moving and tick % 6 == 0 and code_changed() and not (pane and on_screen()) and not shell_running():
+                moving = st["updated"] = "switch"
             if moving:
                 st[moving] = True
                 if session.app.is_running:
@@ -2867,6 +2907,9 @@ async def run(argv):
     if st["back"]:
         print("\n" + tr("Claude Code 로 돌아갑니다…", "Going back to Claude Code…"), flush=True)
         go_back(sid, argv, st.get("carry"))
+    if st["switch"] and st.get("updated"):
+        print("\n" + tr("hivemux 가 바뀌어 새 코드로 대화를 이어 갑니다…", "hivemux changed; going on with the conversation on the new code…"), flush=True)
+        switch(argv, st.get("carry"))
     if st["switch"]:
         print("\n" + tr(f"이어 갈 API 키가 {wanted_key()} 로 바뀌었습니다. 그 키로 대화를 이어 갑니다…",
                          f"The API key to go on with is now {wanted_key()}. Going on with the conversation on it…"), flush=True)
