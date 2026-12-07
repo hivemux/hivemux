@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+import json, os, subprocess, sys, time, shutil
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+RUN = os.path.join(os.environ.get("TMPDIR", "/tmp"), "hmdrv-%d" % os.getpid())
+OUT = "hmdrv%d" % os.getpid()      # driver's own tmux server (shows the app)
+APP = "hmapp%d" % os.getpid()      # the app's tmux server
+TARGET = "drv:0.0"
+started = False
+
+def tmux(*a, sock=OUT):
+    return subprocess.run(["tmux", "-L", sock] + list(a), capture_output=True, text=True)
+
+def env():
+    e = dict(os.environ)
+    e.pop("TMUX", None)
+    e["PATH"] = os.path.join(HERE, "bin") + ":" + e.get("PATH", "")
+    e["HIVEMUX_SOCKET"] = APP
+    e["HIVEMUX_CONF"] = os.path.join(RUN, "tmux.conf")
+    e["HIVEMUX_LANG"] = "en"
+    e["TERM"] = "xterm-256color"
+    return e
+
+def start():
+    global started
+    os.makedirs(RUN, exist_ok=True)
+    with open(os.path.join(RUN, "tmux.conf"), "w") as f:
+        f.write('source-file "%s/share/hivemux.tmux"\n' % ROOT)
+    cmd = "%s/bin/hivemux-attach 2>&1; echo EXIT=$?; sleep 600" % ROOT
+    r = subprocess.run(["tmux", "-L", OUT, "-f", "/dev/null", "new-session", "-d", "-s", "drv", "-x", "140", "-y", "40",
+                        "-c", ROOT, cmd], env=env(), capture_output=True, text=True)
+    if r.returncode:
+        return {"status": "driver_error", "message": r.stderr}
+    started = True
+    for _ in range(100):
+        time.sleep(0.2)
+        if "hivemux" in screen().lower() or len(screen().strip()) > 20:
+            time.sleep(1)
+            break
+    return {"status": "ok"}
+
+def screen():
+    r = tmux("capture-pane", "-p", "-t", TARGET)
+    return r.stdout
+
+def act(a):
+    t = a.get("type")
+    if t == "keys":
+        tmux("send-keys", "-t", TARGET, *a["keys"])
+    elif t == "text":
+        tmux("send-keys", "-t", TARGET, "-l", a["text"])
+    elif t == "press":
+        tmux("send-keys", "-t", TARGET, "-X", "stop-selection")  # no mouse injection available; best effort
+        return {"status": "driver_error", "message": "press is not supported"}
+    elif t == "wait":
+        time.sleep(a.get("ms", 0) / 1000)
+    else:
+        return {"status": "driver_error", "message": "unknown action"}
+    return {"status": "ok"}
+
+def stop():
+    global started
+    tmux("kill-server", sock=APP)
+    tmux("kill-server")
+    shutil.rmtree(RUN, ignore_errors=True)
+    started = False
+    return {"status": "ok"}
+
+def handle(req):
+    op = req.get("op")
+    if op == "start": return start()
+    if not started and op != "stop":
+        return {"status": "driver_error", "message": "not started"}
+    if op == "act": return act(req.get("action", {}))
+    if op == "capture":
+        if tmux("has-session").returncode:
+            return {"status": "app_failed", "message": "app exited"}
+        return {"status": "ok", "capture": {"type": "text", "text": screen()}}
+    if op == "stop": return stop()
+    return {"status": "driver_error", "message": "unknown op"}
+
+for line in sys.stdin:
+    if not line.strip(): continue
+    try:
+        res = handle(json.loads(line))
+    except Exception as e:
+        res = {"status": "driver_error", "message": str(e)}
+    print(json.dumps(res), flush=True)
+    if json.loads(line).get("op") == "stop": break
+if started: stop()
