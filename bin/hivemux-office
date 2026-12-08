@@ -44,6 +44,7 @@ $XDG_DATA_HOME/hivemux/hive/ 에 둔다. swiftc 가 없으면 브라우저로 �
 """
 import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.parse, urllib.request
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
+import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -790,6 +791,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             Handler.last = time.time()
             q = query(self.path)
             return self.send(200, json.dumps(team_state(q.get("project", ""), q.get("ssh") or None), ensure_ascii=False))
+        if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
+            q = query(self.path)
+            folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
+            got = hivemux_ext.pages(folder) if folder else []
+            return self.send(200, json.dumps({"pages": [{"label": l, "url": u} for l, u in got]}, ensure_ascii=False))
         if path == "/team/honey":           # today's honey for the title line / 제목 줄의 오늘 꿀
             q = query(self.path)
             ok, n = team_call(teams.honey_today, q.get("project", ""))

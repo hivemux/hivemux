@@ -656,6 +656,23 @@ async function load() {
   const sig = sigOf();
   if (sig !== S.sig) { S.sig = sig; render(); } else live();
   honey();
+  pages();
+}
+// pages installed extensions give for this project (bin/hivemux_ext.py): a tab each, opened in a new browser tab
+const PAGES = { key: '', at: 0, list: [] };
+async function pages() {
+  if (PAGES.key === KEY() && Date.now() - PAGES.at < 60000) return;
+  PAGES.key = KEY(); PAGES.at = Date.now();
+  let list = [];
+  if (!S.ssh) { try { list = (await (await fetch('/team/pages?' + QS(), { cache: 'no-store' })).json()).pages || []; } catch (e) { list = []; } }
+  PAGES.list = list;
+  document.querySelectorAll('#tabs .tab.ext').forEach(b => b.remove());
+  list.forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'tab ext'; b.type = 'button'; b.textContent = p.label + ' ↗'; b.title = tr('새 탭에서 엽니다', 'Opens in a new tab');
+    b.onclick = () => window.open(p.url, '_blank', 'noopener');
+    $('#tabs').append(b);
+  });
 }
 // the page's shape: what, when it changes, redraws all of it / 화면의 모양: 바뀌면 전부 다시 그린다
 function sigOf() {
