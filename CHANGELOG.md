@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The team page shows a tab for each page an installed extension gives for the project (`hivemux-<name> page
+  <folder>` answering a label and an address on this computer); it opens in a new browser tab.
+
 ## 0.1.113 — 2026-12-08
 
 - The bee office no longer goes away on a computer without the Swift compiler: its page opens in a Chromium app
