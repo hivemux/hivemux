@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.113 — 2026-12-08
 
+- The bee office no longer goes away on a computer without the Swift compiler: its page opens in a Chromium app
+  window there, and the server quit after 90 seconds once that window was hidden, leaving "refused to connect".
+  It now stays while that window is open.
+- The sidebar's width follows the drag live by default, also on a screen from another computer (Settings → Width
+  drag: "on release, remote" brings the guide line back). It dragged a guide line and resized once on release.
+- Copy, paste, cut, undo and select all work in the team page and the office window (the window had no Edit menu).
+- A lead's "Board updated · open questions" line is counted by hivemux (`hivemux team board-done`) from the
+  questions file; the lead wrote the count from memory and kept a question the user had already answered.
 - Extensions can keep something running while hivemux runs: when hivemux's tmux server starts (or reloads its
   settings), each installed `hivemux-<name>` is asked to start it with `hivemux-<name> background`. hivemux does
   not wait on them, and a missing or failing one changes nothing.
