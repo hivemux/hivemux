@@ -1242,6 +1242,13 @@ def running_port():
     return port if state == "ours" else None
 
 
+def browser_window(port):
+    """A browser app window of this server is open (no swiftc: app_browser). A hidden one stops asking, and the
+    server quit under it ("refused to connect") / 이 서버의 브라우저 앱 창이 열려 있다. 가려진 창은 묻지 않아,
+    그 밑에서 서버가 끝나 버렸다 ("refused to connect")"""
+    return subprocess.run(["pgrep", "-f", "--", f"--app=http://127.0.0.1:{port}"], capture_output=True).returncode == 0
+
+
 def serve():
     os.makedirs(OFFICE_DIR, exist_ok=True)
     srv = None
@@ -1282,7 +1289,7 @@ def serve():
     # 한동안 묻는 페이지가 없으면 끝난다. 단 사무실 창이 열려 있으면 그대로: 내리거나 가려진 창은 묻지 않다가
     # (macOS 가 페이지를 멈춘다) 돌아오면 서버가 있기를 기대한다
     def reaper():
-        while time.time() - Handler.last < IDLE_EXIT or running_window():
+        while time.time() - Handler.last < IDLE_EXIT or running_window() or browser_window(srv.server_port):
             time.sleep(5)
         os._exit(0)
     threading.Thread(target=reaper, daemon=True).start()
