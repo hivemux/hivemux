@@ -545,7 +545,7 @@ source-file -q \"$CUR_SH/share/keys.tmux\""
   fi
   # build the bee office window now, in the background, so opening it later is instant (hivemux office)
   # 벌 사무실 창을 지금 뒤에서 빌드해 둔다. 나중에 열 때 바로 뜨게 (hivemux office)
-  [ "$OS" = mac ] && ( nohup "$HM_BIN/hivemux-office" --build >/dev/null 2>&1 & )
+  [ "$OS" = mac ] && ( trap '' HUP; exec "$HM_BIN/hivemux-office" --build </dev/null >/dev/null 2>&1 & )
   # A first install (no tmux server, no saved work): the first window asks for a project folder
   # (bin/hivemux-attach), so nobody has to know hm
   # 처음 설치 (tmux 서버도 저장본도 없음): 첫 창이 프로젝트 폴더를 묻는다 (bin/hivemux-attach). hm 을 몰라도 된다
@@ -700,7 +700,8 @@ case "${1:-help}" in
   extensions-start)
     for x in $(extensions); do
       p="$(extension "$x")" || continue
-      ( HIVEMUX_BIN="$HM_BIN" nohup "$p" background </dev/null >/dev/null 2>&1 & )
+      # not nohup: on macOS it fails ("can't detach from console") where there is no console session
+      ( trap '' HUP; HIVEMUX_BIN="$HM_BIN" exec "$p" background </dev/null >/dev/null 2>&1 & )
     done ;;
   *)
     if x="$(extension "$1")"; then shift; HIVEMUX_BIN="$HM_BIN" exec "$x" "$@"; fi
