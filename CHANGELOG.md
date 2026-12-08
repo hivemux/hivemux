@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Extensions can keep something running while hivemux runs: when hivemux's tmux server starts (or reloads its
+  settings), each installed `hivemux-<name>` is asked to start it with `hivemux-<name> background`. hivemux does
+  not wait on them, and a missing or failing one changes nothing.
+
 ## 0.1.112 — 2026-12-08
 
 - `hivemux connect` also forwards a web page served by an extension's own program (hivemux-<name>) running in the
