@@ -1,5 +1,413 @@
-{"scenarios": {"smoke": {"about": "the app starts and shows its first screen",
-  "steps": [{"op": "start", "scenario": ""},
-            {"op": "act", "action": {"type": "wait", "ms": 1000}},
-            {"op": "capture", "expect": ["Claude"]},
-            {"op": "stop"}]}}}
+{
+  "scenarios": {
+    "smoke": {
+      "about": "the app starts and shows its first screen",
+      "steps": [
+        {
+          "op": "start",
+          "scenario": ""
+        },
+        {
+          "op": "act",
+          "action": {
+            "type": "wait",
+            "ms": 1000
+          }
+        },
+        {
+          "op": "capture",
+          "expect": [
+            "Claude"
+          ]
+        },
+        {
+          "op": "stop"
+        }
+      ]
+    }
+  },
+  "features": [
+    {
+      "id": "sidebar-board",
+      "name": "See every Claude session in every project on one sidebar board with its state and time",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_card_no_bar.py"
+      ]
+    },
+    {
+      "id": "sidebar-wait-reason",
+      "name": "See why a waiting Claude waits (approval, plan, question, error) under its line",
+      "area": "sidebar",
+      "proof": []
+    },
+    {
+      "id": "sidebar-background-shell",
+      "name": "See a finished Claude's leftover background shell as running or quiet, and see it clear when the shell is gone",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_shell_running_text.py",
+        "tests/test_bg_shell_gone.py",
+        "tests/test_sidebar_ps_cut.py"
+      ]
+    },
+    {
+      "id": "sidebar-columns",
+      "name": "Widen the sidebar to get projects in 2 or 3 columns that keep their place",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_columns.py"
+      ]
+    },
+    {
+      "id": "sidebar-themes",
+      "name": "Pick the Graphite or Prism theme in Settings",
+      "area": "sidebar",
+      "proof": []
+    },
+    {
+      "id": "sidebar-scroll-resize",
+      "name": "Scroll a long list with the wheel and drag the grip or pick a width to resize the sidebar",
+      "area": "sidebar",
+      "proof": []
+    },
+    {
+      "id": "sidebar-menu",
+      "name": "Right-click a task or project in the sidebar for its menu",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_menu_short.py"
+      ]
+    },
+    {
+      "id": "sidebar-ext-menu",
+      "name": "Right-click a project to get menu items added by installed extensions",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_ext_menu.py"
+      ]
+    },
+    {
+      "id": "sidebar-remote-attached",
+      "name": "See a row under the sidebar head when another computer is attached",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_sidebar_remote_row.py"
+      ]
+    },
+    {
+      "id": "sidebar-keeps-running",
+      "name": "The sidebar restarts itself after an error and keeps working when Ctrl+C is pressed in it",
+      "area": "sidebar",
+      "proof": [
+        "tests/test_rest_sh_signals.py"
+      ]
+    },
+    {
+      "id": "jump-by-number",
+      "name": "Jump to the Nth Claude with Option+1..9 or by clicking its line",
+      "area": "navigation",
+      "proof": []
+    },
+    {
+      "id": "jump-oldest-waiting",
+      "name": "Jump to the Claude that has waited longest with Option+0",
+      "area": "navigation",
+      "proof": []
+    },
+    {
+      "id": "pickup-board",
+      "name": "See round number badges for waiting and just-finished tasks in the status line and click to go there",
+      "area": "navigation",
+      "proof": []
+    },
+    {
+      "id": "notifications",
+      "name": "Get a desktop notification when a task needs input or finishes",
+      "area": "notifications",
+      "proof": []
+    },
+    {
+      "id": "rename-task",
+      "name": "Double-click a Claude's line to rename it, even when the title has spaces",
+      "area": "tasks",
+      "proof": [
+        "tests/test_rename_spaced_title.py"
+      ]
+    },
+    {
+      "id": "reorder",
+      "name": "Drag Claude lines or project headers to reorder them",
+      "area": "tasks",
+      "proof": []
+    },
+    {
+      "id": "new-project",
+      "name": "Open a project from a folder with hm or the New project folder browser",
+      "area": "projects",
+      "proof": []
+    },
+    {
+      "id": "new-claude",
+      "name": "Add another named Claude to the current project",
+      "area": "projects",
+      "proof": []
+    },
+    {
+      "id": "close-claude",
+      "name": "Close a Claude or a project from its menu",
+      "area": "projects",
+      "proof": []
+    },
+    {
+      "id": "survive-reboot",
+      "name": "After closing the terminal or rebooting, get every Claude resumed in its pane",
+      "area": "resume",
+      "proof": []
+    },
+    {
+      "id": "resume-keeps-folder",
+      "name": "After /clear or compact a Claude keeps its start folder, and a resume moves to the new folder",
+      "area": "resume",
+      "proof": [
+        "tests/test_hook_resume_cwd_compact.py"
+      ]
+    },
+    {
+      "id": "open-paths",
+      "name": "Press Option+O to open file paths from recent output in your editor",
+      "area": "files",
+      "proof": []
+    },
+    {
+      "id": "ports",
+      "name": "Press Option+W to list dev server ports, including servers started by extensions, and open them",
+      "area": "ports",
+      "proof": [
+        "tests/test_ports_extension_server.py"
+      ]
+    },
+    {
+      "id": "ports-phone",
+      "name": "Open a dev server for a phone with an address and QR code",
+      "area": "ports",
+      "proof": []
+    },
+    {
+      "id": "accounts-switch",
+      "name": "Add another Claude account and switch to it, for all projects or one, in the same conversation",
+      "area": "accounts",
+      "proof": []
+    },
+    {
+      "id": "accounts-api-fallback",
+      "name": "Go on with an API key when a subscription hits its usage limit",
+      "area": "accounts",
+      "proof": []
+    },
+    {
+      "id": "accounts-usage",
+      "name": "See each account's weekly usage in the sidebar and move early before a limit",
+      "area": "accounts",
+      "proof": []
+    },
+    {
+      "id": "accounts-hide",
+      "name": "Hide a Claude or project from the Claude app",
+      "area": "accounts",
+      "proof": []
+    },
+    {
+      "id": "update-hivemux",
+      "name": "Update hivemux in place from the sidebar or hivemux update",
+      "area": "updates",
+      "proof": []
+    },
+    {
+      "id": "update-claude",
+      "name": "Update Claude Code only after being asked to confirm",
+      "area": "updates",
+      "proof": [
+        "tests/test_claude_update_asks_first.py"
+      ]
+    },
+    {
+      "id": "docs-artifacts",
+      "name": "List the HTML docs and artifacts your Claudes made, with the account each belongs to",
+      "area": "docs",
+      "proof": []
+    },
+    {
+      "id": "connect-remote",
+      "name": "Connect to another computer's hivemux with hivemux connect",
+      "area": "remote",
+      "proof": []
+    },
+    {
+      "id": "connect-mosh",
+      "name": "Connect over mosh, and keep the window open when mosh fails",
+      "area": "remote",
+      "proof": [
+        "tests/test_connect_mosh_env.py"
+      ]
+    },
+    {
+      "id": "remote-paste",
+      "name": "Press Ctrl+V in a remote Claude to paste a screenshot or file from the laptop",
+      "area": "remote",
+      "proof": []
+    },
+    {
+      "id": "remote-open-file",
+      "name": "Open a file Claude made on the remote computer on the laptop with hivemux open",
+      "area": "remote",
+      "proof": []
+    },
+    {
+      "id": "extensions",
+      "name": "Run hivemux <name> from an installed hivemux-<name> extension, which starts its background work with tmux",
+      "area": "extensions",
+      "proof": [
+        "tests/test_extensions_start.py"
+      ]
+    },
+    {
+      "id": "office-open",
+      "name": "Open the 3D bee office with every session as a bee, and click a bee to jump to it",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "office-answer",
+      "name": "Answer a waiting Claude's approval, plan or question from the bee office",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "office-2d",
+      "name": "Use the 2D office when 3D is not available",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "office-weather",
+      "name": "See the real sun and weather in the office",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "honey-ranking",
+      "name": "See which bees made the most honey today, this week and this month",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "clock-out-in",
+      "name": "Clock everyone, one Claude or one project out for the night and back in the same conversations",
+      "area": "office",
+      "proof": []
+    },
+    {
+      "id": "team-setup",
+      "name": "Set up a team of Claudes with roles from a template or three questions on the team page",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "team-start-goal",
+      "name": "Start the team and send the lead a goal",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "team-handoffs",
+      "name": "See hand-offs between roles in the sidebar, the team page and the office",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "team-questions",
+      "name": "See open questions from roles and answer them from the Board tab",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "team-board",
+      "name": "Read the team's board with progress, and the count of finished tasks",
+      "area": "teams",
+      "proof": [
+        "tests/test_team_board_done.py"
+      ]
+    },
+    {
+      "id": "team-waits",
+      "name": "A role is told when another role it waits on has been silent for too long",
+      "area": "teams",
+      "proof": [
+        "tests/test_hivemux_waits_notes.py",
+        "tests/test_waits_since_epoch.py",
+        "tests/test_waits_target.py"
+      ]
+    },
+    {
+      "id": "team-diet",
+      "name": "A role past its context line starts fresh from its notes, and the page shows its context",
+      "area": "teams",
+      "proof": [
+        "tests/test_team_ctx_advisor.py"
+      ]
+    },
+    {
+      "id": "team-report",
+      "name": "Read the day's report of the team on the Report tab",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "team-extension-tabs",
+      "name": "See a tab on the team page for each page an installed extension gives the project",
+      "area": "teams",
+      "proof": [
+        "tests/test_team_page_extension_tabs.py"
+      ]
+    },
+    {
+      "id": "team-disband",
+      "name": "Disband a team and keep its notes and reports",
+      "area": "teams",
+      "proof": []
+    },
+    {
+      "id": "language",
+      "name": "Use the screens in English, Korean, Japanese, Chinese, Spanish, French or German",
+      "area": "settings",
+      "proof": [
+        "tests/test_i18n_keys_tables.py"
+      ]
+    },
+    {
+      "id": "setup-doctor",
+      "name": "Install with hivemux setup and check the wiring with hivemux doctor",
+      "area": "install",
+      "proof": []
+    },
+    {
+      "id": "other-terminals",
+      "name": "Make iTerm2, WezTerm, kitty, Alacritty or Terminal.app open inside tmux with hivemux terminal",
+      "area": "install",
+      "proof": []
+    },
+    {
+      "id": "usage-stats-optout",
+      "name": "Turn off anonymous usage stats",
+      "area": "settings",
+      "proof": []
+    },
+    {
+      "id": "uninstall",
+      "name": "Remove hivemux's blocks from your configs with hivemux uninstall",
+      "area": "install",
+      "proof": []
+    }
+  ]
+}
