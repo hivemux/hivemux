@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.114 — 2026-12-08
 
 - Extensions start again where there is no console session (a role account, some SSH and launchd contexts): hivemux
   started them with `nohup`, which macOS refuses there ("can't detach from console"), so none started. The same
   for building the bee office's window.
 - The team page shows a tab for each page an installed extension gives for the project (`hivemux-<name> page
   <folder>` answering a label and an address on this computer); it opens in a new browser tab.
+- An extension's page address with a port outside 1–65535 is ignored instead of shown as a tab.
 
 ## 0.1.113 — 2026-12-08
 
