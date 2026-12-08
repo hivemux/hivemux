@@ -249,3 +249,5 @@ run-shell 'tmux set -g @resurrect-hook-post-save-all "#{@hivemux-bin}/hivemux-pa
 run-shell 'tmux set -g @resurrect-hook-pre-restore-all "tmux set -g @hivemux-suspend 1"'
 run-shell 'tmux set -g @resurrect-hook-post-restore-all "#{@hivemux-bin}/hivemux-panes restore; tmux set -gu @hivemux-suspend; tmux set -gu @hivemux-nosave; #{@hivemux-bin}/hivemux-sidebar rebuild"'
 run-shell '#{@hivemux-bin}/hivemux-plugins load'
+# extensions that keep something running start it now (bin/hivemux: extensions-start)
+run-shell -b '"#{@hivemux-bin}/hivemux" extensions-start >/dev/null 2>&1; true'

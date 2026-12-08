@@ -693,6 +693,15 @@ case "${1:-help}" in
   # name<TAB>path of each installed extension, for the sidebar's project menu (bin/hivemux_sidebar_view.py)
   # 설치된 확장마다 이름<TAB>경로. 사이드바의 프로젝트 메뉴가 쓴다 (bin/hivemux_sidebar_view.py)
   extensions) for x in $(extensions); do printf '%s\t%s\n' "$x" "$(extension "$x")"; done ;;
+  # An extension that keeps something running (a server, a watcher) starts it on "hivemux-<name> background".
+  # hivemux calls that whenever its tmux server loads its settings (share/hivemux.tmux): at start and on a
+  # reload, so an extension must do nothing when it already runs. Nothing waits on them, and one that is
+  # missing, slow or failing changes nothing else.
+  extensions-start)
+    for x in $(extensions); do
+      p="$(extension "$x")" || continue
+      ( HIVEMUX_BIN="$HM_BIN" nohup "$p" background </dev/null >/dev/null 2>&1 & )
+    done ;;
   *)
     if x="$(extension "$1")"; then shift; HIVEMUX_BIN="$HM_BIN" exec "$x" "$@"; fi
     usage; exit 2 ;;
