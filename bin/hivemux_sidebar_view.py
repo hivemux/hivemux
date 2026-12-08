@@ -34,6 +34,11 @@ def tr(ko, en):
     return hivemux_i18n.tr(ko, en, LANG)
 ME = os.environ.get("TMUX_PANE", "")
 FRAME_LOG = os.environ.get("HIVEMUX_DEBUG_FRAMES", "")
+# A frame is tens of KB, which tmux reads in pieces and shows piece by piece (a flicker, worse over a slow link).
+# Between these marks (synchronized output, tmux 3.4+) it holds the pane's screen and shows the frame at once;
+# an older tmux ignores them / 화면 하나는 수십 KB 라 tmux 가 조각조각 읽어 조각마다 보인다 (깜빡임, 느린 연결에서 더 심함).
+# 이 표시 사이에서는 칸 화면을 모아 두었다 한 번에 보인다 (동기화 출력, tmux 3.4+). 옛 tmux 는 무시한다
+SYNC_ON, SYNC_OFF = "\x1b[?2026h", "\x1b[?2026l"
 if FRAME_LOG:
     with open(FRAME_LOG, "a") as _dbg:
         _dbg.write(f"{time.time():.4f} start\n")   # debugging the animation's pace: when each frame went out / 애니메이션 속도 확인용: 프레임마다 나간 시각
@@ -2122,7 +2127,8 @@ def paint_resting(painted, scroll):
         if tmux("show", "-pqv", "-t", pid, "@hivemux-rest").strip() != "1":
             painted.pop(pid, None)
             continue
-        if not write_all(p["pane_tty"], (frame + "\x1b[0m\x1b[H").encode()):
+        if not write_all(p["pane_tty"], (SYNC_ON + frame + "\x1b[0m\x1b[H" + SYNC_OFF).encode()):
+            write_all(p["pane_tty"], SYNC_OFF.encode(), 0.2)     # the mark that was left open / 열린 채 남은 표시
             painted.pop(pid, None)         # draw it whole next time / 다음에 통째로 그린다
 
 
@@ -2425,7 +2431,7 @@ def main():
                     frame = "".join(f"\x1b[{i + 1};1H{ln}" for i, ln in enumerate(lines) if i >= len(prev) or prev[i] != ln)
                 if frame:
                     with OUT_LOCK:
-                        out.write(frame + "\x1b[0m" + (motion.frame(NOW_T) if animating else ""))
+                        out.write(SYNC_ON + frame + "\x1b[0m" + (motion.frame(NOW_T) if animating else "") + SYNC_OFF)
                         out.flush()
                     if FRAME_LOG:
                         with open(FRAME_LOG, "a") as dbg:
