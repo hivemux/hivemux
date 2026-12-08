@@ -53,6 +53,7 @@ Usage:
                        make that terminal open every window in hivemux (--off: stop)
   hivemux uninstall    remove everything setup added (your own config stays)
   hivemux doctor       check dependencies and wiring
+  hivemux diag tmux [seconds]    which commands run on the tmux server, and from where (a few seconds of its debug log)
   hivemux connect <host>         work on another computer's hivemux over ssh (reconnects)
   hivemux connect --add <host>   check and remember a host (--mosh to use mosh)
   hivemux office       open the bee office: every Claude session as a bee in a window of its own
@@ -672,7 +673,7 @@ tracking_off() {
 }
 # a use of a command, by its name only, when you said yes to the feature counts (bin/hivemux-telemetry)
 # 명령을 한 번 씀. 이름만, 기능별 횟수에 동의했을 때만 (bin/hivemux-telemetry)
-case "${1:-}" in setup|uninstall|terminal|doctor|connect|open|office|update-claude|update|upgrade|team|account)
+case "${1:-}" in setup|uninstall|terminal|doctor|connect|open|office|update-claude|update|upgrade|team|account|diag)
   [ "$(cat "$DATA/usage-stats" 2>/dev/null)" = on ] && ! tracking_off &&
     echo "cli.$1" >> "$DATA/usage-counts" 2>/dev/null ;; esac
 
@@ -687,6 +688,7 @@ case "${1:-help}" in
   update-claude) shift; exec "$HM_BIN/hivemux-claude-update" "$@" ;;
   update|upgrade) shift; exec "$HM_BIN/hivemux-update" "$@" ;;
   team) shift; exec "$HM_BIN/hivemux-team" "$@" ;;
+  diag) shift; exec "$HM_BIN/hivemux-diag" "$@" ;;
   account) shift; exec "$HM_BIN/hivemux-account" "$@" ;;
   version|-v|--version) echo "hivemux $VERSION" ;;
   help|-h|--help) usage ;;

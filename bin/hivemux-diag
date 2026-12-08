@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""hivemux-diag: where tmux's work comes from. It changes nothing in hivemux.
+
+  hivemux diag tmux [seconds]    which commands run on the tmux server, from which kind of pane (default 3, at most 10).
+                                 tmux runs slower while it counts.
+
+Each tmux command a script runs is a client that connects and goes away, and tmux sizes every window again when
+one goes. This switches the server's debug log on for a few seconds (SIGUSR2), counts the commands in it and
+switches it off, and the log file is deleted. The log holds the environment of each caller (tokens included),
+so the file is made readable by you alone as soon as it appears, and nothing from it is kept but the counts.
+tmux 서버가 왜 바쁜지: 어떤 명령이 어느 칸에서 오는지. hivemux 는 아무것도 바꾸지 않는다. 서버의 디버그 로그를 몇 초
+켜서 (SIGUSR2) 명령을 세고 끈 뒤 로그 파일을 지운다. 로그에는 부르는 쪽 환경 (토큰 포함)이 들어 있어, 파일이 생기면
+바로 본인만 읽게 하고, 세기 외에는 아무것도 남기지 않는다.
+"""
+import collections, os, re, signal, subprocess, sys, time
+
+TMUX = os.environ.get("HIVEMUX_TMUX") or "tmux"
+STAMP = re.compile(r"(\d+\.\d+) ")
+
+
+def tmux(*a):
+    return subprocess.run([TMUX, *a], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+
+
+def norm(cmd):
+    """A command without what changes each time (pane ids, times, a Mac's name) / 매번 달라지는 것을 뺀 명령"""
+    cmd = re.sub(r"%\d+", "%N", cmd)
+    cmd = re.sub(r"\b\d{9,}\b", "T", cmd)
+    cmd = re.sub(r"(@hivemux-(?:seen|name|rtt))-[\w-]+", r"\1-<mac>", cmd)
+    cmd = re.sub(r'"[^"]{60,}"', '"…"', cmd)
+    return cmd[:90]
+
+
+def summarize(lines, titles):
+    """(commands by (kind, command), clients lost, seconds) from tmux's debug log. Only TMUX_PANE is read from
+    a caller's environment / 디버그 로그에서 (명령별 횟수, 끊긴 클라이언트 수, 초). 환경에서는 TMUX_PANE 만 읽는다"""
+    pane_of_addr, addr_of_pid, count, lost, first, last = {}, {}, collections.Counter(), 0, None, None
+    for line in lines:
+        mt = STAMP.match(line)
+        if mt:
+            last = float(mt.group(1))
+            if first is None:
+                first = last
+        if " IDENTIFY_CLIENTPID " in line:
+            # tmux reuses a client's address: what the one before it had is gone / 주소는 재사용된다. 앞 클라이언트의 것은 버린다
+            m = re.search(r"client (0x[0-9a-f]+) IDENTIFY_CLIENTPID (\d+)", line)
+            if m:
+                pane_of_addr.pop(m.group(1), None)
+                addr_of_pid[f"client-{m.group(2)}"] = m.group(1)
+        elif "IDENTIFY_ENVIRON TMUX_PANE=" in line:
+            m = re.search(r"client (0x[0-9a-f]+) IDENTIFY_ENVIRON TMUX_PANE=(%\d+)", line)
+            if m:
+                pane_of_addr[m.group(1)] = m.group(2)
+        elif " message: " in line and " command: " in line:
+            m = re.search(r" message: (\S+) command: (.*)$", line)
+            if not m:
+                continue
+            who, cmd = m.groups()
+            if who.startswith("/dev/"):
+                kind = "a screen (keys, mouse, hooks)"
+            else:
+                pane = pane_of_addr.get(addr_of_pid.get(who, ""))
+                kind = "no pane (a job or ssh)" if not pane else ("sidebar" if "sidebar" in titles.get(pane, "") else "a pane (a Claude's hook, a shell)")
+            count[(kind, norm(cmd))] += 1
+        elif " lost client " in line:
+            lost += 1
+    secs = (last - first) if first and last else 0
+    return count, lost, secs
+
+
+def server_pid():
+    p = tmux("display-message", "-p", "#{pid}").strip()
+    if not p.isdigit():
+        sys.exit("hivemux-diag: no tmux server")
+    return int(p)
+
+
+def log_path(pid):
+    if os.path.isdir(f"/proc/{pid}"):
+        return os.path.join(os.readlink(f"/proc/{pid}/cwd"), f"tmux-server-{pid}.log")
+    out = subprocess.run(["lsof", "-p", str(pid), "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    cwd = next((l[1:] for l in out.splitlines() if l.startswith("n")), "")
+    if not cwd:
+        sys.exit("hivemux-diag: cannot find the server's folder (lsof)")
+    return os.path.join(cwd, f"tmux-server-{pid}.log")
+
+
+def capture(pid, path, seconds, own):
+    if os.path.exists(path):
+        size = os.path.getsize(path)
+        time.sleep(0.5)
+        if os.path.getsize(path) != size:
+            sys.exit("hivemux-diag: the server's debug log is already on; not touching it")
+        os.remove(path)          # left by an earlier run / 전에 남은 것
+    for sig in (signal.SIGHUP, signal.SIGTERM):      # the finally below must run: it switches the log off
+        signal.signal(sig, lambda *_: sys.exit(1))
+    sent = False
+    try:
+        os.kill(pid, signal.SIGUSR2)
+        sent = own["file"] = True
+        for _ in range(20):
+            time.sleep(0.1)
+            if os.path.exists(path):
+                os.chmod(path, 0o600)
+                break
+        else:
+            sys.exit("hivemux-diag: the server did not start a log")
+        time.sleep(seconds)
+    finally:
+        if sent:                 # two toggles leave the server as it was / 두 번 누르면 원래대로
+            os.kill(pid, signal.SIGUSR2)
+    for _ in range(30):          # the close line is the last / 닫는 줄이 마지막
+        time.sleep(0.1)
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - 200))
+            if b"log closed" in f.read():
+                break
+
+
+def main(argv):
+    if argv[:1] != ["tmux"]:
+        print(__doc__)
+        return
+    try:
+        seconds = min(10, max(1, float(argv[1]))) if len(argv) > 1 else 3
+    except ValueError:
+        sys.exit("hivemux-diag: seconds must be a number")
+    pid = server_pid()
+    path = log_path(pid)
+    own = {"file": False}        # only a log this run started is removed / 이 실행이 시작한 로그만 지운다
+    try:
+        capture(pid, path, seconds, own)
+        titles = {}
+        for l in tmux("list-panes", "-a", "-F", "#{pane_id}\t#{pane_title}").splitlines():
+            a, _, b = l.partition("\t")
+            titles[a] = b
+        with open(path, errors="replace") as f:
+            count, lost, secs = summarize(f, titles)
+    finally:
+        if own["file"]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    total = sum(count.values())
+    secs = secs or seconds
+    print(f"tmux commands: {total} in {secs:.1f}s = {total / secs:.1f}/s · clients gone: {lost} = {lost / secs:.1f}/s")
+    print("(logging slows the server while it runs; the shares matter, not the totals)")
+    by_kind = collections.Counter()
+    for (k, _), n in count.items():
+        by_kind[k] += n
+    for k, n in by_kind.most_common():
+        print(f"\n{n:5d}  {k}")
+        for (kk, c), m in count.most_common():
+            if kk == k and m * 50 >= n:
+                print(f"       {m:4d}  {c}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
