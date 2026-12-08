@@ -11,7 +11,7 @@ import time
 
 WAIT = 2.0          # seconds the extensions get to answer, all together
 MAX = 5             # pages in all
-LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost):\d{1,5}/\S*$")
+LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})/\S*$")
 
 
 def parse(out):
@@ -23,7 +23,8 @@ def parse(out):
             continue
         label = "".join(c for c in f[0] if c.isprintable()).strip()[:40]
         url = f[1].strip()
-        if label and LOCAL.match(url):
+        m = LOCAL.match(url)
+        if label and m and 1 <= int(m.group(2)) <= 65535:
             got.append((label, url))
     return got
 
