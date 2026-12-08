@@ -3,11 +3,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import importlib.util
 from importlib.machinery import SourceFileLoader
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 sys.path.insert(0, BIN)
-ports = SourceFileLoader("hivemux_ports", os.path.join(BIN, "hivemux-ports")).load_module()
+# load_module() is gone from newer Python (the CI's macOS has one); exec_module works on every version
+_spec = importlib.util.spec_from_loader("hivemux_ports", SourceFileLoader("hivemux_ports", os.path.join(BIN, "hivemux-ports")))
+ports = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ports)
 
 FAKE_TMUX = r'''#!/bin/sh
 [ "$1" = display ] && echo 999
