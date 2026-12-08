@@ -184,11 +184,11 @@ run-shell 'for k in MouseDown3Status MouseDown3StatusLeft; do tmux list-keys -T 
 # tmux has no mouse-move events, so feedback starts on press, not on hover.
 # The sidebar's own border or grip, on a screen from another computer (@hivemux-remote-clients): a popup over
 # the window moves a guide line and the release resizes once (bin/hivemux-resize-ui), because a live resize
-# sends the whole screen for every column dragged. @hivemux-resize: remote (that), live (never), release (always)
+# sends the whole screen for every column dragged. @hivemux-resize: live (default, never), remote (that), release (always)
 # 사이드바 자신의 경계선이나 핸들, 다른 컴퓨터에서 붙은 화면 (@hivemux-remote-clients): 창 위의 팝업이 안내선만
 # 움직이고 놓을 때 한 번 바꾼다 (bin/hivemux-resize-ui). 실시간으로 바꾸면 끄는 한 칸마다 화면 전체가 가기 때문.
-# @hivemux-resize: remote (그렇게), live (안 함), release (항상)
-set -gq @hivemux-resize remote
+# @hivemux-resize: live (기본, 안 함), remote (그렇게), release (항상)
+set -gq @hivemux-resize live
 run-shell 'v=$(cat "#{@hivemux-data}/resize" 2>/dev/null); [ -n "$v" ] && tmux set -g @hivemux-resize "$v"; true'
 set -g @hivemux-resize-if "#{&&:#{==:#{pane_title},hivemux-sidebar},#{||:#{==:#{@hivemux-resize},release},#{&&:#{!=:#{@hivemux-resize},live},#{m:* #{client_name} *,#{@hivemux-remote-clients}}}}}"
 bind -n MouseDown1Border if -F "#{E:@hivemux-resize-if}" {
