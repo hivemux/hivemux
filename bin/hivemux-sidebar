@@ -146,8 +146,13 @@ case "$1" in
     # 초점을 잃어도 바꾸지 않는다: 다른 앱에 가 있는 동안에도 마지막에 쓴 화면이 크기를 정해서, 돌아와도
     # 크기가 바뀌지 않는다. sizer: 초점 있는 클라이언트 (없으면 마지막에 쓴 것) 를 고른다.
     # 표시 없는 클라이언트가 하나도 없으면 tmux 는 표시된 클라이언트도 쓴다
+    # sizer attach <client>: a screen that just attached never takes the sizing from another screen: it
+    # gets it with its own focus-in (a MacBook connecting while you work at the Mac Studio resized every window to its own size)
+    # sizer attach <클라이언트>: 방금 붙은 화면은 다른 화면에서 크기 결정을 가져오지 않는다. 자기 초점이 들어올 때 가져온다 (작업 중인
+    # Mac Studio 옆에 MacBook 이 붙으면서 모든 창이 MacBook 크기로 바뀌었다)
     case "$2" in
       in) me="$3" ;;
+      attach) me="$(t list-clients -F '#{?#{m:*focused*,#{client_flags}},1,0} #{client_activity} #{client_name}' | awk -v n="$3" '$3!=n' | sort -k1,1nr -k2,2nr | head -1 | awk '{print $3}')"; [ -n "$me" ] || me="$3" ;;
       out) exit 0 ;;
       *) me="$(sizing_client)" ;;
     esac
