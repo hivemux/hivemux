@@ -13,7 +13,7 @@ case "$1" in
   show) exit 0 ;;
   list-clients)
     case "$*" in
-      *client_flags*) printf '1 100 old\n1 200 new\n' ;;
+      *client_flags*) printf '1 old\n1 new\n' ;;
       *) printf 'old\nnew\n' ;;
     esac ;;
   refresh-client) echo "$*" >> "$FAKE_LOG" ;;
