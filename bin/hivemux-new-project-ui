@@ -13,10 +13,11 @@ Enter on the top row "Start here". --welcome: the first window after install; Es
   ↑↓ / Ctrl+P N   select / 고르기            type     filter / 걸러 보기
   Enter / →       go into the folder / 폴더 안으로 (on "Start here": start / "여기서 시작" 에서는 시작)
   Tab             start a project in the folder you are in / 들어와 있는 폴더로 시작
+  "Start from git" clones a repository into the folder you are in and starts there / "Git에서 시작" 은 저장소를 들어와 있는 폴더 아래에 복제해 그 폴더에서 시작
   ← / Backspace   parent / 상위 폴더          Ctrl+N   new folder / 새 폴더        Esc   close / 닫기
   mouse: click selects, double-click goes in / 마우스: 클릭은 고르기, 더블클릭은 폴더 안으로
 """
-import os, re, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from hivemux_popup import (tmux, tr, TEXT, T2, T3, ACC, OK, SEL_BG, BG, RULE, RST, BOLD, fg, bg, width, cut, cut_left, frame, keys, Screen)  # what the popups share / 팝업이 함께 쓰는 것
 
@@ -39,6 +40,39 @@ def pretty(p):
 def session_name(path):
     """Session name hm gives a folder / hm 이 폴더에 붙이는 세션 이름"""
     return re.sub(r"[.: ]", "-", os.path.basename(path.rstrip("/")) or "/")
+
+
+def repo_name(url):
+    """Folder name git would give a clone of url ("https://host/org/app.git" -> "app"); "" if none
+    url 을 clone 하면 git 이 붙일 폴더 이름 ("https://host/org/app.git" -> "app"). 없으면 """""
+    last = re.split(r"[/:\\]", url.strip().rstrip("/"))[-1]
+    last = re.sub(r"\.git$", "", last)
+    return last if re.fullmatch(r"[\w.-]+", last) and last not in (".", "..") else ""
+
+
+def clone(url, parent):
+    """Clone url into parent/<name> without asking for a password (it would hang the popup). (folder, error)
+    비밀번호를 묻지 않고 (팝업이 멈춘다) url 을 parent/<이름> 으로 복제. (폴더, 오류)"""
+    name = repo_name(url)
+    if not name:
+        return "", tr("저장소 주소를 알아볼 수 없습니다", "Cannot read the repository address")
+    dest = os.path.join(parent, name)
+    if os.path.exists(dest):
+        return "", tr(f"이미 있습니다: {name}", f"Already exists: {name}")
+    if not shutil.which("git"):
+        return "", tr("git 이 없습니다", "git is not installed")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", GCM_INTERACTIVE="never")
+    try:
+        r = subprocess.run(["git", "clone", "--", url.strip(), dest], env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        shutil.rmtree(dest, ignore_errors=True)
+        return "", str(e) if isinstance(e, OSError) else tr("시간이 너무 오래 걸립니다", "Timed out")
+    if r.returncode:
+        shutil.rmtree(dest, ignore_errors=True)
+        lines = [l for l in (r.stderr or "").strip().splitlines() if l.strip()]
+        return "", (lines[-1] if lines else tr("복제하지 못했습니다", "Clone failed"))
+    return dest, ""
 
 
 def subdirs(path, hidden):
@@ -68,6 +102,7 @@ def main():
     scr = Screen(mouse=True).start()
     fd, out = scr.fd, scr.out
     q, sel, top, msg, naming, name = "", 0, 0, "", False, ""
+    gitting = False      # typing a repository address (naming is on too) / 저장소 주소를 치는 중 (naming 도 켜짐)
     last_click = (0.0, -1)
     chosen = None
     rows_y = {}          # screen row -> list index / 화면 줄 -> 목록 번호
@@ -76,9 +111,9 @@ def main():
         지금 cwd 의 (폴더 이름, 오류, 찾기가 보이는 것, 줄)"""
         names, err = subdirs(cwd, q.startswith("."))   # typing "." shows hidden folders / "." 을 치면 숨김 폴더도
         shown = [n for n in names if q.lower() in n.lower()] if q else names
-        # rows: ("here", None), ("new", None), ("up", None), ("dir", name)...
+        # rows: ("here", None), ("new", None), ("git", None), ("up", None), ("dir", name)...
         # 줄: 여기서 시작, 새 폴더, 상위 폴더, 하위 폴더들
-        return names, err, shown, [("here", None), ("new", None)] + ([("up", None)] if cwd != "/" else []) + [("dir", n) for n in shown]
+        return names, err, shown, [("here", None), ("new", None), ("git", None)] + ([("up", None)] if cwd != "/" else []) + [("dir", n) for n in shown]
 
     try:
         while True:
@@ -100,7 +135,7 @@ def main():
             # what is typed: its end when longer than the row (it ran over into the next row and pushed the screen up)
             # 친 것: 줄보다 길면 끝부분 (다음 줄로 넘쳐 화면을 밀어 올렸다)
             if naming:
-                lb = tr('새 폴더 이름', 'New folder name')
+                lb = tr('저장소 주소', 'Repository URL') if gitting else tr('새 폴더 이름', 'New folder name')
                 buf.append(f"\x1b[2;1H  {fg(OK)}{lb} {fg(TEXT)}{BOLD}{cut_left(name, cols - width(lb) - 6)}{RST}{bg(BG)}{fg(ACC)}▏")
             else:
                 lb = tr('찾기', 'filter')
@@ -117,6 +152,9 @@ def main():
                 elif kind == "new":
                     icon, color, note = "+", OK, ""
                     label = tr(f"새 폴더 만들기: {q}", f"New folder: {q}") if q else tr("새 폴더 만들기…", "New folder…")
+                elif kind == "git":
+                    icon, color, note = "⎇", OK, ""
+                    label = tr("Git에서 시작… (저장소를 복제)", "Start from git… (clone a repository)")
                 elif kind == "up":
                     icon, label, color, note = "‥", tr("상위 폴더", "Parent folder"), T2, ""
                 else:
@@ -140,7 +178,7 @@ def main():
                 buf.append(f"\x1b[{min(rows - 2, 4 + len(items) - top)};1H   {fg(T3)}{err}")
             buf.append(f"\x1b[{rows - 1};1H{fg(RULE)}  " + "─" * max(0, cols - 4))
             if naming:
-                hint = f"{fg(TEXT)}Enter{fg(T3)} {tr('만들기', 'create')}   {fg(TEXT)}Esc{fg(T3)} {tr('취소', 'cancel')}"
+                hint = f"{fg(TEXT)}Enter{fg(T3)} {tr('복제해 시작' if gitting else '만들기', 'clone and start' if gitting else 'create')}   {fg(TEXT)}Esc{fg(T3)} {tr('취소', 'cancel')}"
             else:
                 on_here = items[sel][0] == "here"
                 hint = (f"{fg(TEXT)}Enter{fg(T3)} {tr('시작', 'start') if on_here else tr('들어가기', 'open')}  {fg(ACC)}{BOLD}Tab{RST}{bg(BG)}{fg(T3)} {tr('여기서 시작', 'start here')}  "
@@ -169,7 +207,7 @@ def main():
                     nonlocal cwd, sel, top, q
                     cwd, sel, top, q = d, 0, 0, ""
                     if subdirs(d, False)[0]:
-                        sel = 3 if d != "/" else 2
+                        sel = 4 if d != "/" else 3
 
                 def go_up():
                     nonlocal want
@@ -178,7 +216,7 @@ def main():
                         enter(os.path.dirname(cwd))
 
                 def target():
-                    return cwd if kind in ("here", "new") else os.path.dirname(cwd) if kind == "up" else os.path.join(cwd, n)
+                    return cwd if kind in ("here", "new", "git") else os.path.dirname(cwd) if kind == "up" else os.path.join(cwd, n)
 
                 def create(nm):
                     nonlocal naming, q, msg
@@ -216,6 +254,8 @@ def main():
                             chosen = cwd
                         elif kind == "new":
                             naming, name = True, q
+                        elif kind == "git":
+                            naming, gitting, name = True, True, ""
                         elif kind == "up":
                             go_up()
                         elif double:                    # double-click goes into the folder / 더블클릭은 폴더 안으로
@@ -225,7 +265,19 @@ def main():
 
                 if naming:
                     if ch in ("\x1b", "\x03"):
-                        naming = False
+                        naming = gitting = False
+                    elif ch in ("\r", "\n") and gitting:
+                        if name.strip():
+                            # the screen waits while git works; it is drawn once more first
+                            # git 이 일하는 동안 화면은 멈춘다. 먼저 한 번 알린다
+                            out.write(f"\x1b[{rows};1H\x1b[2K  {fg(OK)}{tr('복제하는 중…', 'Cloning…')} {fg(T3)}{cut(name, cols - 20)}{RST}")
+                            out.flush()
+                            dest, why = clone(name, cwd)
+                            if dest:
+                                naming = gitting = False
+                                chosen = dest
+                            else:
+                                msg = fg((245, 165, 36)) + cut(why, cols - 4)
                     elif ch in ("\r", "\n"):
                         create(name)
                     elif ch in ("\x7f", "\x08"):
@@ -267,6 +319,8 @@ def main():
                             create(q)                   # Enter on "New folder: <typed>" creates it / 친 이름으로 바로 만든다
                         else:
                             naming, name = True, ""
+                    elif kind == "git":
+                        naming, gitting, name = True, True, ""
                     elif kind == "up":
                         go_up()
                     elif kind == "dir":                 # Enter goes in, as pressed by habit / Enter 는 버릇대로 안으로
@@ -278,7 +332,7 @@ def main():
                     # select the first matching folder, else "New folder: <typed>"
                     # 처음 맞는 폴더를 고른다. 없으면 "새 폴더 만들기: <친 글자>"
                     hits = [x for x in subdirs(cwd, q.startswith("."))[0] if q.lower() in x.lower()]
-                    base = 3 if cwd != "/" else 2
+                    base = 4 if cwd != "/" else 3
                     sel = base if q and hits else 1 if q else 0
             if chosen:
                 return
