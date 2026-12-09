@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Autosave gate for status-right: tmux-continuum's script runs on every status refresh and asks tmux three times
+# whether a save is due (about 5 connections a second on a busy server). tmux hands the two values in, so the
+# answer costs no connection; only when a save is due does the real script run (it checks again, and locks).
+# status-right 용 자동 저장 문지기: continuum 스크립트는 상태줄을 그릴 때마다 돌며 저장할 때인지 tmux 에 세 번 묻는다
+# (바쁜 서버에서 초당 5번 안팎 접속). 두 값은 tmux 가 넘겨 주므로 접속 없이 답하고, 저장할 때가 되면 진짜 스크립트를 돌린다
+#   hivemux-autosave <interval minutes> <last save epoch> <continuum_save.sh>
+interval="$1" last="$2" script="$3"
+[ -x "$script" ] || exit 0
+case "$interval$last" in
+  *[!0-9]*) exec "$script" ;;                    # a value we cannot read: let the real script decide / 읽을 수 없으면 진짜 스크립트가 정한다
+esac
+[ -n "$interval" ] || exec "$script"
+[ "$interval" -gt 0 ] || exit 0                  # autosave off / 자동 저장 끔
+now=$(date +%s)                                   # macOS bash 3.2 has no printf %()T / macOS 의 bash 3.2 에는 printf %()T 가 없다
+[ "$now" -ge $(( ${last:-0} + interval * 60 )) ] || exit 0
+exec "$script"

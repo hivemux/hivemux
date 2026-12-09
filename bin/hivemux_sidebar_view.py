@@ -2088,6 +2088,7 @@ def paint_resting(painted, scroll):
     by_win = {}
     for q in PANES:
         by_win.setdefault(q["window_id"], []).append(q)
+    ready = []           # (pane, frame) to write after one check that they still rest / 아직 쉬는지 한 번에 확인한 뒤 쓸 (칸, 화면)
     for p in side:
         pid = p["pane_id"]
         if p["@hivemux-rest"] != "1":
@@ -2120,11 +2121,22 @@ def paint_resting(painted, scroll):
         else:
             frame = "\x1b[H" + "\r\n".join(lines)
         painted[pid] = size, lines, sig, now
-        if not frame:
-            continue
-        # woken since the snapshot (its window came on screen): it draws itself now, and this older frame went over
-        # its first one / 스냅숏 뒤에 깨어남 (창이 화면에 나옴): 이제 스스로 그린다. 이 낡은 화면이 그 첫 화면을 덮었다
-        if tmux("show", "-pqv", "-t", pid, "@hivemux-rest").strip() != "1":
+        if frame:
+            ready.append((p, frame))
+    if not ready:
+        return
+    # woken since the snapshot (its window came on screen): it draws itself now, and this older frame went over its
+    # first one. One tmux call for all of them, after the rendering and right before the writes (it was one call a pane)
+    # 스냅숏 뒤에 깨어남 (창이 화면에 나옴): 이제 스스로 그린다. 이 낡은 화면이 그 첫 화면을 덮었다. 모두 tmux 한 번으로,
+    # 그리기가 끝난 뒤 쓰기 바로 앞에서 확인한다 (전에는 칸마다 한 번)
+    def resting_now():
+        return {l.split()[0] for l in tmux("list-panes", "-a", "-F", "#{pane_id} #{@hivemux-rest}").splitlines() if l.endswith(" 1")}
+    resting, checked = resting_now(), time.time()
+    for p, frame in ready:
+        pid = p["pane_id"]
+        if time.time() - checked > 0.05:     # a long burst: look again, a window may have come on screen meanwhile / 길어지면 다시 본다. 그 사이 창이 나왔을 수 있다
+            resting, checked = resting_now(), time.time()
+        if pid not in resting:
             painted.pop(pid, None)
             continue
         if not write_all(p["pane_tty"], (SYNC_ON + frame + "\x1b[0m\x1b[H" + SYNC_OFF).encode()):

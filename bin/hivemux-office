@@ -542,11 +542,26 @@ def waiting(p):
     return out
 
 
-def menu(pane):
+MENU_SEEN = {}        # pane -> (when, menu): what the polls of several open pages share / 열린 페이지 여럿의 폴링이 함께 쓰는 것
+MENU_TTL = 1.5        # seconds; answering reads the screen again (answer) / 초. 답할 때는 화면을 다시 읽는다 (answer)
+
+
+def menu(pane, fresh=False):
     """The choices Claude shows in a pane (an approval, a plan to approve, a question), read off its screen:
     {"title", "options": [{"n", "label", "desc", "checked" (a multiple choice), "text" (takes typed words)}],
     "tabs" (several questions: move on with →)}; None when no dialog is open
     칸에 Claude 가 띄운 선택지 (승인, 계획 승인, 질문) 를 화면에서 읽는다. 창이 없으면 None"""
+    seen = MENU_SEEN.get(pane)
+    if not fresh and seen and time.time() - seen[0] < MENU_TTL:
+        return seen[1]
+    m = read_menu(pane)
+    MENU_SEEN[pane] = (time.time(), m)
+    if len(MENU_SEEN) > 200:
+        MENU_SEEN.clear()
+    return m
+
+
+def read_menu(pane):
     lines = tmux("capture-pane", "-p", "-t", pane).splitlines()
     while lines and not lines[-1].strip():
         lines.pop()
@@ -583,9 +598,10 @@ def answer(pane, req):
     """Press an option (its number; typed words after it for one that takes them) or → for the next question,
     only if the same dialog is still on the screen. True when sent
     선택지를 누른다 (번호. 글을 받는 선택지면 이어서 그 글) 또는 다음 질문으로 →. 같은 창이 아직 화면에 있을 때만"""
-    m = menu(pane)
+    m = menu(pane, fresh=True)
     if not m:
         return False
+    MENU_SEEN.pop(pane, None)             # the screen changes now: the next poll reads it / 화면이 바뀐다: 다음 폴링이 새로 읽는다
     if req.get("key") == "next":
         tmux("send-keys", "-t", pane, "Right")
         return True
