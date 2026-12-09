@@ -1,0 +1,16 @@
+{
+  "kind": "Unbounded growth",
+  "why": "Scripts appended to their own log or ledger files by hand (printf >> $LOG, open(...log, \"a\")) with no size cap or rotation, so the files grew forever.",
+  "pattern": ">> *\"?\\$\\{?LOG\\}?\"?|open\\(.*\\.log\".*\"a\"",
+  "paths": [
+    "bin",
+    "share"
+  ],
+  "allowed": [
+    "bin/hivemux_logs.py"
+  ],
+  "instead": "Write logs and ledgers through the shared rotating writer in bin/hivemux_logs.py (import hivemux_logs), which turns a file over past a size and keeps one .1.",
+  "examples": [
+    "06911c0902d3"
+  ]
+}
