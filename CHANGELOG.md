@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.115 — 2026-12-09
+
+- New project: "Start from git…" asks for a repository address, clones it under the folder you are in (into a
+  folder named after the repository) and starts the project there. A clone that fails (no such repository, the folder
+  exists, a login is asked for) says why and leaves nothing behind.
+- The sidebar draws each frame between synchronized-output marks, so scrolling it no longer flickers, most of all on a
+  remote screen.
+- `hivemux diag tmux [seconds]` shows which commands run on the tmux server and from where (the sidebar, a pane's
+  hook, a job), to find what keeps it busy.
+- A screen that attaches while another one has the keyboard focus no longer takes the window sizing from it (a
+  MacBook connecting made every window of the Mac Studio smaller).
+- Fewer tmux connections: the autosave check asks tmux nothing unless a save is due, the resting sidebars are
+  checked with one call instead of one each, and the office server's polls share one read of a waiting pane's choices.
+
 ## 0.1.114 — 2026-12-08
 
 - Extensions start again where there is no console session (a role account, some SSH and launchd contexts): hivemux
