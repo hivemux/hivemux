@@ -1,0 +1,11 @@
+# Written by hivemux Autopilot: only mistakes that fail when the code runs.
+[rules]
+all = "ignore"
+missing-argument = "error"
+unknown-argument = "error"
+parameter-already-assigned = "error"
+unresolved-reference = "error"
+division-by-zero = "error"
+duplicate-base = "error"
+inconsistent-mro = "error"
+invalid-exception-caught = "error"
