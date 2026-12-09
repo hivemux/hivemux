@@ -1,0 +1,3 @@
+# Written by hivemux Autopilot: rules about mistakes, not style.
+[lint]
+select = ["E9", "F", "B"]
