@@ -1,0 +1,16 @@
+{
+  "kind": "Hardcoded install paths",
+  "why": "Scripts assumed macOS-only tools and fixed install folders (open, pbcopy, BSD sed/stat/find, lsof, Homebrew PATH), so they broke on Linux and in custom prefixes.",
+  "pattern": "sed -i ''|stat -f %m|-mtime -10s|\"pbcopy\"|\\[\"open\"|lsof -a -p|export PATH=\"(\\$HOME/\\.local/bin:)?/opt/homebrew",
+  "paths": [
+    "bin"
+  ],
+  "allowed": [
+    "bin/hivemux-os"
+  ],
+  "instead": "Call bin/hivemux-os (open, copy, exe) and use portable forms (sed -i.bak, perl stat); resolve PATH folders through the shared lookup, not hardcoded Homebrew paths.",
+  "examples": [
+    "9bd363d47e6e",
+    "9fb9bd2084b2"
+  ]
+}
