@@ -1,0 +1,15 @@
+{
+  "kind": "Hand-typed keys into panes",
+  "why": "Commands like /rename were typed into Claude's pane with raw tmux send-keys, ignoring a draft, a busy prompt or a dialog, instead of through the one shared careful send function.",
+  "pattern": "send-keys[^|;&]*(-l|Enter|Up)|hivemux-mod\"? send ",
+  "paths": [
+    "bin/*"
+  ],
+  "allowed": [
+    "bin/hivemux_type.py"
+  ],
+  "instead": "Call the shared type_in/wait_free/prompt_free functions in bin/hivemux_type.py, which check the prompt is idle and empty, instead of typing with tmux send-keys.",
+  "examples": [
+    "9fb9bd2084b2"
+  ]
+}
