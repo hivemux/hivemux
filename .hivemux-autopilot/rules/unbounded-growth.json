@@ -1,0 +1,15 @@
+{
+  "kind": "Unbounded growth",
+  "why": "Logs were appended by hand (printf >> $LOG, open(...log, \"a\")) with no size cap, so they grew forever.",
+  "pattern": "^log\\(\\) \\{ (mkdir -p \"\\$DATA\"; )?printf [^;]*>> \"?\\$\\{?LOG\\}?\"?; \\}|open\\(os\\.path\\.join\\(.*\\.log\"\\), \"a\"\\)",
+  "paths": [
+    "bin"
+  ],
+  "allowed": [
+    "bin/hivemux_logs.py"
+  ],
+  "instead": "Write logs and ledgers through bin/hivemux_logs.py, which turns a log over past 1 MB and keeps the last as .1.",
+  "examples": [
+    "06911c0902d3"
+  ]
+}
