@@ -44,7 +44,36 @@ def screen():
     r = tmux("capture-pane", "-p", "-t", TARGET)
     return r.stdout
 
+import re
+BAD = re.compile(r"Traceback \(most recent call last\)|'[^\n]*' returned [1-9]\d*|\[server exited\]|^EXIT=|\bpanic:|\bSegmentation fault|Unhandled exception", re.M)
+failure = None
+
+def check():
+    global failure
+    if failure: return failure
+    if tmux("has-session").returncode:
+        failure = "app exited"
+        return failure
+    m = BAD.search(screen())
+    if m:
+        failure = "app shows an error: " + m.group(0).strip()
+    return failure
+
+def watch(sec=0.6):
+    end = time.time() + sec
+    while time.time() < end:
+        if check(): return failure
+        time.sleep(0.1)
+    return check()
+
 def act(a):
+    r = act0(a)
+    if r.get("status") == "ok":
+        f = watch(0.6 if a.get("type") != "wait" else 0.1)
+        if f: return {"status": "app_failed", "message": f}
+    return r
+
+def act0(a):
     t = a.get("type")
     if t == "keys":
         tmux("send-keys", "-t", TARGET, *a["keys"])
@@ -74,8 +103,8 @@ def handle(req):
         return {"status": "driver_error", "message": "not started"}
     if op == "act": return act(req.get("action", {}))
     if op == "capture":
-        if tmux("has-session").returncode:
-            return {"status": "app_failed", "message": "app exited"}
+        f = watch(0.3)
+        if f: return {"status": "app_failed", "message": f}
         return {"status": "ok", "capture": {"type": "text", "text": screen()}}
     if op == "stop": return stop()
     return {"status": "driver_error", "message": "unknown op"}
