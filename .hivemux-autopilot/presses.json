@@ -1,0 +1,17 @@
+{
+  "keys": [
+    "M-0",
+    "M-1",
+    "M-3",
+    "M-o",
+    "M-w",
+    "C-a B",
+    "C-a <",
+    "C-a >",
+    "C-a H",
+    "Enter"
+  ],
+  "texts": [
+    "hm ~/code/api"
+  ]
+}
