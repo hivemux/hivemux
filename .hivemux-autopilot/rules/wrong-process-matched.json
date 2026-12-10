@@ -1,0 +1,15 @@
+{
+  "kind": "Wrong process matched",
+  "why": "Scripts found Claude's process by loose guesses (any child named claude/node, any python, pkill -f on a session id), so the wrong program in the pane got stopped or closed.",
+  "pattern": "claude_pid\\(\\) *\\{|\\(\\^\\|\\\\/\\)\\(claude\\|node\\)\\$|pkill -[A-Z]* *-f.*--session-id",
+  "paths": [
+    "bin"
+  ],
+  "allowed": [
+    "bin/hivemux-claude-pid"
+  ],
+  "instead": "Source bin/hivemux-claude-pid and call hivemux_claude_pid <pane>, which uses the recorded pid and checks it before any kill or close.",
+  "examples": [
+    "9fb9bd2084b2"
+  ]
+}
