@@ -21,6 +21,8 @@ other by name with Claude Code's messages between sessions.
                                               settings say) / 보여 줄 페이지: HTML 파일 또는 claude.ai 아티팩트 (default: 설정대로)
   hivemux-team pages-rule <pane>              (bin/hivemux-hook, SessionStart) what a Claude is told about them / 그에 대해 알리는 글
   hivemux-team board-done [-s S]              (the lead, after a board change) print the open question count, counted from the file / 상황판을 고친 뒤 열린 질문 수
+  hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
+                                              (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team disband [-s S]                 close the roles' Claudes and put the team away (notes stay) / 팀 해체
   hivemux-team move <role> <to|up|down> [-s S]  (the sidebar) move a role to another's place, or a step / 역할 순서 옮기기
   hivemux-team goal <text> [-s S]             give the lead the team's goal (it plans and hands work out) / 리드에게 팀 목표
@@ -988,6 +990,8 @@ def build_prompt(session, folder, team, role):
               "'## For the user' (what the user must do, and what needs approval: production deploys, database writes, sending outside), '## Decisions' (recent ones and who made them: the user or the lead), "
               "'## Good to know' (blockers and risks, [blocks] on what holds back a release, performance, cost, work put off).",
               f"Write it anew each time; do not stack past boards. Decisions and finished work that drop off go to {ref_path(folder, role['id'])}. Each role's progress is in its notes, so do not copy it, and do not list single commits.",
+              "Record deploys as they move, with one command each, not in the board text: `hivemux team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress 12/40] [--item 'T12 text'] [--hold 'T13 text'] [--note text]`. "
+              "A lane is a place work goes out to (dev, prod, ...); the stages commit, merge, deploy, verify are the default road; prod is its own lane (`--stages a,b,c` sets another). Put in 'Now' only a short line with the current release of each lane.",
               "Do not print progress at length to the user. After changing the board, run `hivemux team board-done` and write nothing after it: it counts the open questions in the questions file itself, "
               "so never write the count from memory.",
               "About once a week, list under 'For the user' mockup folders older than 30 days whose screen is not reported built, and ask whether to delete them. Delete nothing before the user says so."] if role["lead"] else []) + [
@@ -1235,7 +1239,7 @@ def status(session):
             "team": {"id": team.get("id", ""), "mode": team_mode(team), "notify": team.get("notify", "lead"), "pages": team["pages"], "name": label(team), "description": label(team, "description"),
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
-                     "questions": open_questions(folder, team), "board": board_of(folder), "watches": watch_brief(folder),
+                     "questions": open_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
 
@@ -2675,6 +2679,127 @@ def board_done_line(session, folder):
     return tr(f"Board updated · 열린 질문 {n}개(팀 페이지 Board 탭)", f"Board updated · {n} open question{'' if n == 1 else 's'} (team page, Board tab)")
 
 
+# ── deploys: where each release is on its way out, drawn on the Board tab / 릴리스가 나가는 길 어디쯤인지, 상황판에 그린다 ──
+# .hivemux/deploys.json: {"lanes": {lane: {"stages": [...]}}, "releases": [{lane, id, stages: {stage: {state, at, n, of, detail}},
+# items: [{text, held}], note, at}]}. A lane is any place work goes out to (dev, prod, an app store, a data job ...);
+# its stages are the steps of that road. Nothing here knows a service: the lead (or any role) records each change.
+# .hivemux/deploys.json: 레인 = 일이 나가는 곳 (dev, 운영, 앱 스토어, 데이터 작업 ...), 단계 = 그 길의 걸음. 서비스를 아는 것은
+# 없다. 바뀔 때마다 리드 (또는 역할)가 기록한다
+DEPLOY_STAGES = ["commit", "merge", "deploy", "verify"]
+DEPLOY_STATES = ("done", "run", "fail", "wait")
+DEPLOY_KEEP = 30       # releases kept per lane / 레인마다 남기는 릴리스
+
+
+def deploys_path(folder):
+    return os.path.join(team_dir(folder), "deploys.json")
+
+
+def deploys_of(folder):
+    """The deploy record for the team page, or None / 팀 화면에 보일 배포 기록. 없으면 None"""
+    try:
+        d = json.loads(_read(deploys_path(folder)))
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and d.get("releases") else None
+
+
+def _deploy_item(text):
+    return (text.split() or [""])[0]
+
+
+def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="", items=(), holds=(), note="", stages="", now=None):
+    """Record one change of a release; returns the line to print. The stage and the ones before it that were not
+    marked yet count as passed when it is done. / 릴리스의 변화 하나를 기록하고, 찍을 줄을 돌려준다. 단계가 done 이면 그 앞의
+    아직 표시 안 된 단계도 지난 것으로 센다"""
+    now = int(now or time.time())
+    path = deploys_path(folder)
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with locked(path):
+        try:
+            data = json.loads(_read(path))
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        lanes, rels = data.setdefault("lanes", {}), data.setdefault("releases", [])
+        L = lanes.setdefault(lane, {})
+        names = [x.strip() for x in stages.split(",") if x.strip()] if stages else []
+        if names:
+            L["stages"] = names
+        L.setdefault("stages", list(DEPLOY_STAGES))
+        r = next((x for x in rels if x["lane"] == lane and x["id"] == rel), None)
+        if r is None:
+            r = {"lane": lane, "id": rel, "stages": {}, "items": [], "note": "", "at": now, "start": now}
+            rels.append(r)
+        if stage:
+            key = next((x for x in L["stages"] if x.lower() == stage.lower()), None)
+            if key is None:
+                die(tr(f"{lane} 레인에 없는 단계입니다: {stage} (있는 단계: {', '.join(L['stages'])})",
+                       f"No such stage in lane {lane}: {stage} (stages: {', '.join(L['stages'])})"))
+            n = of = 0
+            m = re.match(r"^(\d+)/(\d+)$", progress or "")
+            if progress and not m:
+                die(tr("--progress 는 12/40 꼴입니다", "--progress looks like 12/40"))
+            if m:
+                n, of = int(m[1]), int(m[2])
+            st = state or ("run" if m and n < of else "done")
+            if st not in DEPLOY_STATES:
+                die(tr(f"상태는 {'|'.join(DEPLOY_STATES)} 중 하나입니다", f"The state is one of {'|'.join(DEPLOY_STATES)}"))
+            rec = {"state": st, "at": now}
+            if m:
+                rec.update({"n": n, "of": of})
+            if detail:
+                rec["detail"] = detail[:200]
+            r["stages"][key] = rec
+            if st == "done":
+                for k in L["stages"][:L["stages"].index(key)]:
+                    if r["stages"].get(k, {}).get("state") != "done":
+                        r["stages"][k] = {"state": "done", "at": now}
+        for held, texts in ((False, items), (True, holds)):
+            for t in texts:
+                r["items"] = [x for x in r["items"] if _deploy_item(x["text"]) != _deploy_item(t)] + [{"text": t[:160], "held": held}]
+        if note:
+            r["note"] = note[:200]
+        r["at"] = now
+        mine = [x for x in rels if x["lane"] == lane]
+        if len(mine) > DEPLOY_KEEP:
+            drop = {id(x) for x in sorted(mine, key=lambda x: x["start"])[:len(mine) - DEPLOY_KEEP]}
+            data["releases"] = [x for x in rels if id(x) not in drop]
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    return tr(f"배포 기록 · {lane} {rel}" + (f" {stage} {st}" if stage else ""), f"Deploy recorded · {lane} {rel}" + (f" {stage} {st}" if stage else ""))
+
+
+def deploy_cmd(session, args):
+    """hivemux team deploy <lane> <release> [<stage> [state]] [flags]"""
+    flags = {"--progress": "", "--detail": "", "--note": "", "--stages": ""}
+    many = {"--item": [], "--hold": []}
+    pos, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in flags or a in many:
+            if i + 1 >= len(args):
+                die(tr(f"{a} 에 값이 없습니다", f"{a} needs a value"))
+            if a in many:
+                many[a].append(args[i + 1])
+            else:
+                flags[a] = args[i + 1]
+            i += 2
+        else:
+            pos.append(a)
+            i += 1
+    if len(pos) < 2 or len(pos) > 4:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        sys.exit(2)
+    if len(pos) == 4 and pos[3] not in DEPLOY_STATES:
+        die(tr(f"상태는 {'|'.join(DEPLOY_STATES)} 중 하나입니다", f"The state is one of {'|'.join(DEPLOY_STATES)}"))
+    _, folder = project(session)
+    print(deploy_record(folder, pos[0], pos[1], pos[2] if len(pos) > 2 else "", pos[3] if len(pos) > 3 else "",
+                        flags["--progress"], flags["--detail"], many["--item"], many["--hold"], flags["--note"], flags["--stages"]))
+
+
 def locked(path):
     """A lock beside a file for a read-change-write (hivemux's writers take it; a role's own edit does not, so
     the file is read again right before writing) / 읽고-고치고-쓰기에 쓰는 파일 옆 잠금 (hivemux 쪽 쓰는 곳이 잡는다.
@@ -3737,6 +3862,8 @@ def main(argv):
         rename_team(session, " ".join(args))
     elif cmd == "board-done":
         print(board_done_line(*project(session)))
+    elif cmd == "deploy":
+        deploy_cmd(session, args)
     elif cmd == "disband":
         disband(session)
     elif cmd == "notify" and args and args[0] in ("lead", "all"):

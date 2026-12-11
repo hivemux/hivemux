@@ -340,6 +340,31 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .offer b { font-size: 15px; } .offer p { margin: 0; font-size: 13px; color: var(--fg2); line-height: 1.55; }
 .offer .btn { align-self: flex-start; }
 
+/* deploys: one card per release, one bar segment per stage of its lane / 배포: 릴리스마다 카드, 레인의 단계마다 막대 한 칸 */
+.dp .dlane { margin: 0 0 14px; } .dp .dlane > h3 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: baseline; }
+.dp .drel { padding: 14px 16px; margin-bottom: 10px; }
+.dp .drh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+.dp .drv { font: 700 15px var(--f-mono); }
+.dp .dpill { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
+.dp .dpill.done { background: var(--done-bg); color: var(--done-fg); } .dp .dpill.run { background: var(--run-bg); color: var(--run-fg); }
+.dp .dpill.wait { background: var(--wait-bg); color: var(--wait-fg); } .dp .dpill.fail { background: var(--soft2); color: var(--alert); border: 1px solid var(--alert-line); }
+.dp .dpipe { display: grid; gap: 4px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.dp .dbar { height: 10px; border-radius: 5px; background: var(--sleep-bar); overflow: hidden; }
+.dp .dbar i { display: block; height: 100%; background: var(--done); }
+.dp .dst.run .dbar i { background: var(--run-solid); background-image: linear-gradient(90deg, rgba(255,255,255,.35) 0 8px, transparent 8px 16px); background-size: 16px 100%; animation: dpmv 1s linear infinite; }
+.dp .dst.fail .dbar i { background: var(--alert); }
+@keyframes dpmv { to { background-position: 16px 0; } }
+@media (prefers-reduced-motion: reduce) { .dp .dst.run .dbar i { animation: none; } }
+.dp .dsl { font-size: 12px; font-weight: 700; margin-top: 5px; overflow-wrap: anywhere; } .dp .dss { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.dp .dst.wait .dsl, .dp .dst.todo .dsl { color: var(--muted); font-weight: 500; }
+.dp .dits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.dp .dit { font-size: 12px; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--done); background: var(--soft); overflow-wrap: anywhere; }
+.dp .dit.held { border: 1px dashed var(--wait); }
+.dp .dhist { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.dp .dhb { min-width: 34px; height: 30px; padding: 0 6px; border-radius: 6px; font: 700 11px/30px var(--f-mono); text-align: center; color: #fff; background: var(--done); }
+.dp .dhb.fail { background: var(--alert); } .dp .dhb.run { background: var(--run-solid); } .dp .dhb.wait { background: var(--sleep-bar); color: var(--fg2); }
+.dp .dlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.dp .dlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 /* ── the board tab: questions to answer, the lead's board, each role's notes / 상황판 탭: 답할 질문, 리드의 상황판, 역할마다 노트 ── */
 .bd { display: flex; flex-direction: column; gap: 24px; max-width: 1440px; }
 .bd .sec em.n { margin-left: 0; background: var(--alert); color: #fff; border-radius: 999px; padding: 0 8px; font-style: normal; font-size: 12px; }
@@ -1209,11 +1234,48 @@ function renderBoard(m) {
     <section aria-labelledby="h-bq"><h2 class="sec" id="h-bq">${tr('답을 기다리는 질문', 'Questions waiting for you')}<em class="n" id="b-n"></em><em>${tr('질문한 역할에게 바로 갑니다', 'Answers go straight to the role that asked')}</em></h2>
       <div class="stack" id="b-qs"></div>
       <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></section>
+    <section aria-labelledby="h-dp" id="b-dpsec" hidden><h2 class="sec" id="h-dp">${tr('배포 현황', 'Deploys')}<em>${tr('리드가 단계가 바뀔 때 기록합니다 (hivemux team deploy)', 'The lead records each change (hivemux team deploy)')}</em></h2><div class="dp" id="b-dp"></div></section>
     <section aria-labelledby="h-bb"><h2 class="sec" id="h-bb">${tr('리드의 상황판', "The lead's board")}<em id="b-at"></em></h2><div id="b-board"></div></section>
     <section aria-labelledby="h-br"><h2 class="sec" id="h-br">${tr('역할별 진행', 'Each role')}<em>${tr('역할 노트의 지금 상태와 바로 이어 할 일', 'From each role\'s notes: now and next')}</em></h2><div class="broles" id="b-roles"></div></section></div>`;
   S.bqKey = null;
   m.oninput = e => { const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; boardBar(team()); } };
   m.onkeydown = e => { const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([+ta.dataset.q]); } };
+}
+// deploys: .hivemux/deploys.json through bin/hivemux-team (deploy_record). A lane is any place work goes out to; its
+// stages are the steps of that road. The default stages are named here in the screen's language, others show as written.
+// 배포: .hivemux/deploys.json. 레인은 일이 나가는 곳, 단계는 그 길의 걸음. 기본 단계 이름은 화면 언어로, 나머지는 쓴 대로
+const DP_NAMES = { commit: ['커밋', 'Commit'], merge: ['머지', 'Merge'], deploy: ['배포', 'Deploy'], verify: ['확인', 'Verify'] };
+const dpName = k => { const n = DP_NAMES[String(k).toLowerCase()]; return n ? tr(...n) : k; };
+function dpStages(lane, r) {
+  return lane.stages.map(k => {
+    const s = r.stages[k] || null, st = s ? s.state : 'todo';
+    const frac = s && s.of ? Math.min(1, s.n / s.of) : null;
+    const w = st === 'done' ? 1 : st === 'run' ? (frac ?? 0.5) : st === 'fail' ? (frac ?? 1) : 0;
+    const sub = s ? (s.detail || (s.of ? `${s.n}/${s.of}` : (st === 'done' ? when(s.at) : ''))) : '';
+    return { k, st, w, sub };
+  });
+}
+function dpState(sts) {
+  const bad = sts.find(x => x.st === 'fail'), cur = sts.find(x => x.st !== 'done');
+  if (bad) return ['fail', tr(`${dpName(bad.k)} 실패`, `${dpName(bad.k)} failed`)];
+  if (!cur) return ['done', tr('끝남', 'Done')];
+  return cur.st === 'run' ? ['run', tr(`${dpName(cur.k)} 진행 중`, `${dpName(cur.k)} in progress`)] : ['wait', tr(`${dpName(cur.k)} 대기`, `${dpName(cur.k)} waiting`)];
+}
+function deployCards(dep) {
+  const laneNames = []; dep.releases.forEach(r => { if (!laneNames.includes(r.lane)) laneNames.push(r.lane); });
+  return laneNames.map(name => {
+    const lane = { stages: (dep.lanes[name] || {}).stages || Object.keys(DP_NAMES) };
+    const rels = dep.releases.filter(r => r.lane === name).sort((a, b) => b.start - a.start)
+      .map(r => { const sts = dpStages(lane, r); return { r, sts, state: dpState(sts) }; });
+    const lastDone = rels.findIndex(x => x.state[0] === 'done');
+    const cards = (lastDone < 0 ? rels.slice(0, 4) : rels.slice(0, lastDone + 1)), hist = rels.filter(x => !cards.includes(x)).reverse();
+    return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel">
+      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+      <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"><div class="dbar"><i style="width:${Math.round(x.w * 100)}%"></i></div><div class="dsl">${esc(dpName(x.k))}</div><div class="dss">${esc(x.sub)}</div></div>`).join('')}</div>
+      ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
+      ${hist.length ? `<div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
+      <div class="dlegend"><span><i style="background:var(--done)"></i>${tr('통과', 'Passed')}</span><span><i style="background:var(--alert)"></i>${tr('실패', 'Failed')}</span><span><i style="background:var(--run-solid)"></i>${tr('진행 중', 'Running')}</span><span><i style="background:var(--sleep-bar)"></i>${tr('대기', 'Waiting')}</span></div>` : ''}</div>`;
+  }).join('');
 }
 function boardLive(t) {
   const qs = t.questions || [], key = KEY() + qs.map(q => q.i + q.head).join('|');
@@ -1232,6 +1294,9 @@ function boardLive(t) {
   }
   put('#b-n', qs.length ? String(qs.length) : '');
   boardBar(t);
+  const dep = t.deploys;
+  put('#b-dp', dep && dep.releases ? deployCards(dep) : '');
+  if ($('#b-dpsec')) $('#b-dpsec').hidden = !(dep && dep.releases);
   const b = t.board;
   put('#b-at', b ? tr(`.hivemux/board.md · ${when(b.at)} 고침`, `.hivemux/board.md · changed ${when(b.at)}`) : '');
   put('#b-board', b && b.text.trim() ? `<div class="bboard">${boardCards(b.text)}</div>`

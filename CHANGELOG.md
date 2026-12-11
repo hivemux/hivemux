@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The team page's Board tab shows a "Deploys" section: for each lane (a place work goes out to: dev, prod, an app
+  store ...) one card per release with a bar segment per stage (default commit, merge, deploy, verify; a lane can
+  set its own), green for done, blue for running (with 12/40 style progress), red for failed, grey for waiting, dashed
+  items for work not in yet, and small blocks for earlier releases. The lead records each change with one command,
+  `hivemux team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--item T] [--hold T] [--note T]`,
+  kept in `.hivemux/deploys.json`; nothing is tied to a service and the page only reads the file.
+
 ## 0.1.115 — 2026-12-09
 
 - New project: "Start from git…" asks for a repository address, clones it under the folder you are in (into a
