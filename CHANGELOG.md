@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.116 — 2026-12-11
 
+- Git installs (`install.sh`) take the newest release tag instead of the default branch, and an update checks out the
+  release's own tag, so what is merged but not released reaches nobody.
 - The team page's Board tab shows a "Deploys" section: for each lane (a place work goes out to: dev, prod, an app
   store ...) one card per release with a bar segment per stage (default commit, merge, deploy, verify; a lane can
   set its own), green for done, blue for running (with 12/40 style progress), red for failed, grey for waiting, dashed
