@@ -171,7 +171,7 @@ FIELDS = ["pane_id", "session_name", "window_index", "window_name", "@claude_sta
           "window_active", "session_attached", "pane_title", "@claude_title", "@claude_name", "pane_current_command",
           "@hivemux-closing", "@claude_wait", "@claude_touched", "@claude_bg", "@claude_offwork", "pane_index",
           "pane_tty", "pane_width", "pane_height", "@hivemux-rest", "@claude_ctx", "@hivemux-handoff", "@hivemux-rolename", "@hivemux-team", "@hivemux-roleorder", "pane_pid", "@hivemux-quiet",
-          "@claude_bg_what", "@claude_bg_cpu"]
+          "@claude_bg_what", "@claude_bg_cpu", "@claude_restart_pending"]
 # a shell in front means Claude has quit there (its SessionEnd hook comes a second or two later, or never)
 # 칸 앞에 셸이 있으면 그 Claude 는 끝났다 (SessionEnd 훅은 1~2초 늦게 오거나 안 온다)
 SHELLS = {"zsh", "bash", "fish", "sh", "dash", "tcsh", "ksh", "login"}
@@ -962,6 +962,10 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
             name = name[2:] if lead else name
             # clocked out but working on until done (bin/hivemux-shift) / 퇴근했지만 끝날 때까지 일한다 (bin/hivemux-shift)
             late = tr("  야근", "  overtime") if p.get("@claude_offwork") and st in ("run", "wait") else ""
+            # marked for a restart (an account switch, an update): until the new Claude is up / 다시 시작 표시 (계정 전환, 업데이트): 새 Claude 가 뜰 때까지
+            pend = p.get("@claude_restart_pending")
+            if pend:
+                late = tr("  계정 바꾸는 중", "  switching account") if pend in ("now", "back") else tr("  다시 시작 중", "  restarting")
             r = S().put(guide, guide_c).put(" ", C["text"], bg)
             if st == "run" and ANIM:
                 spots.append((len(rows), r.used(), bg, hue_, True))
@@ -2024,6 +2028,13 @@ def notify_changes(items, seen, sent, now, emit):
             body += tr(f" · 셸이 {BG_REST // 60}분 동안 조용함", f" · shell quiet for {BG_REST // 60} min")
             body += f" · {what[:40]}{'…' if len(what) > 40 else ''}" if what else ""
         osc = "\x1b]777;notify;%s;%s\x07" % (clean(task_name(p)), clean(body))
+        # The terminal adds its own window title to a notification (Ghostty: "sessrep / claude", the window the
+        # person is looking at, not the task's). Set the title to the task's for the moment, then back.
+        # 터미널은 알림에 자기 창 제목을 붙인다 (보고 있는 창의 것이지 작업의 것이 아니다): 잠깐 작업의 제목으로 바꿨다가 되돌린다
+        title = lambda pane: clean(tmux("display", "-p", "-t", pane, "#{T:set-titles-string}"))
+        mine = os.environ.get("TMUX_PANE", "")
+        if mine and tmux("show", "-gv", "set-titles").strip() == "on":
+            osc = "\x1b]2;%s\x07%s\x1b]2;%s\x07" % (title(pid), osc, title(mine))
         # tmux passthrough: ESC doubled inside / tmux 패스스루: 안의 ESC 는 두 번
         with OUT_LOCK:
             sys.stdout.write("\x1bPtmux;" + osc.replace("\x1b", "\x1b\x1b") + "\x1b\\")

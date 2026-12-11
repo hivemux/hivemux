@@ -919,18 +919,25 @@ def env():
         tmux("refresh-client", "-t", c, "-S")
 
 
-def claude_pid(shell_pid):
-    """The Claude under a pane's shell: its child, or a grandchild (a shell the profile starts again). A `claude`, or
-    a `node` running Claude Code (an npm install); not any node: a dev server started in the pane after Claude
-    ended was taken for it (bin/hivemux-claude-pid, the same rule)
-    칸 셸 아래의 Claude: 자식, 또는 손자 (프로필이 셸을 한 번 더 띄운 경우). `claude`, 또는 Claude Code 를 돌리는 `node`
-    (npm 설치). 아무 node 나는 아니다: Claude 가 끝난 뒤 칸에서 띄운 개발 서버를 그것으로 알았다 (bin/hivemux-claude-pid, 같은 규칙)"""
+def process_kids():
+    """{parent pid: [(pid, argv)]} from one ps / ps 한 번으로 본 {부모 pid: [(pid, argv)]}"""
     kids = {}
     for ln in subprocess.run(["ps", "-ax", "-o", "pid=,ppid=,args="], capture_output=True, text=True, errors="replace",
                              stdin=subprocess.DEVNULL).stdout.splitlines():
         p = ln.split(None, 2)
         if len(p) == 3:
             kids.setdefault(p[1], []).append((p[0], p[2].split()))
+    return kids
+
+
+def claude_pid(shell_pid, kids=None):
+    """The Claude under a pane's shell: its child, or a grandchild (a shell the profile starts again). A `claude`, or
+    a `node` running Claude Code (an npm install); not any node: a dev server started in the pane after Claude
+    ended was taken for it (bin/hivemux-claude-pid, the same rule)
+    칸 셸 아래의 Claude: 자식, 또는 손자 (프로필이 셸을 한 번 더 띄운 경우). `claude`, 또는 Claude Code 를 돌리는 `node`
+    (npm 설치). 아무 node 나는 아니다: Claude 가 끝난 뒤 칸에서 띄운 개발 서버를 그것으로 알았다 (bin/hivemux-claude-pid, 같은 규칙)"""
+    if kids is None:
+        kids = process_kids()
     level = [shell_pid]
     for _ in range(2):
         level_next = []
@@ -963,12 +970,12 @@ def running_dir(pid):
 def movers(g, proj):
     """[(pane, project)]: the Claudes running on another account than (g, proj) gives their project
     [(칸, 프로젝트)]: (g, proj) 가 그 프로젝트에 정하는 것과 다른 계정으로 도는 Claude"""
-    out, lim = [], limited()
+    out, lim, kids = [], limited(), process_kids()    # one ps for every pane / 칸마다가 아니라 ps 한 번
     for ln in tmux("list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}\t#{session_name}\t#{@claude_session}").splitlines():
         pane, shell, sess, sid = (ln.split("\t") + ["", "", "", ""])[:4]
         if not sid:
             continue
-        pid = claude_pid(shell)
+        pid = claude_pid(shell, kids)
         if not pid:
             continue
         want = effective(proj.get(sess, g), lim, sess)

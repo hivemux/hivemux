@@ -183,18 +183,32 @@ resume() { # resume <pane> <session id> <cwd>
     [ -n "$gone" ] && break
     sleep 0.2
   done
-  t set -pu -t "$1" @claude_restart_pending
   # an empty conversation starts fresh, and one that does not stay up is logged (bin/hivemux-resume)
-  # 빈 대화는 새로 시작하고, 떠 있지 못하면 기록한다 (bin/hivemux-resume)
+  # the mark stays until it is up, so the sidebar says "switching" the whole time
+  # 빈 대화는 새로 시작하고, 떠 있지 못하면 기록한다 (bin/hivemux-resume). 표시는 뜰 때까지 둔다: 사이드바가 내내 "바꾸는 중"이라 한다
   "$HM_BIN/hivemux-resume" "$1" "$2" "$3" "$LOG"
+  t set -pu -t "$1" @claude_restart_pending
 }
 
 pending() { t list-panes -a -F '#{pane_id} #{@claude_restart_pending}' | awk '$2 != "" { print $1 }'; }
 
 # Go over the marked panes; prints how many are left / 표시한 칸을 한 번 훑고 남은 수를 출력
+# Panes restart side by side, up to RESTART_AT_ONCE at a time: each waits for its Claude to stop and the new one to
+# come up, so one after another took minutes for a big team (bash 3.2 has no wait -n: a batch at a time)
+# 칸은 RESTART_AT_ONCE 개씩 나란히 다시 시작한다: 칸마다 Claude 가 멈추고 새 것이 뜨길 기다려서, 하나씩 하면 큰 팀은 몇 분이 걸렸다
+# (bash 3.2 에는 wait -n 이 없다: 한 묶음씩)
+RESTART_AT_ONCE=6
 pass() {
-  local p left=0
-  for p in $(pending); do restart "$p" || left=$((left + 1)); done
+  local p left=0 n=0 pids="" x
+  for p in $(pending); do
+    restart "$p" &
+    pids="$pids $!"; n=$((n + 1))
+    if [ "$n" -ge "$RESTART_AT_ONCE" ]; then
+      for x in $pids; do wait "$x" || left=$((left + 1)); done
+      pids=""; n=0
+    fi
+  done
+  for x in $pids; do wait "$x" || left=$((left + 1)); done
   echo "$left"
 }
 
