@@ -9,13 +9,13 @@
 #   hivemux-update tick           (from the sidebars, now and then) check once a day; with Settings → Updates →
 #                                 Automatic, update on its own once no Claude is working or waiting for you
 #   hivemux-update --bg           (from the bee office's button) update without asking, in the background
-# How: a Homebrew install updates with brew (from the tap), a git install (install.sh) with git pull; then
+# How: a Homebrew install updates with brew (from the tap), a git install (install.sh) takes the release's tag; then
 # `hivemux setup --again` puts the same blocks and hooks back from the new version (the answers given last time,
 # no questions), reloads tmux and restarts the sidebars, and the office server starts again on the new code (its
 # page reloads itself on the new version). A source checkout of your own (a developer's) is left alone.
 # The newest version is the higher of hivemux.dev/version.json and GitHub's latest release;
 # what changed, from the release's CHANGELOG.md.
-# 방법: Homebrew 설치는 brew 로 (tap 에서), git 설치 (install.sh) 는 git pull 로. 그다음 `hivemux setup --again` 이
+# 방법: Homebrew 설치는 brew 로 (tap 에서), git 설치 (install.sh) 는 그 릴리즈의 태그를 받는다. 그다음 `hivemux setup --again` 이
 # 새 버전으로 같은 블록과 훅을 다시 넣고 (지난번 답 그대로, 묻지 않는다) tmux 를 다시 읽고 사이드바를 다시 띄우며,
 # 사무실 서버도 새 코드로 다시 시작한다 (페이지는 새 버전을 보면 스스로 새로고침). 직접 받은 소스 폴더
 # (개발자의 것)는 건드리지 않는다. 최신 버전은 hivemux.dev/version.json 과 GitHub 최신 릴리즈 가운데 높은 것,
@@ -143,7 +143,9 @@ apply() { # apply <new>
       tap="$(brew --repo "$(tap_of)" 2>/dev/null)"
       { [ -d "$tap/.git" ] && git -C "$tap" pull -q --ff-only; } || brew update -q
       HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade -q "$(tap_of)/hivemux" 2>&1 | grep -v '^$' ;;
-    git) git -C "$HM_ROOT" pull -q --ff-only || return 1 ;;
+    # the release's own tag, never the default branch: what is merged but not released stays there
+    # 그 릴리즈의 태그를 받는다. 기본 브랜치가 아니다: 합쳤지만 내지 않은 것은 거기 남는다
+    git) git -C "$HM_ROOT" fetch -q --depth 1 origin tag "v$1" && git -C "$HM_ROOT" -c advice.detachedHead=false checkout -q "v$1" || return 1 ;;
     *) return 1 ;;
   esac
   [ "$(installed)" != "$cur" ] || { log "still $cur"; return 1; }
