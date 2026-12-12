@@ -92,6 +92,8 @@ U
 # half a second at most (bin/hivemux_sidebar_view.py: ext_items)
 # 사이드바는 확장마다 프로젝트 오른쪽 클릭 메뉴의 항목도 묻는다 ("hivemux-<이름> menu <폴더>"). 길어야 반 초
 # (bin/hivemux_sidebar_view.py: ext_items)
+# The bee office asks each one what it shows there ("hivemux-<name> office": a page, annexes; bin/hivemux_ext.py)
+# 벌 사무실은 확장마다 거기 보일 것을 묻는다 ("hivemux-<이름> office": 페이지, 별관; bin/hivemux_ext.py)
 extension() { # extension <name> -> path of hivemux-<name>, or fail
   [[ "$1" =~ ^[a-z][a-z0-9-]*$ ]] && [ ! -e "$HM_BIN/hivemux-$1" ] && command -v "hivemux-$1"
 }
