@@ -1503,7 +1503,9 @@ function makeAnnex(g, a, k) {
   const dw = 1.3;
   for (const [x0, x1] of [[x - w / 2, x - dw / 2], [x + dw / 2, x + w / 2]]) put(g, boxG(x1 - x0, h, .04), C.glassIn, (x0 + x1) / 2, h / 2, z + d / 2, { cast: false }).renderOrder = 2;
   put(g, boxG(dw, h - 2.3, .04), C.glassIn, x, 2.3 + (h - 2.3) / 2, z + d / 2, { cast: false }).renderOrder = 2;
-  block(g, w + .5, .22, d + .5, C.dark, x, h, z);
+  // a glass roof in a dark rim, so the desks show from above / 짙은 테두리의 유리 지붕: 위에서도 책상이 보인다
+  for (const [bw, bd, bx, bz] of [[w + .5, .3, x, z - d / 2 - .1], [w + .5, .3, x, z + d / 2 + .1], [.3, d + .5, x - w / 2 - .1, z], [.3, d + .5, x + w / 2 + .1, z]]) block(g, bw, .22, bd, C.dark, bx, h, bz);
+  put(g, boxG(w, .04, d), C.glassIn, x, h + .15, z, { cast: false }).renderOrder = 2;
   // its light: bright with work, dim when idle, dark when the Mac is not there (annexLook())
   // 조명: 일이 있으면 밝고, 한가하면 어둑하고, 그 Mac 이 없으면 꺼진다 (annexLook())
   const lamp = own(new THREE.MeshBasicMaterial({ color: 0x444444 }));
@@ -1546,10 +1548,9 @@ function annexLook(A, a) {
   const pct = Math.round(a.load * 100), lamp = !a.on ? 0x2a2a2a : new THREE.Color(0x9c9584).lerp(new THREE.Color(0xfff3d6), Math.min(1, .35 + a.load)).getHex();
   A.lamp.color.setHex(lamp); A.led.color.setHex(!a.on ? 0x5a2a2a : a.jobs ? 0x46e08a : 0x2f7a52);
   A.screens.forEach((m, k) => { m.material = a.on && a.jobs > k ? A.scr : C.screenOff; });
-  // the sign stays short; why it is not there (an ssh error, say) shows on hover / 이름표는 짧게. 왜 없는지 (ssh 오류 등) 는 마우스를 올리면
+  // the sign stays short; why a Mac is not there (an ssh error, say) is on the extension's page / 이름표는 짧게. Mac 이 왜 없는지 (ssh 오류 등) 는 확장의 페이지에
   const what = !a.on ? tr('연결 안 됨', 'Not connected') : a.jobs ? tr(`작업 ${a.jobs} · ${pct}%`, `${a.jobs} job${a.jobs > 1 ? 's' : ''} · ${pct}%`) : tr(`쉬는 중 · ${pct}%`, `Idle · ${pct}%`);
   A.label.element.innerHTML = `${escape(a.name)}<span>${escape(what)}</span>`;
-  A.label.element.title = a.note || '';
   A.label.element.style.setProperty('--c', a.on ? '#2f8f5b' : '#6b7280');
   A.name = a.name;
 }
@@ -1567,7 +1568,7 @@ function annexGoal(b) {
   // in a steady order: the first two at the desks, the next two standing by them / 정해진 순서로: 둘은 책상, 다음 둘은 그 옆에 서서
   const here = [...bees.values()].filter(o => { const x = awayOf(o.s); return x && x.annex === a.annex; }).map(o => o.key).sort();
   const n = here.indexOf(b.key), sit = n < 2, p = sit ? A.seats[n] : A.stands[(n - 2) % 2];
-  return { floor: -1, annex: A.id, x: p.x, z: p.z, look: p.look, seatY: p.seatY, pose: sit ? 'type' : 'chat', key: `annex:${A.id}:${sit ? n : 2 + (n - 2) % 2}` };
+  return { floor: -1, annex: A.id, x: p.x, y: 0, z: p.z, look: p.look, seatY: p.seatY, pose: sit ? 'type' : 'chat', key: `annex:${A.id}:${sit ? n : 2 + (n - 2) % 2}` };
 }
 const inAnnexes = b => b.floor === -1 && !b.riding && b.pos.x < ANX.gate.x - .5;   // the flats are east / 아파트는 동쪽
 function decide(b) {
@@ -1640,7 +1641,12 @@ function route(b, goal) {
   const back = [], from = out && W.annex ? W.annex.get(b.annexIn) : null;
   if (out && A && from === A) { b.legs = [{ line: { x: goal.x, y: 0, z: goal.z } }]; b.path = null; return; }   // another desk in it / 그 안의 다른 자리
   if (out) {
-    if (from) back.push({ line: { x: from.x, y: 0, z: from.front } }, { line: { x: from.lane, y: 0, z: from.front } }, { line: { x: from.lane, y: 0, z: ANX.pathZ } });
+    // from where it is: inside, on the walk in front, on the lane, or already on the path / 있는 곳에서: 안, 앞 보도, 골목, 이미 길 위
+    if (from && b.pos.z < from.front - .3) back.push({ line: { x: from.x, y: 0, z: from.front } });
+    if (from && b.pos.z < ANX.pathZ - .3) {
+      if (Math.abs(b.pos.x - from.lane) > .3) back.push({ line: { x: from.lane, y: 0, z: from.front } });
+      back.push({ line: { x: from.lane, y: 0, z: ANX.pathZ } });
+    }
     back.push({ line: { x: G.x, y: 0, z: G.z }, floor: 0 });
     b.annexIn = null;
   }
@@ -1904,7 +1910,7 @@ async function poll() {
     if (gk !== b.goalKey) {
       b.goalKey = gk; b.goal = g; b.arrived = false;
       b.sprint = g.pose === 'type' && b.floor !== g.floor || (g.pose === 'type' && Math.hypot(b.pos.x - g.x, b.pos.z - g.z) > 6);
-      if (b.fresh) { b.floor = g.floor; b.y = g.y ?? g.floor * FH; b.pos.x = g.x; b.pos.z = g.z; b.legs = []; b.arrived = true; b.fresh = false; }
+      if (b.fresh) { b.floor = g.floor; b.y = g.y ?? g.floor * FH; b.pos.x = g.x; b.pos.z = g.z; b.legs = []; b.arrived = true; b.fresh = false; b.annexIn = g.annex || null; }
       else route(b, g);
       if (!String(g.key).startsWith('spot') && b.spot) { b.spot.by = null; b.spot = null; }
       if (!String(g.key).startsWith('spot')) b.snack = null;   // called back to work: the snack is gone / 일하러 불려 가면 먹던 것은 없다
