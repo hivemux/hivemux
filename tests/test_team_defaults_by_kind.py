@@ -1,3 +1,4 @@
+import inspect
 import importlib.machinery
 import importlib.util
 import os
@@ -70,8 +71,9 @@ class DefaultsByKindTest(unittest.TestCase):
         self.assertEqual(self.roles["qa"]["diet"]["at"], 120)
 
     def test_subagent_model_is_forced(self):
-        consts = team.flags.__code__.co_consts
-        self.assertTrue(any(isinstance(c, tuple) and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in c for c in consts))
+        # the source, not the bytecode's constants: Python 3.12 keeps a dict literal's keys apart (CI), 3.9 in a tuple
+        # 바이트코드 상수가 아니라 소스: Python 3.12 (CI) 는 dict 리터럴의 키를 따로 두고, 3.9 는 튜플에 둔다
+        self.assertIn('"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"', inspect.getsource(team.flags))
 
     def test_plan_without_model_gets_kind_default(self):
         plan = team.clean_plan({"roles": [{"id": "boss", "lead": True}, {"id": "rev", "readonly": True},
