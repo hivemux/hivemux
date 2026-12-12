@@ -1,0 +1,76 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hivemux-worktree")
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "HIVEMUX_LANG": "en"}
+
+
+def sh(*a, cwd=None):
+    return subprocess.run(a, cwd=cwd, env=ENV, capture_output=True, text=True)
+
+
+def done(path):
+    return sh(sys.executable, BIN, "done", path, cwd="/")
+
+
+class WorktreeDone(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.remote, self.repo = os.path.join(self.d, "r.git"), os.path.join(self.d, "repo")
+        sh("git", "init", "-q", "--bare", self.remote)
+        sh("git", "clone", "-q", self.remote, self.repo)
+        sh("git", "-C", self.repo, "checkout", "-q", "-b", "main")
+        open(os.path.join(self.repo, "a"), "w").write("1")
+        sh("git", "-C", self.repo, "add", "a")
+        sh("git", "-C", self.repo, "commit", "-qm", "one")
+        sh("git", "-C", self.repo, "push", "-q", "origin", "main")
+        self.wt = os.path.join(self.d, "project", "worktrees", "task", "repo")
+        os.makedirs(os.path.dirname(self.wt))
+        sh("git", "-C", self.repo, "worktree", "add", "-q", "-b", "feat", self.wt)
+
+    def test_clean_and_on_remote_is_removed(self):
+        r = done(self.wt)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.wt))
+
+    def test_uncommitted_change_stays(self):
+        open(os.path.join(self.wt, "b"), "w").write("x")
+        r = done(self.wt)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not committed", r.stdout)
+        self.assertTrue(os.path.exists(self.wt))
+
+    def test_commit_on_no_remote_stays(self):
+        open(os.path.join(self.wt, "b"), "w").write("x")
+        sh("git", "-C", self.wt, "add", "b")
+        sh("git", "-C", self.wt, "commit", "-qm", "two")
+        r = done(self.wt)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no remote", r.stdout)
+        self.assertTrue(os.path.exists(self.wt))
+
+    def test_main_repository_is_never_removed(self):
+        r = done(self.repo)
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(os.path.exists(self.repo))
+
+    def test_something_running_in_it_stays(self):
+        p = subprocess.Popen(["sleep", "30"], cwd=self.wt)
+        try:
+            r = done(self.wt)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("running", r.stdout)
+        finally:
+            p.kill()
+
+    def test_calling_it_from_inside_is_not_use(self):
+        r = sh(sys.executable, BIN, "done", cwd=self.wt)       # no path: the worktree you are in
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.wt))
+
+
+if __name__ == "__main__":
+    unittest.main()

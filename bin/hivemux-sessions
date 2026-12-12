@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""The conversations hivemux started in panes that are not team roles (a team keeps its own: bin/hivemux-team
+sessions-prune). Each start is written to sessions.tsv ("<epoch> <session:window.pane> <conversation id>"); each pane
+keeps its last KEEP conversations (the first start of a pane's Claude, a /clear and a restart each begin one) and the
+older ones go: the file and its folder (subagents, tool results). Never one a pane holds now, one written to in the
+last hour, or one hivemux has no record of (opened outside hivemux).
+  hivemux-sessions record <pane> <id>   (bin/hivemux-hook, SessionStart)
+  hivemux-sessions prune [--dry]
+팀 역할이 아닌 칸에서 hivemux 가 시작한 대화. 시작할 때마다 sessions.tsv 에 적고, 칸마다 마지막 KEEP 개만 남기고 오래된
+것은 지운다 (파일과 폴더). 지금 칸이 잡은 것, 한 시간 안에 쓰인 것, 기록에 없는 것 (hivemux 밖에서 연 것) 은 그대로.
+"""
+import os, re, shutil, subprocess, sys, time
+
+KEEP = 3
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
+LOG = os.path.join(DATA, "sessions.tsv")
+ID = re.compile(r"[0-9a-f-]{36}")
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+
+def tmux(*a):
+    r = subprocess.run(["tmux", *a], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return r.stdout
+
+
+def team_module():
+    import importlib.machinery, importlib.util
+    here = os.path.dirname(os.path.realpath(__file__))
+    l = importlib.machinery.SourceFileLoader("hivemux_team_for_sessions", os.path.join(here, "hivemux-team"))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(l.name, l))
+    l.exec_module(m)
+    return m
+
+
+def record(pane, sid):
+    if not ID.fullmatch(sid or ""):
+        return
+    if tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip():
+        return                                    # a team role: its team keeps them / 팀 역할: 팀이 맡는다
+    key = tmux("display", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index}").strip()
+    if not key:
+        return
+    os.makedirs(DATA, exist_ok=True)
+    try:
+        last = open(LOG).read().rsplit("\n", 2)
+        if len(last) > 1 and last[-2].split("\t")[1:3] == [key, sid]:
+            return
+    except OSError:
+        pass
+    with open(LOG, "a") as f:
+        f.write(f"{int(time.time())}\t{key}\t{sid}\n")
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "prune"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def prune(dry=False):
+    by = {}
+    try:
+        for line in open(LOG):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 3 and p[2] not in by.setdefault(p[1], []):
+                by[p[1]].append(p[2])
+    except OSError:
+        return 0, 0
+    T = team_module()
+    live = set(tmux("list-panes", "-a", "-F", "#{@claude_session}").split())
+    n = total = 0
+    for ids in by.values():
+        for sid in ids[:-KEEP]:
+            if sid in live or not ID.fullmatch(sid):
+                continue
+            paths = T.transcript_paths(sid)
+            if any(time.time() - T._newest(p) < 3600 for p in paths if os.path.exists(p)):
+                continue
+            for path in paths:
+                total += T._size(path)
+                if not dry:
+                    shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+            n += bool(paths)
+    if not dry and n:
+        keep = set(sid for ids in by.values() for sid in ids[-KEEP:]) | live
+        # forget what is gone, keep the last ones / 지운 것은 이력에서도 뺀다
+        rows = [l for l in open(LOG) if l.rstrip("\n").split("\t")[2:3] and l.rstrip("\n").split("\t")[2] in keep]
+        open(LOG, "w").write("".join(rows))
+    return n, total
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd == "record" and len(argv) == 3:
+        record(argv[1], argv[2])
+    elif cmd == "prune":
+        n, b = prune("--dry" in argv)
+        print(f"{n} conversations, {b / 2**30:.1f} GB " + ("could go" if "--dry" in argv else "removed"))
+    else:
+        print(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

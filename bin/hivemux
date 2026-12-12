@@ -690,6 +690,8 @@ case "${1:-help}" in
   update-claude) shift; exec "$HM_BIN/hivemux-claude-update" "$@" ;;
   update|upgrade) shift; exec "$HM_BIN/hivemux-update" "$@" ;;
   team) shift; exec "$HM_BIN/hivemux-team" "$@" ;;
+  sessions) shift; exec "$HM_BIN/hivemux-sessions" "$@" ;;
+  worktree) shift; exec "$HM_BIN/hivemux-worktree" "$@" ;;
   diag) shift; exec "$HM_BIN/hivemux-diag" "$@" ;;
   account) shift; exec "$HM_BIN/hivemux-account" "$@" ;;
   version|-v|--version) echo "hivemux $VERSION" ;;
