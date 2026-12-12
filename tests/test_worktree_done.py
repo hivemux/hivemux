@@ -43,13 +43,23 @@ class WorktreeDone(unittest.TestCase):
         self.assertIn("not committed", r.stdout)
         self.assertTrue(os.path.exists(self.wt))
 
-    def test_commit_on_no_remote_stays(self):
+    def test_commit_on_a_branch_with_no_remote_is_removed_and_the_branch_stays(self):
+        open(os.path.join(self.wt, "b"), "w").write("x")
+        sh("git", "-C", self.wt, "add", "b")
+        sh("git", "-C", self.wt, "commit", "-qm", "two")
+        r = done(self.wt)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.wt))
+        self.assertIn("feat", sh("git", "-C", self.repo, "branch").stdout)       # the commit is on it
+
+    def test_commit_only_a_detached_head_holds_stays(self):
+        sh("git", "-C", self.wt, "checkout", "-q", "--detach")
         open(os.path.join(self.wt, "b"), "w").write("x")
         sh("git", "-C", self.wt, "add", "b")
         sh("git", "-C", self.wt, "commit", "-qm", "two")
         r = done(self.wt)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("no remote", r.stdout)
+        self.assertIn("detached", r.stdout)
         self.assertTrue(os.path.exists(self.wt))
 
     def test_main_repository_is_never_removed(self):
@@ -70,6 +80,27 @@ class WorktreeDone(unittest.TestCase):
         r = sh(sys.executable, BIN, "done", cwd=self.wt)       # no path: the worktree you are in
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(self.wt))
+
+    def test_a_stash_of_the_repository_does_not_block(self):
+        open(os.path.join(self.repo, "a"), "w").write("2")
+        sh("git", "-C", self.repo, "stash")
+        r = done(self.wt)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.wt))
+
+    def test_ignored_files_left_behind_do_not_keep_the_folder(self):
+        open(os.path.join(self.repo, ".gitignore"), "w").write("node_modules/\n")
+        sh("git", "-C", self.repo, "add", ".gitignore")
+        sh("git", "-C", self.repo, "commit", "-qm", "ignore")
+        sh("git", "-C", self.repo, "push", "-q", "origin", "main")
+        wt2 = os.path.join(self.d, "project", "worktrees", "task2", "repo")
+        os.makedirs(os.path.dirname(wt2))
+        sh("git", "-C", self.repo, "worktree", "add", "-q", "-b", "feat2", wt2)
+        os.makedirs(os.path.join(wt2, "node_modules", "x"))
+        open(os.path.join(wt2, "node_modules", "x", "f"), "w").write("1")
+        r = done(wt2)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(wt2))
 
 
 if __name__ == "__main__":

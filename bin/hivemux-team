@@ -19,7 +19,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team notify lead|all [-s S]         done notifications from the lead only, or every role / 완료 알림: 리드만, 또는 모든 역할
   hivemux-team pages local|artifact|default [-s S]  pages to show: HTML files, or artifacts on claude.ai (default: as the
                                               settings say) / 보여 줄 페이지: HTML 파일 또는 claude.ai 아티팩트 (default: 설정대로)
-  hivemux-team sessions-prune [--dry] [-s S]  keep each role's last 3 conversations, remove older ones (also done as a new one starts)
+  hivemux-team sessions-prune [--dry] [--all|-s S]  keep each role's last 3 conversations, remove older ones (also done as a new one starts)
                                               역할마다 마지막 대화 3개만 남기고 지운다 (새 대화가 시작될 때도)
   hivemux-team pages-rule <pane>              (bin/hivemux-hook, SessionStart) what a Claude is told about them / 그에 대해 알리는 글
   hivemux-team board-done [-s S]              (the lead, after a board change) print the open question count, counted from the file / 상황판을 고친 뒤 열린 질문 수
@@ -4055,6 +4055,15 @@ def main(argv):
         print(resume_args(*args))
     elif cmd == "record" and len(args) == 2:
         record(*args)
+    elif cmd == "sessions-prune" and "--all" in args:
+        n = b = 0
+        for sname in tmux("list-sessions", "-F", "#{session_name}").split("\n"):
+            f = sname and folder_of(sname)
+            if f and os.path.isfile(os.path.join(team_dir(f), "team.toml")):
+                x, y = prune_sessions(sname, dry="--dry" in args)
+                n, b = n + x, b + y
+        print(tr(f"{n}개 대화, {b / 2**30:.1f}GB " + ("지울 수 있음" if "--dry" in args else "지움"),
+                 f"{n} conversations, {b / 2**30:.1f} GB " + ("could go" if "--dry" in args else "removed")))
     elif cmd == "sessions-prune":
         n, b = prune_sessions(session, dry="--dry" in args)
         print(tr(f"{n}개 대화, {b / 2**30:.1f}GB " + ("지울 수 있음" if "--dry" in args else "지움"),

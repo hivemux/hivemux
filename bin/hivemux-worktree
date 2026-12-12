@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Worktrees a project's Claudes made and left behind.
   hivemux worktree done [path]      remove this worktree (default: the one you are in) if nothing is lost: no changes,
-                                    every commit on a remote or merged, nothing running in it; otherwise say why not
+                                    no commit that only this checkout holds, nothing running in it; otherwise say why not
   hivemux worktree list [folder]    the project's worktrees, one line each: size, state, age (add --json)
   hivemux worktree report [folder]  write .hivemux/worktree-report.md for the project's Claudes to go through
   hivemux worktree sweep [folder]   remove only those that are safe (clean, merged or pushed, idle) and say which
 done is for the Claude that did the work: it knows the purpose is met, this checks that nothing is lost.
 프로젝트의 Claude 들이 만들고 남긴 워크트리.
-  hivemux worktree done [경로]      잃을 것이 없으면 이 워크트리를 지운다 (기본: 지금 있는 곳): 변경 없음, 모든 커밋이 원격에
-                                    있거나 합쳐짐, 안에서 도는 것 없음. 아니면 이유를 알린다
+  hivemux worktree done [경로]      잃을 것이 없으면 이 워크트리를 지운다 (기본: 지금 있는 곳): 변경 없음, 이 체크아웃만 가진 커밋 없음, 안에서 도는 것 없음. 아니면 이유를 알린다
   hivemux worktree list [폴더]      프로젝트의 워크트리, 한 줄씩: 크기, 상태, 나이 (--json 도)
   hivemux worktree report [폴더]    프로젝트의 Claude 가 살펴볼 .hivemux/worktree-report.md 를 쓴다
   hivemux worktree sweep [폴더]     안전한 것 (변경 없음, 합쳐졌거나 푸시됨, 쉬는 중) 만 지우고 어떤 것인지 알린다
 done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이것은 잃을 것이 없는지만 확인한다.
 """
-import json, os, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 
@@ -89,13 +88,16 @@ def state(d, busy=None):
     _, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
     if git(d, "status", "--porcelain")[1]:
         why.append(tr("커밋 안 한 변경이 있음", "has changes not committed"))
-    if git(d, "stash", "list")[1]:
-        why.append(tr("stash 가 있음", "has a stash"))
+    # a stash belongs to the repository, not to a checkout: removing this one loses none, so it is not looked at
+    # stash 는 체크아웃이 아니라 저장소의 것이다: 이 워크트리를 지워도 잃지 않으니 보지 않는다
+    # Removing a checkout keeps its branch (done deletes only a merged one), so a commit is lost only when nothing
+    # else points at it: a detached HEAD no branch, remote branch or tag holds. A remote is not required
+    # 체크아웃을 지워도 브랜치는 남는다 (merged 인 것만 지운다): 커밋을 잃는 것은 다른 어느 것도 가리키지 않을 때뿐이다:
+    # 어떤 브랜치, 원격 브랜치, 태그도 갖지 않는 분리된 HEAD. 원격은 필요 없다
     _, head = git(d, "rev-parse", "HEAD")
-    rc, remote = git(d, "branch", "-r", "--contains", head)
-    if rc != 0 or not remote:
-        _, n = git(d, "rev-list", "--count", "HEAD", "--not", "--remotes")
-        why.append(tr(f"어느 원격에도 없는 커밋 {n or '?'}개", f"{n or '?'} commits on no remote"))
+    if br == "HEAD" and not git(d, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags")[1]:
+        _, n = git(d, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags")
+        why.append(tr(f"어느 브랜치에도 없는 커밋 {n or '?'}개 (분리된 HEAD)", f"{n or '?'} commits on no branch (detached HEAD)"))
     if busy is not None and inside(d, busy):
         why.append(tr("안에서 무언가 돌고 있음", "something is running in it"))
     _, age = git(d, "log", "-1", "--format=%ct")
@@ -109,8 +111,17 @@ def remove(d):
     main = os.path.dirname(common) if common.endswith(".git") else common
     _, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
     r = subprocess.run(["git", "-C", main, "worktree", "remove", d], capture_output=True, text=True)
-    if r.returncode:
+    if r.returncode and os.path.isdir(d) and os.path.isfile(os.path.join(d, ".git")):
         return False, (r.stderr.strip() or "git worktree remove failed")[:200]
+    if os.path.isdir(d):
+        # git took it out of the repository but left a folder ("Directory not empty": ignored files such as node_modules
+        # still being written); what is left was ignored by git, and state() found nothing else in it / git 은 저장소에서 뺐지만
+        # 폴더가 남았다: 남은 것은 git 이 무시하는 파일이고, state() 가 그 밖의 것이 없음을 확인했다
+        shutil.rmtree(d, ignore_errors=True)
+        if os.path.isdir(d):
+            time.sleep(1)
+            shutil.rmtree(d, ignore_errors=True)
+        git(main, "worktree", "prune")
     if br and br != "HEAD":
         git(main, "branch", "-d", br)       # refuses an unmerged one: it stays / 합쳐지지 않았으면 거절: 남는다
     return True, br
