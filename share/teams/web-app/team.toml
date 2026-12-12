@@ -6,12 +6,24 @@ name_en = "Web & app service team"
 description = "조사부터 출시까지, 웹과 앱 서비스를 만드는 6명 팀"
 description_en = "Six roles that take a web or app service from research to launch"
 author = "hivemux"
-version = 1
+version = 2
 flow = ["researcher", "planner", "designer", "dev", "qa", "marketer"]
 # goals to start from, shown on the team page / 팀 화면에 보이는 시작 목표 예시
 starters = ["로그인과 장바구니, 결제가 있는 쇼핑몰 MVP 를 만들자", "지금 서비스의 회원가입 흐름에서 이탈이 많다. 원인을 찾고 고치자", "경쟁 서비스와 비교해서 다음 분기에 만들 기능 3개를 정하고 첫 번째를 만들자"]
 starters_en = ["Build a shop MVP with sign-in, a cart and checkout", "Many people drop out of our sign-up flow: find out why and fix it", "Compare us with competitors, pick three features for next quarter and build the first"]
 
+# Every role is its kind's "normal" level (PRESETS in bin/hivemux-team). Measured, mostly by Anthropic (platform.claude.com
+# optimizing-for-cost-and-intelligence), Artificial Analysis, Arena, Qodo, 2026-12. Lead opus high: its plan steers all.
+# Dev, design sonnet high: SWE-bench Pro subset 87.6% at $0.11 against opus medium 92.8% at $0.22; QA catches the rest;
+# sonnet medium loses 7 to 15 points. QA opus medium: defect search F1 .83 against sonnet .76, a missed bug costs most.
+# Research sonnet medium, sonnet subagents (haiku subagents cost 4 points of pass rate). Marketing sonnet medium: nothing
+# measured says haiku is enough for copy. No advisor: it re-reads the whole transcript uncached on each consult.
+# 모든 역할은 종류의 "보통" 수준이다 (bin/hivemux-team 의 PRESETS). 근거는 Anthropic, Artificial Analysis, Arena, Qodo 의
+# 실측 (2026-12). 리드 opus high: 계획이 모두를 이끈다. 개발·디자인 sonnet high: SWE-bench Pro 부분집합에서 opus medium
+# 92.8% ($0.22) 대 sonnet high 87.6% ($0.11), 남은 오류는 QA 가 잡는다. sonnet medium 은 7~15점 낮다. QA opus medium:
+# 결함 탐색 F1 0.83 대 sonnet 0.76, 놓친 오류가 가장 비싸다. 조사 sonnet medium + sonnet 서브에이전트 (haiku 서브에이전트는
+# 통과율 4점을 잃는다). 마케팅 sonnet medium: 문구에 haiku 로 충분하다는 측정이 없다. 어드바이저는 매번 대화 전체를
+# 캐시 없이 읽어서 쓰지 않는다
 # a role past this many thousand tokens of context, at rest, starts fresh from its notes
 # 컨텍스트가 이 천 토큰을 넘고 쉬면 노트를 남기고 새로 시작한다
 [diet]
@@ -24,7 +36,7 @@ name = "조사"
 name_en = "Research"
 kind = "research"
 model = "sonnet"
-subagents = "haiku"
+subagents = "sonnet"
 effort = "medium"
 prompt = "roles/researcher.md"
 owns = "docs/research/"
@@ -47,7 +59,6 @@ name_en = "Design"
 kind = "build"
 share = true
 model = "sonnet"
-advisor = "opus"
 effort = "high"
 prompt = "roles/designer.md"
 owns = "docs/design/"
@@ -58,7 +69,6 @@ name = "개발"
 name_en = "Dev"
 kind = "build"
 model = "sonnet"
-advisor = "opus"
 effort = "high"
 prompt = "roles/dev.md"
 owns = "its own worktree"
@@ -70,7 +80,7 @@ id = "qa"
 name = "QA"
 name_en = "QA"
 kind = "check"
-model = "sonnet"
+model = "opus"
 effort = "medium"
 prompt = "roles/qa.md"
 readonly = true
@@ -80,7 +90,7 @@ id = "marketer"
 name = "마케팅"
 name_en = "Marketing"
 kind = "light"
-model = "haiku"
+model = "sonnet"
 effort = "medium"
 prompt = "roles/marketer.md"
 owns = "docs/marketing/"
