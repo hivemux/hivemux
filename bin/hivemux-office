@@ -1344,7 +1344,7 @@ def team_post(action, req):
                             "role" if req.get("mode") == "role" else "team")
         return {"ok": ok, "say": msg if isinstance(msg, str) else "", **(msg if ok and isinstance(msg, dict) else {})}
     elif action == "assist/apply":
-        ok, msg = team_call(teams.assist_apply, project, req.get("plan") or {})
+        ok, msg = team_call(teams.assist_apply, project, req.get("plan") or {}, req.get("brief"))
     elif action == "assist/role":
         ok, msg = team_call(teams.assist_role, project, req.get("role") or {})
     elif action == "question/done":

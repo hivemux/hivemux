@@ -11,6 +11,7 @@ bin/hivemux-sidebar 가 각 창 왼쪽 칸에서 실행한다.
   클릭하거나 1-9 를 누르면 이동, 더블/오른쪽 클릭은 이름 바꾸기, q 나 Esc 는 원래 칸으로
 """
 import errno, functools, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
+import hivemux_ext          # pages installed extensions give for a project (also the team page's tabs) / 확장이 프로젝트에 주는 페이지
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 
 # Ignore the redraw signal (SIGUSR1) first, so it cannot kill us before the handler is installed
@@ -1391,6 +1392,30 @@ def ext_items(d, wait=EXT_WAIT):
     return got[:EXT_MAX]
 
 
+def ext_page_items(d, wait=EXT_WAIT):
+    """[(label, "-", command)] opening each page the extensions give for folder d ("page <folder>", the same answer
+    as the team page's tabs) in the browser; whatever goes wrong gives []
+    확장이 폴더 d 에 주는 페이지 (팀 화면의 탭과 같은 "page <폴더>" 답) 마다 브라우저로 여는 항목. 무엇이 잘못되든 []"""
+    try:
+        got = hivemux_ext.pages(d, wait)
+    except Exception:
+        return []
+    return [(tr(f"{label} 열기", f"Open {label}"), "-",
+             f"(command -v open >/dev/null 2>&1 && open {shlex.quote(url)}) || xdg-open {shlex.quote(url)}")
+            for label, url in got]
+
+
+def ext_all(d):
+    """The menu items and the page items, asked side by side / 메뉴 항목과 페이지 항목을 나란히 묻는다"""
+    box = []
+    t = threading.Thread(target=lambda: box.append(ext_page_items(d)), daemon=True)
+    t.start()
+    items = ext_items(d)
+    t.join(EXT_WAIT + 0.5)
+    seen = {l for l, _, _ in items}
+    return (items + [i for i in (box[0] if box else []) if i[0] not in seen])[:EXT_MAX]
+
+
 def ext_run(cmd, sess, d, client):
     """Run an extension's item: a shell command in the background, or with "window:" in a new window of the project
     확장 항목 실행: 셸 명령은 뒤에서, "window:" 면 그 프로젝트의 새 창에서"""
@@ -1519,7 +1544,7 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
 
         def fetch():
             try:
-                found = ext_rows(ext_items(pd), sess, pd, client) if os.path.isdir(pd) else []
+                found = ext_rows(ext_all(pd), sess, pd, client) if os.path.isdir(pd) else []
             except Exception:           # never the sidebar's end / 사이드바를 죽이지 않는다
                 found = []
             if found and MENU is box:
@@ -2033,12 +2058,25 @@ def notify_changes(items, seen, sent, now, emit):
         # 터미널은 알림에 자기 창 제목을 붙인다 (보고 있는 창의 것이지 작업의 것이 아니다): 잠깐 작업의 제목으로 바꿨다가 되돌린다
         title = lambda pane: clean(tmux("display", "-p", "-t", pane, "#{T:set-titles-string}"))
         mine = os.environ.get("TMUX_PANE", "")
+        back = None
         if mine and tmux("show", "-gv", "set-titles").strip() == "on":
-            osc = "\x1b]2;%s\x07%s\x1b]2;%s\x07" % (title(pid), osc, title(mine))
+            osc = "\x1b]2;%s\x07%s" % (title(pid), osc)
+            back = "\x1b]2;%s\x07" % title(mine)
         # tmux passthrough: ESC doubled inside / tmux 패스스루: 안의 ESC 는 두 번
-        with OUT_LOCK:
-            sys.stdout.write("\x1bPtmux;" + osc.replace("\x1b", "\x1b\x1b") + "\x1b\\")
-            sys.stdout.flush()
+        send_raw(osc)
+        if back:
+            # the terminal reads the title when it shows the notice, a moment after the escape: put ours back later
+            # 터미널은 알림을 띄울 때 (이스케이프를 받고 잠시 뒤) 제목을 읽는다: 되돌리기는 나중에
+            threading.Timer(TITLE_BACK, send_raw, (back,)).start()
+
+
+TITLE_BACK = 2.0      # seconds the task's title stays on the terminal for the notice / 알림이 읽도록 작업 제목을 두는 초
+
+
+def send_raw(osc):
+    with OUT_LOCK:
+        sys.stdout.write("\x1bPtmux;" + osc.replace("\x1b", "\x1b\x1b") + "\x1b\\")
+        sys.stdout.flush()
 
 
 def write_all(tty, data, limit=0.5):

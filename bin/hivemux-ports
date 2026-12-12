@@ -183,6 +183,49 @@ PASTE_MAX = 100 * 1024 * 1024     # files larger in all take too long over ssh /
 PASTE_SHOW = 5 * 1024 * 1024      # from this size the status line shows the progress / 이 크기부터 상태줄에 진행 상황을 보인다
 
 
+def version_at(bin_dir):
+    """The VERSION of the hivemux beside a hivemux-ports in bin_dir, or None (a removed keg) / bin_dir 의 hivemux 버전. 없으면 None"""
+    try:
+        with open(os.path.join(bin_dir, "hivemux")) as f:
+            m = re.search(r'^VERSION="([0-9][0-9.]*)"', f.read(), re.M)
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def ver_key(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def runs_older(args, mine):
+    """args (a ps command line) is a hivemux-ports of an older hivemux than mine: or one whose files are gone
+    args (ps 의 명령줄) 가 나보다 오래된 hivemux 의 hivemux-ports 다. 파일이 없어졌어도 오래된 것"""
+    prog = next((a for a in args.split() if a.endswith("hivemux-ports")), None)
+    if not prog:
+        return False
+    v = version_at(os.path.dirname(prog))
+    return ver_key(v) < ver_key(mine)
+
+
+def evict_older(lock_path):
+    """Whoever holds the host's lock with an older hivemux is asked to end: it kept serving the old code for days
+    (an old connect window stays open), and the new one waited behind it. 오래된 hivemux 가 잠금을 쥐고 있으면 끝나게 한다:
+    예전 코드로 며칠씩 일하고, 새것은 그 뒤에서 기다리기만 했다"""
+    mine = version_at(os.path.dirname(os.path.realpath(__file__)))
+    if not mine:
+        return
+    out = subprocess.run(["lsof", "-t", "--", lock_path], capture_output=True, text=True).stdout.split()
+    for pid in out:
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        args = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, errors="replace").stdout
+        if runs_older(args, mine):
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except OSError:
+                pass
+
+
 class Counted:
     """A write-only file that counts the bytes written through it / 지나간 바이트를 세는 쓰기 전용 파일"""
     def __init__(self, f):
@@ -710,6 +753,7 @@ class Ports:
         import fcntl
         os.makedirs(DATA, exist_ok=True)
         self._lock = open(os.path.join(os.path.dirname(DATA), "ports-" + self.host.replace("/", "_") + ".lock"), "a")
+        lock_path, tried = self._lock.name, 0
         while True:
             try:
                 fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -717,6 +761,9 @@ class Ports:
             except OSError:
                 if os.getppid() != parent:
                     return
+                if tried % 2 == 0:       # about every other poll: look who holds it / 두 번에 한 번쯤 쥔 쪽을 본다
+                    evict_older(lock_path)
+                tried += 1
                 time.sleep(POLL)
         threading.Thread(target=self.waiter, daemon=True).start()
         try:

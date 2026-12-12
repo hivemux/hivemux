@@ -983,6 +983,9 @@ def build_prompt(session, folder, team, role):
         lines.append(f"When blocked or a decision is needed, message the lead ({session}-{lead['id']}). Do not report progress or finished work to the lead; "
                      "write it in your notes (the lead and the user read it there). Tell the lead in one line only when it must hand you the next piece; when the next piece is known, go on.")
     lines.append("Do not change files another role owns.")
+    if os.path.isfile(setup_path(folder)):
+        lines.append(f"The analysis this team was set up on (what the user asked for, why these roles) is in {setup_path(folder)}: read it once when you start "
+                     "and again when the goal is unclear. It is background, not orders; plan and check again for yourself" + ("; the plan you make from it is yours." if role["lead"] else "."))
     lines.append(f"Questions for the user go to {os.path.join(team_dir(folder), 'questions.md')}, each under its own heading '## {label(role)} · <time> (waiting for an answer)', word for word: one question a heading, never several listed under one (the Board tab shows each heading as one card with one answer box, so the count you give is the cards the user sees). "
                  "A question asked again (still open, or one you reopen) gets its own heading too. "
                  "In your answer, in the user's language, say in one line how many questions you wrote and their headings, and that they are on the team page's Board tab. "
@@ -1876,6 +1879,36 @@ def project_brief(folder):
     return "\n\n".join(out) or "(empty)"
 
 
+def via_tmux(cmd, ask, folder, env, timeout=240):
+    """Run `claude -p` as a child of the tmux server. Over ssh (a connected computer's team page) macOS keeps the
+    login keychain shut, so Claude Code says "Not logged in"; the tmux server was started in the person's own
+    session, where the keychain is open. A CompletedProcess, or None if tmux could not run it
+    tmux 서버의 자식으로 `claude -p` 를 돌린다. ssh (붙어 있는 컴퓨터의 팀 화면) 로는 macOS 가 로그인 키체인을 잠가 둬
+    "Not logged in" 이 나온다. tmux 서버는 사용자 자신의 세션에서 떠서 키체인이 열려 있다"""
+    import tempfile
+    d = tempfile.mkdtemp(prefix="hivemux-assist-")
+    try:
+        files = {k: os.path.join(d, k) for k in ("in", "out", "err", "rc")}
+        open(files["in"], "w").write(ask)
+        pairs = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items() if k.startswith(("HIVEMUX_", "CLAUDE_", "XDG_")))
+        run = (f"cd {shlex.quote(folder)} && env {pairs} {shlex.join(cmd)} < {shlex.quote(files['in'])} "
+               f"> {shlex.quote(files['out'])} 2> {shlex.quote(files['err'])}; echo $? > {shlex.quote(files['rc'])}")
+        if subprocess.run([TMUX, "run-shell", "-b", run], capture_output=True, stdin=subprocess.DEVNULL).returncode:
+            return None
+        end = time.time() + timeout
+        while not os.path.exists(files["rc"]) and time.time() < end:
+            time.sleep(0.3)
+        if not os.path.exists(files["rc"]):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        time.sleep(0.1)
+        rd = lambda k: open(files[k], errors="replace").read()
+        return subprocess.CompletedProcess(cmd, int(rd("rc").strip() or 1), rd("out"), rd("err"))
+    except OSError:
+        return None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def assist(session, messages, mode="team"):
     """One answer of the team assistant: {"text", "plan"}, or with mode "role" (adding one role) {"text", "role"}
     팀 도우미의 답 하나: {"text", "plan"}, mode 가 "role" (역할 하나 추가) 이면 {"text", "role"}"""
@@ -1910,14 +1943,20 @@ def assist(session, messages, mode="team"):
            f"{'도우미:' if ko else 'Assistant:'}")
     try:
         # the question on stdin: the tool list option takes every word after it / 질문은 stdin 으로: 도구 목록 옵션은 뒤의 낱말을 모두 가져간다
-        r = subprocess.run(shlex.split(claude_cmd()) + ["-p", "--model", "sonnet", "--no-session-persistence", "--disallowedTools=Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"],
-                           input=ask, capture_output=True, text=True, timeout=240, cwd=folder,
-                           env=quiet_env(HIVEMUX_ACCOUNT_SESSION=session))   # its account (bin/hivemux-claude) / 그 프로젝트의 계정
+        cmd = shlex.split(claude_cmd()) + ["-p", "--model", "sonnet", "--no-session-persistence", "--disallowedTools=Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"]
+        env = quiet_env(HIVEMUX_ACCOUNT_SESSION=session)   # its account (bin/hivemux-claude) / 그 프로젝트의 계정
+        r = subprocess.run(cmd, input=ask, capture_output=True, text=True, timeout=240, cwd=folder, env=env)
+        if r.returncode and "Not logged in" in (r.stdout or "") + (r.stderr or ""):
+            r = via_tmux(cmd, ask, folder, env) or r
     except subprocess.TimeoutExpired:
         die(tr("도우미의 답이 너무 오래 걸립니다. 다시 시도하십시오", "The assistant took too long. Please try again."))
     text = (r.stdout or "").strip()
     if r.returncode or not text:
-        die(tr("도우미가 답하지 못했습니다", "The assistant could not answer.") + (f" ({r.stderr.strip()[:200]})" if r.stderr.strip() else ""))
+        # claude -p reports a failure (login ended, limit reached, too long) on stdout as often as on stderr; sign-in
+        # warnings are not the cause / claude -p 는 실패 (로그인 만료, 한도, 너무 긺) 를 stderr 만큼 stdout 에도 쓴다. 로그인 경고는 원인이 아니다
+        why = " ".join(l.strip() for l in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
+                       if l.strip() and not l.startswith(("Warning:", "Error:")) or l.startswith("Error:"))[:200]
+        die(tr("도우미가 답하지 못했습니다", "The assistant could not answer.") + (f" ({why}, exit {r.returncode})" if why else f" (exit {r.returncode})"))
     if one:
         role, m = None, re.search(r"```role\s*(\{.*\})\s*```", text, re.S)
         if m:
@@ -2019,7 +2058,31 @@ def clean_plan(plan, have):
     return out
 
 
-def assist_apply(session, plan):
+SETUP_MAX = 8000     # letters of the setup brief kept / 남기는 구성 분석의 글자 수
+
+
+def setup_path(folder):
+    return os.path.join(team_dir(folder), "setup.md")
+
+
+def save_setup(folder, brief):
+    """What the person asked for and the assistant's analysis, kept for the roles (build_prompt points to it)
+    사용자가 원한 것과 도우미의 분석을 역할이 읽도록 남긴다 (build_prompt 가 가리킨다)"""
+    if not isinstance(brief, dict):
+        return
+    ask = [str(t).strip() for t in (brief.get("asks") or []) if str(t).strip()]
+    said = str(brief.get("analysis") or "").strip()
+    if not said:
+        return
+    body = "# Team setup analysis\n\nWritten when the team was set up with the assistant. Background, not orders: " \
+           "the team plans and checks again for itself.\n\n## What the user asked for\n" + \
+           "\n".join(f"- {t[:1500]}" for t in ask[-6:]) + "\n\n## The assistant's analysis\n" + said
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with open(setup_path(folder), "w", encoding="utf-8") as f:
+        f.write(body[:SETUP_MAX].rstrip() + "\n")
+
+
+def assist_apply(session, plan, brief=None):
     """Apply a proposed team (on top of its template when there is no team yet) / 제안된 팀을 적용 (팀이 없으면 템플릿 위에)"""
     session, folder = project(session)
     have = os.path.isfile(os.path.join(team_dir(folder), "team.toml"))
@@ -2032,6 +2095,7 @@ def assist_apply(session, plan):
         if r["id"] not in by and r.get("like") in by:   # a new role taking after an existing one / 기존 역할을 본뜬 새 역할
             r["prompt"] = _read(os.path.join(team_dir(folder), by[r["like"]].get("prompt") or f"roles/{r['like']}.md")) or None
     apply_plan(session, plan)
+    save_setup(folder, brief)
     remark(session)
 
 

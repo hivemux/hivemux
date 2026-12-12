@@ -946,7 +946,8 @@ async function aiAsk(text) {
 }
 async function aiApply(i) {
   const m = AI.msgs[i]; if (!m || !m.plan || m.applied) return;
-  const r = await post('/team/assist/apply', { ...P(), plan: m.plan });
+  const asks = AI.msgs.slice(0, i).filter(x => x.role === 'user').map(x => x.text);
+  const r = await post('/team/assist/apply', { ...P(), plan: m.plan, brief: { asks, analysis: m.text } });
   if (!r.ok) return toast(r.say || tr('적용하지 못했습니다', 'Could not apply it.'));
   m.applied = true; toast(tr('구성을 적용했습니다. 실행 중인 역할은 다시 시작할 때 반영됩니다', 'Applied. Running roles pick it up when they restart.'));
   S.sig = ''; aiDraw(); load();
