@@ -1246,5 +1246,10 @@
  "None": "无",
  "Same as role": "与角色相同",
  "Economy": "节省",
- "Diet waiting · starts once you leave this window": "瘦身等待中 · 离开此窗口后开始"
+ "Diet waiting · starts once you leave this window": "瘦身等待中 · 离开此窗口后开始",
+ "Not connected": "未连接",
+ "{0} job · {1}%": "任务 {0} · {1}%",
+ "{0} jobs · {1}%": "任务 {0} · {1}%",
+ "Idle · {0}%": "空闲 · {0}%",
+ "This extension has no page to show now. Check that it is installed and up to date.": "此扩展目前没有可显示的页面。请确认已安装且为最新版本。"
 }

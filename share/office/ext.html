@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hivemux</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+/* An installed extension's page (bin/hivemux-office serves it at /x/<name>): the office's top bar and nav, and under
+   them the extension's own file in a sandboxed frame (/x/<name>/frame). The frame has no origin, so it cannot use the
+   office's API; this page hands it the extension's data (/x/<name>/data) by postMessage when it opens and every 4 s.
+   설치된 확장의 페이지 (bin/hivemux-office 가 /x/<이름> 으로 낸다): 사무실의 위 막대와 메뉴, 그 아래 샌드박스
+   프레임 속 확장의 파일 (/x/<이름>/frame). 프레임은 출처가 없어 사무실 API 를 못 쓴다. 이 페이지가 열릴 때와 4초마다
+   확장의 자료 (/x/<이름>/data) 를 postMessage 로 건넨다. */
+:root {
+  /* the team page's warm paper (share/office/team.html) / 팀 화면과 같은 따뜻한 종이 */
+  --bg: #f5f3ee; --panel: #ffffff; --soft2: #f3efe6; --line: #e6e1d6; --fg: #1b1f27; --muted: #5f6675;
+  --focus: #1f6fd1; --shade: rgba(27,31,39,.08);
+  --f-body: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --f-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #13120f; --panel: #1c1b17; --soft2: #2a2822; --line: #34312a; --fg: #ece8df; --muted: #a39d90;
+  --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark } }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); display: flex; flex-direction: column; }
+html:lang(ko) body { word-break: keep-all; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* the frame, the same as the other pages': top bar / 틀. 다른 페이지와 같다: 위 막대 */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 28px; min-height: 69px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex: none; }
+.brand { display: flex; align-items: center; gap: 8px; font: 700 16px var(--f-mono); }
+.seg { display: flex; gap: 4px; background: var(--soft2); padding: 3px; border-radius: 10px; }
+.seg > * { border: 0; border-radius: 8px; padding: 0 14px; background: none; color: var(--muted); font-size: 14px; font-weight: 700; min-height: 40px;
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+.seg > [aria-current] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px var(--shade); }
+iframe { flex: 1; width: 100%; border: 0; display: block; background: transparent; }
+.empty { margin: 48px auto; max-width: 520px; padding: 0 28px; color: var(--muted); text-align: center; }
+@media (max-width: 640px) { .top { padding: 10px 16px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
+  <nav class="seg nav" aria-label="화면"><a href="/" data-t="사무실|Office">사무실</a><a href="/team" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
+</header>
+<iframe id="frame" sandbox="allow-scripts" title=""></iframe>
+<p class="empty" id="none" hidden></p>
+<script src="/i18n.js"></script>
+<script src="/ext.js"></script>
+<script>
+'use strict';
+// every request says which page it is, so the server knows which pages are open; a closing page says so
+// 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다
+const HM_PAGE = Math.random().toString(36).slice(2);
+{ const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
+addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
+const NAME = location.pathname.split('/')[2] || '', $ = s => document.querySelector(s);
+const frame = $('#frame'), dark = matchMedia('(prefers-color-scheme: dark)');
+let L = 'ko', last = null, loaded = false;
+const tr = (ko, en) => hmTr(L, ko, en);
+function words() {
+  document.documentElement.lang = L;
+  for (const el of document.querySelectorAll('[data-t]')) { const [ko, en] = el.dataset.t.split('|'); el.textContent = tr(ko, en); }
+  document.querySelector('nav.nav').setAttribute('aria-label', tr('화면', 'Screens'));
+}
+// the frame is handed the data with '*': a sandboxed frame has no origin to name / 샌드박스 프레임은 이름 댈 출처가 없어 '*' 로 건넨다
+const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: dark.matches }, '*'); };
+async function load() {
+  let d;
+  try { d = await (await fetch(`/x/${NAME}/data`, { cache: 'no-store' })).json(); } catch (e) { return; }
+  if (d.lang && d.lang !== L) { L = d.lang; words(); }
+  if (!d.ok) {
+    frame.hidden = true; $('#none').hidden = false;
+    $('#none').textContent = tr('이 확장은 지금 보여 줄 페이지가 없습니다. 설치되어 있는지, 최신 버전인지 확인하십시오.',
+                                'This extension has no page to show now. Check that it is installed and up to date.');
+    return;
+  }
+  document.title = `${d.label} · hivemux`; frame.title = d.label;
+  if (!frame.getAttribute('src')) frame.src = `/x/${NAME}/frame`;
+  frame.hidden = false; $('#none').hidden = true;
+  last = d; hand();
+}
+frame.addEventListener('load', () => { loaded = true; hand(); });
+dark.addEventListener('change', hand);
+addEventListener('hm-lang', words);
+words(); load();
+setInterval(() => { if (!document.hidden) load(); }, 4000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+// a page sent here (hivemux-office --team) / 여기로 보낸 페이지
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
+</script>
+</body>
+</html>

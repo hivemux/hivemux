@@ -3,6 +3,7 @@
 computer only (http://127.0.0.1:<port>/ or http://localhost:<port>/). The team page shows a tab for each that
 opens it. An extension that is slow, missing, failing or answers something else adds nothing.
 """
+import json
 import os
 import re
 import signal
@@ -32,21 +33,14 @@ def parse(out):
 def pages(folder, wait=WAIT):
     """[(label, address)] the installed extensions give for project folder `folder`; whatever goes wrong gives []"""
     here = os.path.dirname(os.path.realpath(__file__))
-    try:
-        found = subprocess.run([os.path.join(here, "hivemux"), "extensions"], capture_output=True, text=True,
-                               timeout=wait, stdin=subprocess.DEVNULL).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
     env = dict(os.environ, HIVEMUX_BIN=here)
     procs = []
-    for ln in found.splitlines():
-        path = ln.partition("\t")[2]
-        if path:
-            try:
-                procs.append(subprocess.Popen([path, "page", folder], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                              stdin=subprocess.DEVNULL, text=True, env=env, start_new_session=True))
-            except OSError:
-                pass
+    for _name, path in installed(wait):
+        try:
+            procs.append(subprocess.Popen([path, "page", folder], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                          stdin=subprocess.DEVNULL, text=True, env=env, start_new_session=True))
+        except OSError:
+            pass
     end, got = time.time() + wait, []
     for p in procs:
         try:
@@ -62,3 +56,119 @@ def pages(folder, wait=WAIT):
         if p.returncode == 0:
             got += parse(out)
     return got[:MAX]
+
+
+# ── the office: what installed extensions show there / 사무실: 설치된 확장이 거기 보이는 것 ──────────────────
+# Each hivemux-<name> is asked "hivemux-<name> office" while an office page is open (bin/hivemux-office: Extensions)
+# and answers with one JSON object, every key optional:
+#   label    the name of its page in the office's nav (Office, Team, Docs, ...)
+#   page     an HTML file of its own, shown under that nav in a sandboxed frame: its scripts run, but with no origin
+#            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark} by
+#            postMessage when it opens and whenever the office asks again
+#   data     anything, handed to the page as it is
+#   annexes  small buildings beside the office: [{id, name, on, load 0-1, jobs, note}]
+#   away     Claudes whose work runs in one of them: [{pane (tmux pane id), annex (its id), what, since (seconds)}]
+# An extension that is slow, missing, failing or answers something else shows nothing.
+# 각 hivemux-<이름> 에 사무실 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
+# 답은 JSON 객체 하나, 키는 모두 없어도 된다:
+#   label    사무실 메뉴 (사무실, 팀, 문서, ...) 에 넣을 자기 페이지의 이름
+#   page     자기 HTML 파일. 그 메뉴 아래 샌드박스 프레임에 보인다: 스크립트는 돌지만 출처가 없어 (Origin null)
+#            사무실 API 를 못 쓴다. 열릴 때와 사무실이 다시 물을 때마다 postMessage 로 {type: "hivemux", data, lang, dark} 를 받는다
+#   data     무엇이든. 그대로 페이지에 건넨다
+#   annexes  사무실 옆 작은 건물: [{id, name, on, load 0-1, jobs, note}]
+#   away     그 건물에서 일이 도는 Claude: [{pane (tmux 창 id), annex (건물 id), what, since (초)}]
+# 느리거나, 없거나, 실패하거나, 다른 것을 답하는 확장은 아무것도 보이지 않는다.
+OFFICE_WAIT = 2.0
+ANNEXES = 8         # in all, from every extension / 모든 확장을 합쳐
+AWAY = 64
+DATA_MAX = 512 * 1024
+NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+PANE = re.compile(r"^%\d{1,6}$")
+
+
+def installed(wait=WAIT):
+    """[(name, path)] of the installed extensions; [] when hivemux does not answer / 설치된 확장. hivemux 가 답하지 않으면 []"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        found = subprocess.run([os.path.join(here, "hivemux"), "extensions"], capture_output=True, text=True,
+                               timeout=wait, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for ln in found.splitlines():
+        name, _, path = ln.partition("\t")
+        if NAME.match(name) and path:
+            out.append((name, path))
+    return out
+
+
+def _text(v, n):
+    return "".join(c for c in str(v if v is not None else "") if c.isprintable()).strip()[:n]
+
+
+def _num(v, lo, hi):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return lo
+    return lo if x != x else max(lo, min(hi, x))
+
+
+def clean_office(o):
+    """An extension's answer -> what the office takes from it, or None / 확장의 답 -> 사무실이 받는 것, 아니면 None"""
+    if not isinstance(o, dict):
+        return None
+    out = {"label": _text(o.get("label"), 24), "page": "", "data": o.get("data"), "annexes": [], "away": []}
+    page = o.get("page")
+    if isinstance(page, str) and os.path.isabs(page) and page.endswith(".html") and os.path.isfile(page) and out["label"]:
+        out["page"] = page
+    try:
+        if len(json.dumps(out["data"])) > DATA_MAX:
+            out["data"] = None
+    except (TypeError, ValueError):
+        out["data"] = None
+    ids = set()
+    for a in o.get("annexes") if isinstance(o.get("annexes"), list) else []:
+        if not isinstance(a, dict) or not ID.match(str(a.get("id", ""))) or a["id"] in ids or len(out["annexes"]) >= ANNEXES:
+            continue
+        ids.add(a["id"])
+        out["annexes"].append({"id": a["id"], "name": _text(a.get("name"), 40) or a["id"], "on": a.get("on") is True,
+                               "load": _num(a.get("load"), 0, 1), "jobs": int(_num(a.get("jobs"), 0, 999)),
+                               "note": _text(a.get("note"), 120)})
+    for w in o.get("away") if isinstance(o.get("away"), list) else []:
+        if isinstance(w, dict) and PANE.match(str(w.get("pane", ""))) and w.get("annex") in ids and len(out["away"]) < AWAY:
+            out["away"].append({"pane": w["pane"], "annex": w["annex"], "what": _text(w.get("what"), 80),
+                                "since": int(_num(w.get("since"), 0, 10 ** 7))})
+    return out
+
+
+def offices(exts, wait=OFFICE_WAIT):
+    """{name: cleaned answer or None} for [(name, path)], asked all together within `wait` seconds
+    [(이름, 경로)] 에 대해 {이름: 다듬은 답 또는 None}. 모두 함께, `wait` 초 안에 묻는다"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    env = dict(os.environ, HIVEMUX_BIN=here)
+    procs, got = [], {}
+    for name, path in exts:
+        try:
+            procs.append((name, subprocess.Popen([path, "office"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                                 stdin=subprocess.DEVNULL, text=True, env=env, start_new_session=True)))
+        except OSError:
+            got[name] = None
+    end = time.time() + wait
+    for name, p in procs:
+        try:
+            out, _ = p.communicate(timeout=max(0.05, end - time.time()))
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.communicate()
+            got[name] = None
+            continue
+        try:
+            got[name] = clean_office(json.loads(out)) if p.returncode == 0 else None
+        except ValueError:
+            got[name] = None
+    return got

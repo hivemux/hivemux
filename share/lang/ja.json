@@ -1246,5 +1246,10 @@
  "None": "なし",
  "Same as role": "役割と同じ",
  "Economy": "節約",
- "Diet waiting · starts once you leave this window": "ダイエット待機 · このウィンドウを離れると開始"
+ "Diet waiting · starts once you leave this window": "ダイエット待機 · このウィンドウを離れると開始",
+ "Not connected": "未接続",
+ "{0} job · {1}%": "ジョブ {0} · {1}%",
+ "{0} jobs · {1}%": "ジョブ {0} · {1}%",
+ "Idle · {0}%": "待機中 · {0}%",
+ "This extension has no page to show now. Check that it is installed and up to date.": "この拡張機能には今表示できるページがありません。インストール済みで最新か確認してください。"
 }

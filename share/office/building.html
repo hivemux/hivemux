@@ -85,6 +85,8 @@ body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--f-body); }
 .ask b { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--wait); align-items: center; justify-content: center; font-size: 15px; }
 @keyframes bob { 50% { transform: translateY(-40px); } }
 .sign { padding: 4px 10px; border-radius: 7px; font: 700 13.5px var(--f-body); color: #fff; background: var(--c); white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.sign.annex { pointer-events: auto; }   /* its title says why a Mac is not there / 제목이 Mac 이 왜 없는지 말한다 */
+.sign.annex span { margin-left: 8px; font-weight: 500; opacity: .92; }   /* an annex: its name, then how it is / 별관: 이름, 그리고 상태 */
 .room { padding: 5px 12px; border-radius: 8px; font: 700 14.5px var(--f-body); color: var(--fg); background: var(--glass); white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); }
 .room small { font-weight: 600; color: var(--muted); margin-left: 6px; }
 .tip { position: fixed; z-index: 5; pointer-events: none; padding: 8px 11px; font-size: 12.5px; max-width: 260px; }
@@ -407,6 +409,7 @@ body.flat #popcv { display: none; }
 <div class="shift" id="upd" hidden><div class="shift-card" role="dialog" aria-labelledby="upd-q"><p id="upd-q"></p><p class="sub" id="upd-n"></p><div class="shift-act"><button type="button" id="upd-no" data-t="나중에|Later"></button><button type="button" class="go" id="upd-go" data-t="업데이트|Update"></button></div></div></div>
 <div class="shift" id="shift" hidden><div class="shift-card"><p id="shift-q"></p><p class="sub" id="shift-n"></p><div class="macs" id="shift-macs"></div><div class="shift-act"><button type="button" id="shift-no" data-t="닫기|Close"></button></div></div></div>
 <script src="/i18n.js"></script>
+<script src="/ext.js"></script>
 <script src="/bees2d.js"></script>
 <script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js", "three/addons/": "/vendor/addons/" } }</script>
 <script type="module" src="/building.js"></script>
