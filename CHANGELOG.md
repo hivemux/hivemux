@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.117 — 2026-12-12
+
+- The bee office opens one window only. A request while a window is open (a native one or a browser app window,
+  whatever page it shows, even covered or minimized) sends that window to the asked page and brings it forward
+  instead of opening a second; a window just started is waited for, and a closed one is told apart at once.
+- The office server no longer quits under a window of a Chromium browser that was already running, nor right after
+  the Mac wakes from sleep ("refused to connect" on a remote Mac).
+- A desktop notification's second line (the terminal's own window title) now names the task's session and window,
+  not the one you happened to be looking at.
+- Switching an account is faster: one process listing for all panes instead of one per pane, and up to six Claudes
+  restart side by side. A pane waiting to restart says "switching account" in the sidebar until the new Claude is up.
+- Team settings follow measured results (Anthropic's cost study, Artificial Analysis, Arena, Qodo). No advisor by
+  default (it re-reads the whole transcript uncached on each consult). QA on opus medium, research with sonnet
+  subagents, marketing on sonnet medium, "more care" development on opus medium. A proposed role with no model gets
+  its kind's normal level instead of sonnet medium for all, and the team assistant keeps the kind it was given.
+  Haiku roles' context diet line sits under Haiku's 100K price step. Subagent model is now forced for the built-in
+  Explore and Plan agents too (Claude Code 2.1.257 or newer). Existing teams keep their settings.
+
 ## 0.1.116 — 2026-12-11
 
 - Git installs (`install.sh`) take the newest release tag instead of the default branch, and an update checks out the
