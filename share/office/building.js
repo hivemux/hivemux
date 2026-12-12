@@ -1569,7 +1569,7 @@ function buildAnnexes(list) {
   const sig = list.map(a => a.id + '\t' + a.name + '\t' + (a.floors || 1)).join('\n');
   if (sig !== W.annexSig) {
     W.annexSig = sig;
-    if (W.annexG) { W.annexG.traverse(o => { if (o.isCSS2DObject && o.element) o.element.remove(); for (const m of [].concat(o.material || [])) if (m.userData.own) m.dispose(); });
+    if (W.annexG) { W.annexG.traverse(o => { if (o.isCSS2DObject && o.element) o.element.remove(); if (o.userData.baked) o.geometry.dispose(); for (const m of [].concat(o.material || [])) if (m.userData.own) m.dispose(); });
       for (const A of W.annex.values()) { A.scr.map.dispose(); A.scr.dispose(); }
       scene.remove(W.annexG); }
     W.annex = new Map(); W.annexG = new THREE.Group(); scene.add(W.annexG);
@@ -1582,6 +1582,13 @@ function buildAnnexes(list) {
       for (const A of W.annex.values()) seg(ANX.hub, A.front, 1.4);
       // the back door / 뒷문
       block(W.annexG, 1.6, 2.4, .08, C.frame, ANX.back.x, 0, Z0 - .06);
+      // what does not move, one mesh per material for all of them, as the floors are: about 130 draws an annex
+      // become a few for all (bake()); the screens stay apart, the lights change colour on their shared material
+      // 움직이지 않는 것은 층처럼 재질마다 메시 하나로: 별관 하나에 130번쯤 그리던 것이 모두 합쳐 몇 번이 된다 (bake()).
+      // 화면은 따로 두고, 불빛은 함께 쓰는 재질의 색만 바뀐다
+      const before = new Set(W.annexG.children);
+      bake(W.annexG);
+      for (const o of W.annexG.children) if (!before.has(o)) o.userData.baked = true;
     }
     W.annexG.visible = focus === null;
     drawFloorBar();
