@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Installed extensions can show themselves in the bee office (`hivemux-<name> office`, answering one JSON object;
+  bin/hivemux_ext.py). One that gives a page gets an entry in the office's nav next to Office, Team and Docs; its page
+  opens there, in a sandboxed frame that is handed the extension's data and cannot use the office's API. One that
+  gives annexes gets small offices in the wood behind the building (one storey, or two with a machine room upstairs),
+  lit by how busy each is; a chip in the top bar says they are there and turns the view to show them, and "Annexes"
+  in the floor list looks at them from behind. A Claude whose work has run in one for a few seconds goes out by the
+  lobby's back door and works there until it is done. Extensions are asked every 4 s only while an
+  office page is open; a slow, missing or older one shows nothing, and one that keeps failing is left alone for 10
+  minutes. hivemux swarm uses it for its workers and a page of what they are doing.
+- The office's colours are one choice for all its pages: like the Mac, light or dark ("Colours" in the office's
+  settings, a button in the top bar of Team, Docs and extension pages). A change reaches open pages at once.
+
 ## 0.1.117 — 2026-12-12
 
 - The bee office opens one window only. A request while a window is open (a native one or a browser app window,

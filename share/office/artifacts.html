@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hivemux pages</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
 <style>
 /* The pages your Claudes made (bin/hivemux-office serves it at /artifacts). HTML files of the projects, with what each
    was shared as: a click opens one, or copies the request to share it or to gather what was said on it. Artifacts:
@@ -28,6 +29,11 @@
   --fg: #ece8df; --fg2: #cdc7ba; --muted: #a39d90;
   --run: #4f9cf0; --done: #3ecf8e; --wait: #f0a030; --code-bg: #0e0d0b; --code-fg: #ebe7de; --btn: #ece8df; --btn-fg: #17160f;
   --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #13120f; --panel: #1c1b17; --soft: #22211c; --soft2: #2a2822; --line: #34312a; --line2: #2b2923; --edge: #4a463d;
+  --fg: #ece8df; --fg2: #cdc7ba; --muted: #a39d90;
+  --run: #4f9cf0; --done: #3ecf8e; --wait: #f0a030; --code-bg: #0e0d0b; --code-fg: #ebe7de; --btn: #ece8df; --btn-fg: #17160f;
+  --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); }
@@ -111,6 +117,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 </div></main>
 <div id="toast" role="status" hidden></div>
 <script src="/i18n.js"></script>
+<script src="/ext.js"></script>
 <script>
 // every request says which page it is, so the server knows which pages are open; a closing page says so
 // 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다

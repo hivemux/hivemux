@@ -239,6 +239,13 @@ class Grid {
 const world = new THREE.Group(); scene.add(world);
 const labelOf = (cls, html, c) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; if (c) el.style.setProperty('--c', c); return new CSS2DObject(el); };
 
+// the annexes' places, the clearing and the paths are kept free of trees / 별관 자리, 빈터, 길에는 나무를 두지 않는다
+function anxClear(x, z) {
+  const near = (a, b, p, r) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz) < r; };
+  const p = { x, z };
+  if (Math.hypot(x - ANX.hub.x, z - ANX.hub.z) < 5.5 || near({ x: ANX.back.x, z: Z0 }, ANX.out, p, 2.2) || near(ANX.out, ANX.hub, p, 2.2)) return true;
+  return ANX.slots.some((_, k) => { const A = annexAt(k); return Math.hypot(x - A.x, z - A.z) < 6.5 || near(ANX.hub, A.front, p, 2); });
+}
 function ground() {
   // what lies far out (the lawn, the road, trees, lamps) fades when the world becomes a planet (space())
   // 멀리 있는 것 (잔디, 길, 나무, 가로등) 은 세상이 행성이 되면 사라진다 (space())
@@ -260,10 +267,16 @@ function ground() {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let n = 0; n < 140; n++) {
     const a = rnd() * Math.PI * 2, r = 26 + rnd() * 70, x = Math.cos(a) * r, z = Math.sin(a) * r, s = .9 + rnd() * .7;
-    if (Math.abs(z - 31) < 5.5 || (Math.abs(x) < 14 && z > 8 && z < 36) || (x > 9 && x < 47 && z > -13 && z < 19)) continue;
+    if (Math.abs(z - 31) < 5.5 || (Math.abs(x) < 14 && z > 8 && z < 36) || (x > 9 && x < 47 && z > -13 && z < 19) || anxClear(x, z)) continue;   // and the annexes' places in the wood / 숲 속 별관 자리도
     trunks.push([x, z, .6 + rnd() * .3]); tops.push([x, z, s, rnd(), rnd() > .5]);
   }
   for (const x of [-11, 11]) for (const z of [12.5, 17.5, 22.5]) { trunks.push([x, z, .6]); tops.push([x, z, 1.05, .5, true]); }
+  // the wood behind the building, thicker, round the annexes' places / 건물 뒤 숲. 별관 자리 둘레로 더 빽빽하게
+  for (let n = 0; n < 90; n++) {
+    const x = -46 + rnd() * 92, z = -13 - rnd() * 42, s = .9 + rnd() * .6;
+    if (anxClear(x, z)) continue;
+    trunks.push([x, z, .6 + rnd() * .3]); tops.push([x, z, s, rnd(), rnd() > .5]);
+  }
   const tg = cylG(.16, .22, 1, 6), cg = geo('crown', () => new THREE.IcosahedronGeometry(1, 0)), m4 = new THREE.Matrix4();
   const ti = new THREE.InstancedMesh(tg, C.trunk, trunks.length), split = [tops.filter(t => t[4]), tops.filter(t => !t[4])];
   trunks.forEach(([x, z, s], i) => ti.setMatrixAt(i, m4.compose(new THREE.Vector3(x, 1.1 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, 2.2 * s, s))));
@@ -1482,8 +1495,152 @@ function makeBee(b) {
 
 // where a bee belongs now: a floor, a point, how it looks and what it does there / 지금 벌이 있을 곳
 const TEAM_SEAT_S = 45;
+// ── annexes: small offices in the wood behind the building for what installed extensions show
+// (bin/hivemux_ext.py: offices), such as the Macs hivemux swarm sends work to: one storey, or two with a machine room
+// upstairs. A Claude whose work has run in one for a few seconds goes out by the lobby's back door, along the path
+// through the trees, and works there until it is done (and a little longer, for the next line). This Mac only, not 2D.
+// 별관: 설치된 확장이 보이는 것을 위한 건물 뒤 숲 속의 작은 사무실 (bin/hivemux_ext.py: offices). hivemux swarm 이
+// 일을 보내는 Mac 같은 것. 1층, 또는 위층에 기계실이 있는 2층. 거기서 몇 초 넘게 일이 도는 Claude 는 로비 뒷문으로
+// 나가 숲길을 따라가서 끝날 때까지 (다음 줄을 위해 조금 더) 거기서 일한다. 이 Mac 만, 2D 에는 없다.
+const ANX = { w: 8, d: 6, fh: 3.4, hub: { x: 0, z: -22 }, back: { x: 7, z: -9.3 }, out: { x: 7, z: -11.6 }, after: 6, keep: 20000,
+  // round a small clearing, doors to its middle: four near, four further out, their paths between the near ones
+  // 작은 빈터 둘레, 문은 가운데로: 가까이 넷, 멀리 넷. 먼 것의 길은 가까운 것 사이로
+  slots: [[-110, 16], [-70, 16], [-150, 16], [-30, 16], [-130, 29], [-50, 29], [-90, 29], [-170, 29]] };
+const AWAY = new Map();   // tmux pane -> {annex, what, since, until} / tmux 창 -> {별관, 하는 일, 지난 초, 언제까지}
+function annexAt(k) {
+  const [deg, r] = ANX.slots[k], a = deg * Math.PI / 180, x = ANX.hub.x + Math.cos(a) * r, z = ANX.hub.z + Math.sin(a) * r;
+  const ry = Math.atan2(ANX.hub.x - x, ANX.hub.z - z), c = Math.cos(ry), sn = Math.sin(ry);
+  // from the annex's own frame (front +z, to the clearing) to the world / 별관 자기 좌표 (앞이 +z, 빈터 쪽) 에서 세상으로
+  const at = (lx, lz) => ({ x: x + lx * c + lz * sn, z: z - lx * sn + lz * c });
+  const turn = ([lx, lz]) => [lx * c + lz * sn, -lx * sn + lz * c];
+  return { x, z, ry, at, turn, door: at(0, ANX.d / 2 - .8), front: at(0, ANX.d / 2 + 1.4) };
+}
+function makeAnnex(g, a, k) {
+  const P = annexAt(k), { w, d, fh } = ANX, n = a.floors === 2 ? 2 : 1, own = m => { m.userData.own = true; return m; };
+  const G = new THREE.Group(); G.position.set(P.x, 0, P.z); G.rotation.y = P.ry; g.add(G);
+  // like the office, smaller: slabs, glass from slab to slab between hairline mullions, a door to the clearing
+  // 사무실과 같게, 작게: 슬래브, 머리카락 멀리언 사이 슬래브에서 슬래브까지 유리, 빈터 쪽 문
+  block(G, w + 1.2, .06, d + 1.2, C.paving, 0, -.02, 0, { cast: false });
+  const lamps = [];
+  for (let f = 0; f < n; f++) {
+    const y = f * fh;
+    block(G, w + .3, .25, d + .3, C.slab, 0, y - .2, 0);
+    put(G, geo('anxFloor', () => new THREE.PlaneGeometry(w, d)), f ? C.concrete : C.wood, 0, y + .06, 0, { rx: -Math.PI / 2, cast: false });
+    const sides = [[-w / 2, -d / 2, w / 2, -d / 2], [-w / 2, d / 2, w / 2, d / 2], [-w / 2, -d / 2, -w / 2, d / 2], [w / 2, -d / 2, w / 2, d / 2]];
+    sides.forEach(([ax, az, bx, bz], si) => {
+      const len = Math.hypot(bx - ax, bz - az), ry = -Math.atan2(bz - az, bx - ax), cx = (ax + bx) / 2, cz = (az + bz) / 2, gap = !f && si === 1 ? .8 : 0;
+      if (gap) for (const sx of [-1, 1]) { const l = len / 2 - gap; put(G, boxG(l, fh - .3, .05), C.glass, sx * (gap + l / 2), y + (fh - .3) / 2 + .06, cz, { cast: false }).renderOrder = 3; }
+      else put(G, boxG(len, fh - .3, .05), C.glass, cx, y + (fh - .3) / 2 + .06, cz, { ry, cast: false }).renderOrder = 3;
+      for (let m = 0; m <= Math.round(len / 2); m++) { const t = m / Math.round(len / 2); block(G, .025, fh - .25, .035, C.mullion, ax + (bx - ax) * t, y + .06, az + (bz - az) * t, { ry, cast: false }); }
+      block(G, len, .05, .05, C.mullion, cx, y + fh - .25, cz, { ry, cast: false });
+    });
+    // its light: bright with work, dim when idle, dark when the Mac is not there (annexLook())
+    // 조명: 일이 있으면 밝고, 한가하면 어둑하고, 그 Mac 이 없으면 꺼진다 (annexLook())
+    const lamp = own(new THREE.MeshBasicMaterial({ color: 0x444444 })); lamps.push(lamp);
+    for (const lx of [-2, 2]) put(G, geo('anxLamp', () => new THREE.PlaneGeometry(2.4, .5)), lamp, lx, y + fh - .32, 0, { rx: Math.PI / 2, cast: false });
+  }
+  // the roof: a slab with a low parapet, a cooling unit and a mast / 지붕: 낮은 난간을 두른 슬래브, 냉방기, 안테나
+  const top = n * fh;
+  block(G, w + .3, .3, d + .3, C.slab, 0, top - .2, 0);
+  for (const [bw, bd, bx, bz] of [[w + .3, .12, 0, -d / 2 - .09], [w + .3, .12, 0, d / 2 + .09], [.12, d + .3, -w / 2 - .09, 0], [.12, d + .3, w / 2 + .09, 0]]) block(G, bw, .45, bd, C.concrete, bx, top + .1, bz);
+  block(G, 1.6, .8, 1.1, C.steel, -2.2, top + .1, -1); block(G, 1.4, .06, .9, C.dark, -2.2, top + .92, -1);
+  put(G, cylG(.04, .04, 1.8, 6), C.frame, 2.8, top + 1, -2); const beacon = own(new THREE.MeshBasicMaterial({ color: 0x555555 }));
+  put(G, sphG(.12, 10), beacon, 2.8, top + 1.95, -2, { cast: false });
+  // downstairs four desks along the back wall; the machines upstairs (or by the side wall in a one-storey one)
+  // 아래층 뒷벽을 따라 책상 넷. 기계는 위층 (1층짜리는 옆벽)
+  const look = [0, -1], seats = [], screens = [];
+  for (const lx of [-2.7, -.9, .9, 2.7]) { const sz = -1.3; screens.push(desk(G, lx, sz - .9, look)); chair(G, lx, sz, look); const q = P.at(lx, sz); seats.push({ x: q.x, z: q.z, look: P.turn(look), seatY: .48 }); }
+  plant(G, w / 2 - .5, d / 2 - .5, .8);
+  const led = own(new THREE.MeshBasicMaterial({ color: 0x555555 }));
+  const racks = n === 2 ? [[-2.4, -1.6, 0], [-.8, -1.6, 0], [.8, -1.6, 0], [2.4, -1.6, 0]].map(([x, z]) => [x, z, fh, [0, 1]]) : [[-w / 2 + .5, .6, 0, [1, 0]], [-w / 2 + .5, 1.6, 0, [1, 0]]];
+  for (const [rx, rz, ry0, face] of racks) {
+    const R = new THREE.Group(); R.position.set(rx, ry0, rz); R.rotation.y = Math.atan2(face[0], face[1]); G.add(R);
+    block(R, .6, 2, .8, C.dark, 0, .06, 0);
+    for (let r = 0; r < 6; r++) put(R, geo('anxLed', () => new THREE.PlaneGeometry(.4, .04)), led, 0, .4 + r * .26, .41, { cast: false });
+  }
+  if (n === 2) { desk(G, 0, .9, [0, -1], fh); chair(G, 0, 1.8, [0, -1], fh); }
+  // the sign on the roof: the Mac's name and how it is / 지붕 위 이름표: Mac 이름과 상태
+  const label = labelOf('sign annex', '', '#6b7280'); label.position.set(0, top + 2.4, 0); G.add(label); label.visible = view === 'annex' || view === 'peek';
+  const stands = [P.at(-1.8, 1.2), P.at(1.8, 1.2)].map(q => ({ ...q, look: P.turn([0, -1]) }));
+  return { id: a.id, ...P, floors: n, seats, stands, lamps, led, beacon, label, screens, scr: own(screenMat()) };
+}
+function buildAnnexes(list) {
+  if (FLAT) list = [];
+  const sig = list.map(a => a.id + '\t' + a.name + '\t' + (a.floors || 1)).join('\n');
+  if (sig !== W.annexSig) {
+    W.annexSig = sig;
+    if (W.annexG) { W.annexG.traverse(o => { if (o.isCSS2DObject && o.element) o.element.remove(); if (o.userData.baked) o.geometry.dispose(); for (const m of [].concat(o.material || [])) if (m.userData.own) m.dispose(); });
+      for (const A of W.annex.values()) { A.scr.map.dispose(); A.scr.dispose(); }
+      scene.remove(W.annexG); }
+    W.annex = new Map(); W.annexG = new THREE.Group(); scene.add(W.annexG);
+    list.forEach((a, k) => W.annex.set(a.id, makeAnnex(W.annexG, a, k)));
+    if (list.length) {   // the path: from the back door to the clearing, and on to each door / 길: 뒷문에서 빈터로, 거기서 각 문으로
+      const seg = (a, b, wd) => { const len = Math.hypot(b.x - a.x, b.z - a.z); block(W.annexG, wd, .05, len, C.paving, (a.x + b.x) / 2, -.02, (a.z + b.z) / 2, { ry: Math.atan2(b.x - a.x, b.z - a.z), cast: false }); };
+      seg({ x: ANX.back.x, z: Z0 - .3 }, ANX.out, 1.8); seg(ANX.out, ANX.hub, 1.8);
+      put(W.annexG, geo('anxHub', () => new THREE.CircleGeometry(3.2, 32)), C.paving, ANX.hub.x, .01, ANX.hub.z, { rx: -Math.PI / 2, cast: false });
+      bench(W.annexG, ANX.hub.x, ANX.hub.z + 2.2, 0);
+      for (const A of W.annex.values()) seg(ANX.hub, A.front, 1.4);
+      // the back door / 뒷문
+      block(W.annexG, 1.6, 2.4, .08, C.frame, ANX.back.x, 0, Z0 - .06);
+      // what does not move, one mesh per material for all of them, as the floors are: about 130 draws an annex
+      // become a few for all (bake()); the screens stay apart, the lights change colour on their shared material
+      // 움직이지 않는 것은 층처럼 재질마다 메시 하나로: 별관 하나에 130번쯤 그리던 것이 모두 합쳐 몇 번이 된다 (bake()).
+      // 화면은 따로 두고, 불빛은 함께 쓰는 재질의 색만 바뀐다
+      const before = new Set(W.annexG.children);
+      bake(W.annexG);
+      for (const o of W.annexG.children) if (!before.has(o)) o.userData.baked = true;
+    }
+    W.annexG.visible = focus === null;
+    drawFloorBar();
+  }
+  for (const a of list) { const A = W.annex.get(a.id); if (A) annexLook(A, a); }
+  // the chip in the top bar: they stand behind the building, so this says they are there / 위 막대의 칩: 건물 뒤에 있으니 있다고 알린다
+  const chip = $('#anxchip'); chip.hidden = !list.length; $('#anx-n').textContent = list.length;
+  if (!list.length && (view === 'peek' || view === 'annex')) { view = 'office'; applyFocus(); }
+}
+// bees out in the annexes, on the chip / 별관에 가 있는 벌, 칩에
+function anxChip() {
+  const n = [...bees.values()].filter(b => b.goal && b.goal.annex).length, el = $('#anx-away');
+  el.hidden = !n; el.textContent = n ? tr(`· 일하러 간 벌 ${n}`, `· ${n} out`) : '';
+}
+$('#anxchip').onclick = () => { focus = null; view = view === 'peek' ? 'office' : 'peek'; applyFocus(); };
+function annexLook(A, a) {
+  const pct = Math.round(a.load * 100), lamp = !a.on ? 0x2a2a2a : new THREE.Color(0x9c9584).lerp(new THREE.Color(0xfff3d6), Math.min(1, .35 + a.load)).getHex();
+  A.lamps.forEach(m => m.color.setHex(lamp)); A.led.color.setHex(!a.on ? 0x5a2a2a : a.jobs ? 0x46e08a : 0x2f7a52);
+  A.beacon.color.setHex(!a.on ? 0x8a3030 : a.jobs ? 0x4fe08f : 0xf2b632);
+  A.screens.forEach((m, k) => { m.material = a.on && a.jobs > k ? A.scr : C.screenOff; });
+  // the sign stays short; why a Mac is not there (an ssh error, say) is on the extension's page / 이름표는 짧게. Mac 이 왜 없는지 (ssh 오류 등) 는 확장의 페이지에
+  const what = !a.on ? tr('연결 안 됨', 'Not connected') : a.jobs ? tr(`작업 ${a.jobs} · ${pct}%`, `${a.jobs} job${a.jobs > 1 ? 's' : ''} · ${pct}%`) : tr(`쉬는 중 · ${pct}%`, `Idle · ${pct}%`);
+  A.label.element.innerHTML = `${escape(a.name)}<span>${escape(what)}</span>`;
+  A.label.element.style.setProperty('--c', a.on ? '#2f8f5b' : '#6b7280');
+  A.name = a.name;
+}
+// the bees in annexes: who is away and where, from the office's answer; a short job moves nobody
+// 별관의 벌: 누가 어디 가 있는지, 사무실의 답에서. 짧은 일에는 아무도 움직이지 않는다
+function takeAway(ext) {
+  const now = Date.now();
+  for (const w of ext.away || []) if (w.since >= ANX.after || AWAY.has(w.pane)) AWAY.set(w.pane, { ...w, until: now + ANX.keep });
+  for (const [p, w] of AWAY) if (w.until < now || !W.annex || !W.annex.has(w.annex)) AWAY.delete(p);
+}
+const awayOf = s => !FLAT && !s.ssh && s.state === 'run' ? AWAY.get(s.pane) : null;
+function annexGoal(b) {
+  const a = awayOf(b.s), A = a && W.annex && W.annex.get(a.annex);
+  if (!A) return null;
+  // in a steady order: the first four at the desks, the next two standing by them / 정해진 순서로: 넷은 책상, 다음 둘은 그 옆에 서서
+  const here = [...bees.values()].filter(o => { const x = awayOf(o.s); return x && x.annex === a.annex; }).map(o => o.key).sort();
+  const n = here.indexOf(b.key), sit = n < 4, p = sit ? A.seats[n] : A.stands[(n - 4) % 2];
+  return { floor: -1, annex: A.id, x: p.x, y: 0, z: p.z, look: p.look, seatY: p.seatY, pose: sit ? 'type' : 'chat', key: `annex:${A.id}:${sit ? n : 4 + (n - 4) % 2}` };
+}
+// behind the building, in the wood (the flats and their path are in front) / 건물 뒤 숲 (아파트와 그 길은 앞쪽)
+const inAnnexes = b => b.floor === -1 && !b.riding && b.pos.z < Z0 - .8;
+// the annex a bee stands inside, if any: its walls are between it and the path / 벌이 안에 서 있는 별관: 벽이 길과 사이에 있다
+const annexAround = b => [...(W.annex || new Map()).values()].find(A => {
+  const dx = b.pos.x - A.x, dz = b.pos.z - A.z, c = Math.cos(A.ry), sn = Math.sin(A.ry);
+  return Math.abs(dx * c - dz * sn) < ANX.w / 2 + .2 && Math.abs(dx * sn + dz * c) < ANX.d / 2 + .2;
+});
 function decide(b) {
   if (b.s.state === 'home') return homeGoal(b);
+  const away = annexGoal(b); if (away) return away;
   const s = b.s, d = W.desks.get(b.key), age = b.age;
   if (d && d.room) {
     const R = d.room, seat = d.seat;
@@ -1542,7 +1699,39 @@ function onPath(b) {
 }
 // the flats are flown to and from out in front, clear of the lobby's roof slab / 칸으로는 앞쪽 바깥에서 날아 오르내린다. 로비 지붕 슬래브에 닿지 않게
 const FLY_Z = RES.zf + 1.8;
+// to and from an annex: out of the plaza's west side, along the path, down its lane, in at its door; back the same way.
+// The rest of the way is routeIn()'s, from the plaza's west gate / 별관 오가기: 광장 서쪽으로 나가 길을 따라, 골목을
+// 내려가 문으로 들어간다. 돌아올 때는 거꾸로. 나머지 길은 광장 서쪽 입구에서부터 routeIn() 이 맡는다
+// to and from an annex: out by the lobby's back door, along the path to the clearing, to its door, in; back the same
+// way. The rest of the way is routeIn()'s, from inside the back door / 별관 오가기: 로비 뒷문으로 나가 길을 따라 빈터로,
+// 그 문으로, 안으로. 돌아올 때는 거꾸로. 나머지 길은 뒷문 안쪽에서부터 routeIn() 이 맡는다
 function route(b, goal) {
+  const A = goal.annex && W.annex ? W.annex.get(goal.annex) : null, out = inAnnexes(b), H = ANX.hub;
+  if (!A && !out) return routeIn(b, goal);
+  const at = out ? annexAround(b) : null, L = (p, floor) => ({ line: { x: p.x, y: 0, z: p.z }, ...(floor !== undefined ? { floor } : {}) });
+  if (A && at === A) { b.legs = [L(goal)]; b.path = null; b.annexIn = A.id; return; }   // another desk in it / 그 안의 다른 자리
+  const back = [];
+  if (out) {   // from where it is to the clearing: out of the annex it is in first / 있는 곳에서 빈터로: 안에 있으면 먼저 나온다
+    if (at) back.push(L(at.door), L(at.front));
+    back.push(L(H));
+    b.annexIn = null;
+  }
+  if (A) {
+    if (out) b.legs = back;
+    else { routeIn(b, { floor: 0, ...ANX.back, look: [0, -1], pose: 'walk', key: 'back' }); b.legs.push(L(ANX.out, -1), L(H)); }
+    b.legs.push(L(A.front), L(A.door), L(goal));
+    b.annexIn = A.id; b.path = null;
+    return;
+  }
+  // back from the wood: through the back door, the rest as if from inside it / 숲에서 돌아온다: 뒷문으로, 나머지는 그 안쪽에서 시작한 것처럼
+  back.push(L(ANX.out), L(ANX.back, 0));
+  const was = { floor: b.floor, x: b.pos.x, z: b.pos.z };
+  b.floor = 0; b.pos.x = ANX.back.x; b.pos.z = ANX.back.z;
+  routeIn(b, goal);
+  b.floor = was.floor; b.pos.x = was.x; b.pos.z = was.z;
+  b.legs = back.concat(b.legs);
+}
+function routeIn(b, goal) {
   b.legs = [];
   const inside = (from, to) => {
     if (from !== to.floor) { b.legs.push({ walk: from, to: LIFT }); b.legs.push({ ride: to.floor }); }
@@ -1758,6 +1947,9 @@ async function poll() {
   W.cells = cells; const flat = new Map(cells.map((c, k) => [c.key, k]));
   for (const s of list) KNOWN.set(s.key, s);
   sessionsNow = list;
+  // annexes first, so a new building's whole view takes them in / 별관 먼저: 새 건물의 전체 보기가 그것을 담게
+  const ext = ((d.offices || [])[0] || {}).ext || {};
+  buildAnnexes(ext.annexes || []); takeAway(ext);
   const p = plan([...list, ...home]);
   const sig = JSON.stringify([p.work, p.team, p.projects.map(x => [x.name, x.list.map(s => s.key)]), p.teams.map(t => [t.key, t.members.map(s => s.key)]), cells.map(c => c.left ? 1 : 0)]);
   if (sig !== W.sig) {
@@ -1784,7 +1976,7 @@ async function poll() {
     if (gk !== b.goalKey) {
       b.goalKey = gk; b.goal = g; b.arrived = false;
       b.sprint = g.pose === 'type' && b.floor !== g.floor || (g.pose === 'type' && Math.hypot(b.pos.x - g.x, b.pos.z - g.z) > 6);
-      if (b.fresh) { b.floor = g.floor; b.y = g.y ?? g.floor * FH; b.pos.x = g.x; b.pos.z = g.z; b.legs = []; b.arrived = true; b.fresh = false; }
+      if (b.fresh) { b.floor = g.floor; b.y = g.y ?? g.floor * FH; b.pos.x = g.x; b.pos.z = g.z; b.legs = []; b.arrived = true; b.fresh = false; b.annexIn = g.annex || null; }
       else route(b, g);
       if (!String(g.key).startsWith('spot') && b.spot) { b.spot.by = null; b.spot = null; }
       if (!String(g.key).startsWith('spot')) b.snack = null;   // called back to work: the snack is gone / 일하러 불려 가면 먹던 것은 없다
@@ -1795,7 +1987,7 @@ async function poll() {
   const lim = (d.offices || []).flatMap(o => o.limits || []);
   if (JSON.stringify(lim) !== JSON.stringify(W.limits || [])) { W.limits = lim; if (W.meter) W.meter.redraw(lim); }
   managerThink(list, home);
-  syncHelpers(); counts(); boards(); homeLights();
+  syncHelpers(); counts(); boards(); homeLights(); anxChip();
   afterPoll(d);
 }
 function boards() {
@@ -1837,12 +2029,15 @@ function applyFocus(instant) {
   // the residence on its own, or with the office while clocked out / 아파트만, 또는 퇴근 중이면 사무실과 함께
   if (focus !== null) view = 'office';
   if (W.res) W.res.group.visible = focus === null;
+  if (W.annexG) W.annexG.visible = focus === null;
   const both = focus === null && view === 'office' && shiftOff;
   const M = W.manager, mp = M ? { x: M.pos.x, y: M.y, z: M.pos.z } : { x: BOOTH.x, y: 0, z: BOOTH.z };
-  const target = view === 'booth' ? new THREE.Vector3(mp.x, mp.y + 1.1, mp.z) : view === 'home' ? new THREE.Vector3(RES.x0 + 5.6, 9, 4) : both ? new THREE.Vector3(16, top * .4, 4) : focus === null ? new THREE.Vector3(0, top * .45, 1.5) : new THREE.Vector3(0, focus * FH + .6, 1.5);
-  const dist = view === 'booth' ? fit(9, 6) : view === 'home' ? fit(26, 26) : both ? fit(66, top + 14) : focus === null ? fit(X1 - X0 + 8, top + 14) : fit(X1 - X0 + 8, (Z1 - Z0) * .82 + 6);
+  const target = view === 'booth' ? new THREE.Vector3(mp.x, mp.y + 1.1, mp.z) : view === 'home' ? new THREE.Vector3(RES.x0 + 5.6, 9, 4) : both ? new THREE.Vector3(16, top * .4, 4) : view === 'annex' ? new THREE.Vector3(ANX.hub.x, 2, ANX.hub.z - 2) : view === 'peek' ? new THREE.Vector3(-6, top * .32, -9) : focus === null ? new THREE.Vector3(0, top * .45, 1.5) : new THREE.Vector3(0, focus * FH + .6, 1.5);
+  const dist = view === 'booth' ? fit(9, 6) : view === 'home' ? fit(26, 26) : both ? fit(66, top + 14) : view === 'annex' ? Math.max(62, fit(56, 26)) : view === 'peek' ? fit(X1 - X0 + 34, top + 20) : focus === null ? fit(X1 - X0 + 8, top + 14) : fit(X1 - X0 + 8, (Z1 - Z0) * .82 + 6);
   const off = camera.position.clone().sub(controls.target); if (off.lengthSq() < 1) off.set(.62, .55, .78);
   const sph = new THREE.Spherical().setFromVector3(off); sph.radius = dist; sph.phi = view === 'booth' ? 1.15 : focus === null ? 1.1 : .78;
+  if (view === 'annex') { sph.theta = -2.47; sph.phi = 1.14; }
+  if (view === 'peek') { sph.theta = -.85; sph.phi = .92; }   // the whole building turned a little, from higher on the left: the annexes' roofs show over the wood / 건물 전체를 조금 돌려 왼쪽 위에서: 숲 위로 별관 지붕이 보인다   // from behind on the left, over the wood, the office beyond / 뒤 왼쪽에서 숲 너머로, 그 뒤에 사무실
   if (view === 'booth') sph.theta = .45;   // from the front, a little from the right, where the door and the board are / 앞에서 조금 오른쪽: 문과 계량판이 보인다   // the whole building from low, through the glass; a floor from above / 전체는 낮게, 유리 너머로. 한 층은 위에서
   const pos = target.clone().add(new THREE.Vector3().setFromSpherical(sph));
   if (instant) { controls.target.copy(target); camera.position.copy(pos); } else fly = { t: 0, from: [camera.position.clone(), controls.target.clone()], to: [pos, target] };
@@ -1850,6 +2045,11 @@ function applyFocus(instant) {
   const sp = $('#spread'); if (sp) sp.setAttribute('aria-pressed', String(spread));
   const hv = $('#homeview'); if (hv) hv.setAttribute('aria-pressed', String(view === 'home'));
   const mv = $('#boothview'); if (mv) mv.setAttribute('aria-pressed', String(view === 'booth'));
+  const av = $('#annexview'); if (av) av.setAttribute('aria-pressed', String(view === 'annex'));
+  $('#anxchip').setAttribute('aria-pressed', String(view === 'peek'));
+  // their signs only when looking at them: from the front they would float over the office's roof
+  // 이름표는 별관을 볼 때만: 앞에서 보면 사무실 지붕 위에 떠 보인다
+  if (W.annex) for (const A of W.annex.values()) A.label.visible = view === 'annex' || view === 'peek';
   // a new building (instant) keeps the zoom the viewer chose / 건물이 바뀌어도 (instant) 고른 확대는 그대로
   if (FLAT && W.floors.length && flat.svg.firstChild && (!instant || !flat.zoomed)) { flat.zoomed = true; zoomFocus(instant); }
 }
@@ -1870,6 +2070,12 @@ function drawFloorBar() {
   const mv = document.createElement('button'); mv.type = 'button'; mv.id = 'boothview'; mv.className = 'spread';
   mv.innerHTML = `<span class="fl"><b>⌂</b><span>${tr('관리소장', 'Manager')}</span></span>`; mv.title = tr('관리소장 (M)', 'Manager (M)');
   mv.onclick = () => { focus = null; view = view === 'booth' ? 'office' : 'booth'; applyFocus(); }; nav.append(mv);
+  // the annexes in the wood, when an extension gives some / 확장이 주면, 숲 속 별관
+  if (W.annex && W.annex.size) {
+    const av = document.createElement('button'); av.type = 'button'; av.id = 'annexview'; av.className = 'spread';
+    av.innerHTML = `<span class="fl"><b>⌂</b><span>${tr('별관', 'Annexes')}</span></span>`;
+    av.onclick = () => { focus = null; view = view === 'annex' ? 'office' : 'annex'; applyFocus(); }; nav.append(av);
+  } else if (view === 'annex') view = 'office';
   for (const F of [...W.floors].reverse()) add(F.i, F.kind === 'roof' ? 'R' : `${F.i + 1}F`, F.label);
 }
 function counts() {
@@ -1907,8 +2113,10 @@ function showTip(b, e) {
   if (!b) { tip.hidden = true; return; }
   const s = b.s, where = s.team ? `${s.team} · ${roleName(s)}` : s.project;
   const mins = Math.floor(s.age / 60), age = mins < 1 ? tr('방금', 'just now') : mins < 60 ? tr(`${mins}분`, `${mins} min`) : tr(`${Math.floor(mins / 60)}시간`, `${Math.floor(mins / 60)} h`);
+  // working in an annex: where, and what (unless names only are shown) / 별관에서 일하는 중: 어디서, 무엇을 (이름만 보일 때는 빼고)
+  const aw = awayOf(s), A = aw && W.annex && W.annex.get(aw.annex), away = A ? (SET.privacy === 'name' || !aw.what ? A.name : `${A.name} · ${aw.what}`) : '';
   const act = s.state === 'wait' ? tr('누르면 여기서 답합니다', 'Click to answer here') : tr('누르면 그 창으로 갑니다', 'Click to open its window');
-  tip.innerHTML = `<b>${escape(tagName(s))}</b><span>${escape(SET.privacy === 'name' ? '' : where)}</span>${taskOf(s) && s.label ? `<span>${escape(taskOf(s))}</span>` : ''}<span>${stateWord(s.state)} · ${age}${s.agents ? tr(` · 부사수 ${s.agents}`, ` · ${s.agents} helpers`) : ''}</span><span>${act}</span>`;
+  tip.innerHTML = `<b>${escape(tagName(s))}</b><span>${escape(SET.privacy === 'name' ? '' : where)}</span>${taskOf(s) && s.label ? `<span>${escape(taskOf(s))}</span>` : ''}${away ? `<span>${escape(away)}</span>` : ''}<span>${stateWord(s.state)} · ${age}${s.agents ? tr(` · 부사수 ${s.agents}`, ` · ${s.agents} helpers`) : ''}</span><span>${act}</span>`;
   tip.hidden = false;
   tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, e.clientX + 14) + 'px'; tip.style.top = Math.min(innerHeight - tip.offsetHeight - 10, e.clientY + 14) + 'px';
 }
@@ -2367,8 +2575,12 @@ setInterval(() => { if (drawerOpen) renderList(); renderPop(); }, 1000);
 
 // the settings / 설정
 for (const k of ['view', 'pop', 'privacy', 'sound', 'sky', 'side', 'follow', 'lights']) { const r = panel.querySelector(`input[name="${k}"][value="${SET[k]}"]`); if (r) r.checked = true; }
+// the colours: every office page's, kept by share/office/theme.js, not with these / 화면 색: 모든 사무실 페이지의 것. 이 설정이 아니라 share/office/theme.js 가 둔다
+const themeRadios = () => { const r = panel.querySelector(`input[name="theme"][value="${hmTheme.get()}"]`); if (r) r.checked = true; };
+themeRadios(); addEventListener('hm-theme', themeRadios);
 panel.addEventListener('change', e => {
   if (e.target.id === 'top') return tell({ top: e.target.checked });
+  if (e.target.name === 'theme') return hmTheme.set(e.target.value);
   if (!(e.target.name in SET)) return;
   SET[e.target.name] = e.target.value; saveSet(); applySide();
   if (e.target.name === 'view') { location.reload(); return; }
@@ -2557,7 +2769,7 @@ const openAir = s => sky.rain ? ['pool', 'sun', 'fire', 'roof'].includes(s.kind)
 // three.js hides only on false, and W.floors[-1] made it undefined, an umbrella over a bee on its sofa
 // 칸 안은 무엇을 하든 실내: 땅 위로 올라가 유리 안쪽. 늘 참/거짓: three.js 는 false 일 때만 숨기는데
 // W.floors[-1] 이 undefined 를 내서 소파의 벌 머리 위에 우산이 떴다
-const outdoors = b => (b.floor === -1 && !(b.y > 1 && b.pos.z < RES.zf + .5)) || (b.floor === 0 && !b.riding && (b.pos.x < X0 - .3 || b.pos.x > X1 + .3 || b.pos.z < Z0 - .3 || b.pos.z > Z1 + .3))
+const outdoors = b => (b.floor === -1 && !(b.y > 1 && b.pos.z < RES.zf + .5) && !(b.arrived && b.goal && b.goal.annex)) || (b.floor === 0 && !b.riding && (b.pos.x < X0 - .3 || b.pos.x > X1 + .3 || b.pos.z < Z0 - .3 || b.pos.z > Z1 + .3))
   || (!!W.floors[b.floor] && W.floors[b.floor].kind === 'roof' && !underPub(b));
 // under the pub's glass roof, the bartender too / 펍 유리 지붕 아래. 바텐더도
 const underPub = b => { const P = W.pub; return !!P && b.pos.x > P.x0 && b.pos.x < P.x1 && b.pos.z > P.z0 && b.pos.z < P.z1; };

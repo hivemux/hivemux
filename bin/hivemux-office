@@ -49,6 +49,8 @@ import hivemux_ext           # pages installed extensions give for a project (th
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
 SHARE = os.path.join(os.path.dirname(HERE), "share", "office")
+# an extension's page, its data, its file in the frame / 확장의 페이지, 그 자료, 프레임 속 그 파일
+EXT_PAGE, EXT_DATA, EXT_FRAME = (re.compile(r"/x/([a-z][a-z0-9-]*)" + t) for t in ("", "/data", "/frame"))
 LOGO = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-logo-512.png")
 # the Dock icon: the logo inside macOS's icon grid (824 of 1024, with a shadow), so it is as big as the other apps
 # (share/logo/hivemux-app-icon.svg, drawn to PNG with headless Chrome)
@@ -740,10 +742,83 @@ class Remotes(threading.Thread):
             return list(self.offices.values())
 
 
+class Extensions(threading.Thread):
+    """What installed extensions show in the office (bin/hivemux_ext.py: offices): asked every 4 s, but only while a
+    page wants it (/state, an extension's page, the nav) so a closed office costs nothing; one that keeps failing
+    (an older version that does not know "office") is asked again only after 10 minutes
+    설치된 확장이 사무실에 보이는 것 (bin/hivemux_ext.py: offices). 4초마다 묻되, 페이지가 원할 때만 (/state, 확장의
+    페이지, 메뉴): 닫힌 사무실은 아무것도 들지 않는다. 계속 실패하는 것 ("office" 를 모르는 예전 버전) 은 10분 뒤에 다시 묻는다"""
+    EVERY, WANTED, LIST, REST = 4.0, 12.0, 60.0, 600.0
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.lock, self.wake, self.first = threading.Lock(), threading.Event(), threading.Event()
+        self.got, self.wanted = {}, 0.0
+        self.exts, self.listed = [], -1e9
+        self.fails, self.resting = {}, {}
+
+    def want(self, wait=0.0):
+        """A page wants it: ask now if it was not being asked; `wait` seconds at most for a first answer
+        페이지가 원한다: 묻고 있지 않았으면 지금 묻는다. 첫 답을 길어야 `wait` 초 기다린다"""
+        now = time.monotonic()
+        idle, self.wanted = now - self.wanted > self.WANTED, now
+        if idle:
+            self.wake.set()
+        if wait:
+            self.first.wait(wait)
+
+    def run(self):
+        while True:
+            if time.monotonic() - self.wanted > self.WANTED:
+                with self.lock:
+                    self.got = {}       # an old answer is no answer / 오래된 답은 답이 아니다
+                self.first.clear()
+                self.wake.wait()
+            self.wake.clear()
+            try:
+                self.poll()
+            except Exception as e:      # keep asking / 계속 묻는다
+                print(f"extensions: {e!r}", file=sys.stderr)
+            self.first.set()
+            self.wake.wait(self.EVERY)
+
+    def poll(self):
+        now = time.monotonic()
+        if now - self.listed > self.LIST:
+            self.exts, self.listed = hivemux_ext.installed(), now
+        ask = [(n, p) for n, p in self.exts if now >= self.resting.get(n, 0)]
+        got = hivemux_ext.offices(ask) if ask else {}
+        for n, o in got.items():
+            self.fails[n] = 0 if o else self.fails.get(n, 0) + 1
+            if self.fails[n] >= 3:
+                self.resting[n], self.fails[n] = now + self.REST, 0
+        names = {n for n, _ in self.exts}
+        with self.lock:
+            self.got = {n: o for n, o in got.items() if o and n in names}
+
+    def pages(self):
+        with self.lock:
+            return [{"name": n, "label": o["label"]} for n, o in sorted(self.got.items()) if o["page"]]
+
+    def page(self, name):
+        with self.lock:
+            return self.got.get(name)
+
+    def state(self):
+        """for /state: annexes beside the building and the Claudes working in them, ids made unique per extension
+        /state 용: 건물 옆 별관과 거기서 일하는 Claude. id 는 확장마다 겹치지 않게"""
+        annexes, away = [], []
+        with self.lock:
+            for n, o in sorted(self.got.items()):
+                annexes += [dict(a, id=f"{n}:{a['id']}") for a in o["annexes"]]
+                away += [dict(w, annex=f"{n}:{w['annex']}") for w in o["away"]]
+        return {"annexes": annexes[:hivemux_ext.ANNEXES], "away": away}
+
+
 # ── server / 서버 ────────────────────────────────────────────────────
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    remotes = weather = None
+    remotes = weather = exts = None
     last = time.monotonic()      # not the wall clock: that jumps over a sleep / 벽시계가 아니다: 잠든 동안을 건너뛴다
     pages = {}          # page id -> when it last asked: the pages open now / 페이지 id -> 마지막으로 물은 때: 지금 열린 페이지
     nav = None          # (path, time): a page to go to, asked by --team while the window is open / --team 이 연 창에 요청한 페이지
@@ -817,15 +892,49 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/heartbeat" and self.trusted():     # a page with no poll of its own (Docs) / 따로 묻지 않는 페이지 (문서)
             self.page_asked()
             return self.send(200, json.dumps({"nav": take_nav()}))
-        if path in ("/state", "/artifacts/list") or path.startswith("/team/"):
+        if path in ("/state", "/artifacts/list", "/ext/list") or path.startswith("/team/") or EXT_DATA.fullmatch(path):
             if not self.trusted():
                 return self.send(403, "{}")
         if path == "/state":
             self.page_asked()
+            Handler.exts.want()
             local = snapshot()
+            # what extensions show beside the building, for this Mac's office only
+            # 확장이 건물 옆에 보이는 것. 이 Mac 의 사무실에만
+            local["ext"] = Handler.exts.state()
             return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), "nav": take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
+        # extensions' pages: an entry each in the nav (share/office/ext.js), the office's frame round it
+        # (share/office/ext.html), its data, and its own file inside the frame, sandboxed
+        # 확장의 페이지: 메뉴에 하나씩 (share/office/ext.js), 그것을 두른 사무실의 틀 (share/office/ext.html), 그 자료,
+        # 그리고 틀 안의 자기 파일. 샌드박스
+        if path == "/ext/list":
+            Handler.exts.want(wait=2.5)
+            return self.send(200, json.dumps({"pages": Handler.exts.pages()}, ensure_ascii=False))
+        m = EXT_DATA.fullmatch(path)
+        if m:
+            self.page_asked()
+            Handler.exts.want(wait=2.5)
+            o = Handler.exts.page(m.group(1))
+            return self.send(200, json.dumps({"lang": lang(), "ok": bool(o and o["page"]), "label": o["label"] if o else "",
+                                              "data": o["data"] if o else None}, ensure_ascii=False))
+        m = EXT_FRAME.fullmatch(path)
+        if m:
+            o = Handler.exts.page(m.group(1))
+            if not o or not o["page"]:
+                return self.send(404, "{}")
+            port = self.server.server_port
+            try:
+                with open(o["page"], "rb") as f:
+                    body = f.read(4 * 1024 * 1024)
+            except OSError:
+                return self.send(404, "{}")
+            # no origin of its own, nothing fetched from anywhere, framed only by the office
+            # 자기 출처 없음, 어디서도 아무것도 받아 오지 않음, 사무실만 이것을 프레임에 넣는다
+            return self.send(200, body, "text/html; charset=utf-8", [("Content-Security-Policy",
+                             "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             f"img-src data:; font-src data:; frame-ancestors http://127.0.0.1:{port} http://localhost:{port}")])
         if path == "/team/state":
             self.page_asked()
             q = query(self.path)
@@ -884,7 +993,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # the office is the 3D building (building.html); the old addresses of the drawn office, gone, open it too
         # 사무실은 3D 건물 (building.html). 없어진 예전 그린 사무실의 주소도 이것을 연다
         # /report (old links) is the team page, which opens on its Report tab / /report (예전 링크) 는 팀 화면. 리포트 탭으로 열린다
-        page = {"/": "building.html", "/classic": "building.html", "/index.html": "building.html", "/2d": "building.html", "/team": "team.html", "/report": "team.html", "/artifacts": "artifacts.html",
+        page = "ext.html" if EXT_PAGE.fullmatch(path) else {"/": "building.html", "/classic": "building.html", "/index.html": "building.html", "/2d": "building.html", "/team": "team.html", "/report": "team.html", "/artifacts": "artifacts.html",
                 "/building": "building.html"}.get(path)
         if page:    # the secret as a cookie for its requests, and never inside another page's frame (clicks tricked)
             # 요청에 쓸 비밀을 쿠키로. 다른 페이지의 프레임 안에는 들어가지 않는다 (속인 클릭)
@@ -894,7 +1003,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  [("Set-Cookie", f"hivemux-office-{port}={Handler.secret}; Path=/; HttpOnly; SameSite=Strict"),
                                   ("Content-Security-Policy", "frame-ancestors 'none'"), ("X-Frame-Options", "DENY")])
         # the office as a building / 건물로 본 사무실
-        if path in ("/building.js", "/bees2d.js", "/i18n.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
+        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
             with open(os.path.join(SHARE, path[1:]), "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
         if path.startswith("/vendor/"):    # three.js for the 3D office, served from share/office/vendor / 3D 사무실용 three.js
@@ -1342,6 +1451,8 @@ def serve():
     Handler.remotes.start()
     Handler.weather = Weather()
     Handler.weather.start()
+    Handler.exts = Extensions()
+    Handler.exts.start()
 
     # quits once no page has asked for a while, but not while the office window is open: a window that is
     # minimized or hidden stops asking (macOS pauses its page) and expects the server when it comes back

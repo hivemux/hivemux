@@ -1246,5 +1246,15 @@
  "None": "Keiner",
  "Same as role": "Wie die Rolle",
  "Economy": "Sparsam",
- "Diet waiting · starts once you leave this window": "Diät wartet · beginnt, sobald Sie dieses Fenster verlassen"
+ "Diet waiting · starts once you leave this window": "Diät wartet · beginnt, sobald Sie dieses Fenster verlassen",
+ "Not connected": "Nicht verbunden",
+ "{0} job · {1}%": "{0} Auftrag · {1}%",
+ "{0} jobs · {1}%": "{0} Aufträge · {1}%",
+ "Idle · {0}%": "Frei · {0}%",
+ "This extension has no page to show now. Check that it is installed and up to date.": "Diese Erweiterung hat gerade keine Seite. Prüfe, ob sie installiert und aktuell ist.",
+ "Colours": "Farben",
+ "Like the Mac": "Wie der Mac",
+ "Dark": "Dunkel",
+ "Annexes": "Nebengebäude",
+ "· {0} out": "· {0} unterwegs"
 }
