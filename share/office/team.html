@@ -548,6 +548,14 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 </aside>
 <script src="/i18n.js"></script>
 <script>
+// every request says which page it is, so the server knows which pages are open; a closing page says so
+// 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다
+const HM_PAGE = Math.random().toString(36).slice(2);
+{ const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
+addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
+// a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
+// 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -667,7 +675,7 @@ function put(sel, html) { const el = typeof sel === 'string' ? $(sel) : sel; if 
 async function load() {
   let d;
   try { d = await (await fetch('/team/state?' + QS(), { cache: 'no-store' })).json(); } catch (e) { return; }
-  if (d.nav) { location.href = d.nav; return; }
+  if (d.nav && d.nav !== location.pathname + location.search) { location.href = d.nav; return; }
   D = d; L = d.lang || 'ko'; document.documentElement.lang = L;
   try { localStorage.setItem('hivemux-lang', L); } catch (e) { /* private window / 사생활 보호 창 */ }
   if (!S.project || !d.projects.some(same)) {
@@ -1025,9 +1033,9 @@ function drawWizard() {
     <div class="grid">${[['idea', tr('아이디어만 있음', 'Just an idea'), tr('조사부터 시작', 'Start with research')], ['spec', tr('기획 문서 있음', 'A plan or spec'), tr('조사 역할 제외', 'No research role')],
       ['design', tr('디자인 있음', 'A design'), tr('디자인 역할 제외', 'No design role')], ['code', tr('코드 있음', 'Code'), tr('개발이 기존 구조를 먼저 파악', 'Dev reads the existing code first')]]
       .map(([v, a, b]) => choice('have', v, a, b, !!w.have[v])).join('')}</div>`;
-  if (w.step === 2) body = `<div class="grid">${[['quality', tr('품질 우선', 'Quality first'), 4, tr('리드·개발·검사를 꼼꼼히. 개발은 opus 가 fable 에게 묻습니다. 사용량이 가장 많습니다.', 'Lead, dev and review careful; dev on opus asks fable. Highest usage.')],
-    ['balance', tr('균형', 'Balanced'), 3, tr('리드는 opus, 개발은 sonnet 이 막힐 때 opus 에게 묻습니다. 처음 구성하는 경우 권장합니다.', 'The lead on opus; dev on sonnet asks opus when it matters. Recommended for a first team.')],
-    ['cost', tr('비용 우선', 'Cost first'), 2, tr('개발은 sonnet 이 막힐 때 opus 에게 묻고, 나머지는 가볍게. 다이어트를 조금 일찍(100K) 실행합니다.', 'Dev on sonnet asking opus when it matters, the rest light, with a slightly earlier diet (100K).')]]
+  if (w.step === 2) body = `<div class="grid">${[['quality', tr('품질 우선', 'Quality first'), 4, tr('리드(opus xhigh)·개발(opus medium)·검사(opus high)를 꼼꼼히. 사용량이 가장 많습니다.', 'Lead (opus xhigh), dev (opus medium) and review (opus high) careful. Highest usage.')],
+    ['balance', tr('균형', 'Balanced'), 3, tr('리드와 검사는 opus, 개발은 sonnet high. 처음 구성하는 경우 권장합니다.', 'Lead and review on opus, dev on sonnet high. Recommended for a first team.')],
+    ['cost', tr('비용 우선', 'Cost first'), 2, tr('개발과 검사는 sonnet medium, 나머지는 가볍게. 다이어트를 조금 일찍(100K) 실행합니다.', 'Dev and review on sonnet medium, the rest light, with a slightly earlier diet (100K).')]]
     .map(([v, a, n, b]) => choice('prio', v, a, b, w.prio === v, `<span class="coins" role="img" aria-label="${tr(`사용량 ${n}/4`, `usage ${n}/4`)}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`)).join('')}</div>`;
   if (w.step === 3) {
     const p = plan(), names = Object.fromEntries((D.templates.find(t => t.id === 'web-app') || { roles: [] }).roles.map(r => [r.id, r.name]));
@@ -1549,7 +1557,7 @@ function drawTips() {
   const opus = roles.filter(r => r.model === 'opus').length;
   roles.filter(r => (r.id === 'researcher' || r.id === 'marketer') && r.model === 'opus').forEach(r =>
     tips.push([tr(`${r.name} 에 opus 를 사용하고 있습니다 (opus ${opus}개). 판단이 적은 역할이므로 sonnet 으로 충분합니다.`, `${r.name} uses opus (${opus} in total). It makes few decisions; sonnet is sufficient.`), [tr('sonnet 으로 변경', 'Use sonnet'), fix(r.id, { model: 'sonnet' })]]));
-  if (opus >= 4) tips.push([tr(`opus 를 사용하는 역할이 ${opus}개로 사용량이 많습니다. 판단이 많은 리드와 개발에만 사용하는 것을 권장합니다.`, `${opus} roles on opus means high usage. Reserving it for the lead and dev is recommended.`), null]);
+  if (opus >= 5) tips.push([tr(`opus 를 사용하는 역할이 ${opus}개로 사용량이 많습니다. 판단이 많은 리드와 검사, 어려운 개발에만 사용하는 것을 권장합니다.`, `${opus} roles on opus means high usage. Reserving it for the lead, review and hard dev work is recommended.`), null]);
   const lead = roles.find(r => r.lead);
   if (roles.length > 1 && !lead) { const p = roles.find(r => r.id === 'planner') || roles[0]; tips.push([tr('리드가 없습니다. 막힌 역할이 돌아올 곳이 필요합니다.', 'There is no lead; blocked roles need a place to return to.'), [tr(`${p.name} 을 리드로 지정`, `Make ${p.name} lead`), fix(p.id, { lead: true })]]); }
   roles.filter(r => r.id === 'qa' && !r.readonly).forEach(r => tips.push([tr('QA 가 파일을 수정할 수 있습니다. 검사 역할이 직접 수정까지 하면 객관성이 떨어집니다.', 'QA can edit files. A reviewer that also makes fixes is less objective.'), [tr('읽기 전용으로 변경', 'Make read-only'), fix(r.id, { readonly: true })]]));

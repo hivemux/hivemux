@@ -10,6 +10,14 @@
 // 루프탑 (수영장, 펍, 불멍). Claude 하나가 생김새가 저마다 다른 벌 하나다: 일하면 자기 책상에서 타이핑하고,
 // 기다리면 손을 들고, 끝나면 꿀단지를 들고, 쉬면 로비나 루프탑으로 간다. 층 사이는 유리 엘리베이터.
 // 자료: 1.5초마다 /state. 단위는 미터, y 가 위. 겉은 슬래브에서 슬래브까지 통유리라 모든 층이 들여다보인다.
+// every request says which page it is, so the server knows which pages are open; a closing page says so
+// 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다
+const HM_PAGE = Math.random().toString(36).slice(2);
+{ const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
+addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
+// a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
+// 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -1724,7 +1732,7 @@ async function poll() {
   let d;
   try { d = await (await fetch('/state', { cache: 'no-store' })).json(); } catch (e) { lostServer(false); return; }
   lostServer(true);
-  if (d.nav) { location.href = d.nav; return; }     // hivemux-office --team asked for a page / 다른 페이지를 요청받음
+  if (d.nav && d.nav !== location.pathname + location.search) { location.href = d.nav; return; }     // hivemux-office --team asked for a page / 다른 페이지를 요청받음
   if (d.lang) L = d.lang;
   // the weather and where it is (null while the server is still asking: keep what there is) / 날씨와 그 곳 (서버가 아직 묻는 중이면 null: 있는 것을 둔다)
   if (d.weather && JSON.stringify(d.weather) !== poll.wx) { poll.wx = JSON.stringify(d.weather); WX = d.weather; daylight(); }

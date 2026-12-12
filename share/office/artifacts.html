@@ -112,6 +112,14 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 <div id="toast" role="status" hidden></div>
 <script src="/i18n.js"></script>
 <script>
+// every request says which page it is, so the server knows which pages are open; a closing page says so
+// 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다
+const HM_PAGE = Math.random().toString(36).slice(2);
+{ const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
+addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
+// a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
+// 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,6 +223,7 @@ function drawFiles(q) {
       <div class="acts">${btn(p, 'open', tr('열기', 'Open'), true)}${p.shared ? btn(p, 'shared', tr('공유본', 'Shared copy')) + btn(p, 'gather', tr('의견 거두기 요청 복사', 'Copy request for opinions')) : ''}${btn(p, 'share', p.shared ? tr('다시 공유 요청 복사', 'Copy request to share again') : tr('공유 요청 복사', 'Copy request to share'))}${btn(p, 'reveal', tr('폴더', 'Folder'))}</div>
     </div>`).join('') + (rows.length > 200 ? `<div class="empty">${esc(tr(`${rows.length - 200}개가 더 있습니다. 찾기나 프로젝트로 좁혀 보십시오.`, `${rows.length - 200} more. Narrow by search or project.`))}</div>` : '');
 }
+
 
 async function load() {
   try { D = await (await fetch('/artifacts/list', { cache: 'no-store' })).json(); }

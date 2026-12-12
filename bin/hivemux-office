@@ -106,6 +106,14 @@ APP_NAME = "hivemux office"   # the window app's file name, shown in the menu ba
 ORDER_FILE = os.path.join(DATA, "session-order")
 PORT = int(os.environ.get("HIVEMUX_OFFICE_PORT") or 47380)   # fixed, so the page keeps its settings / 고정: 페이지 설정이 유지되게
 IDLE_EXIT = 90               # seconds without a page asking before the server quits / 페이지가 묻지 않은 채 이만큼 지나면 서버 종료
+# A page in a Chromium app window cannot be seen from here when that browser was already running (the new process
+# hands the window over and leaves), and a hidden or minimized one asks rarely: while one was opened in the last
+# BROWSER_FOR seconds the server waits IDLE_BROWSER instead
+# 이미 떠 있던 Chromium 브라우저는 창을 넘기고 새 프로세스가 끝나서 여기서 창이 보이지 않고, 가려진 창은 드물게 묻는다:
+# BROWSER_FOR 초 안에 열었으면 서버는 IDLE_EXIT 대신 IDLE_BROWSER 를 기다린다
+IDLE_BROWSER = 1800
+BROWSER_FOR = 12 * 3600
+BROWSER_FILE = os.path.join(OFFICE_DIR, "browser-window")
 US = "\x1f"
 FIELDS = ["pane_id", "session_name", "window_index", "window_name", "pane_title", "@claude_state", "@claude_state_at",
           "@claude_session", "@claude_title", "@claude_name", "@claude_agents", "@claude_plan", "pane_current_command",
@@ -736,7 +744,8 @@ class Remotes(threading.Thread):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     remotes = weather = None
-    last = time.time()
+    last = time.monotonic()      # not the wall clock: that jumps over a sleep / 벽시계가 아니다: 잠든 동안을 건너뛴다
+    pages = {}          # page id -> when it last asked: the pages open now / 페이지 id -> 마지막으로 물은 때: 지금 열린 페이지
     nav = None          # (path, time): a page to go to, asked by --team while the window is open / --team 이 연 창에 요청한 페이지
     secret = ""         # SECRET_FILE's, read by serve() / serve() 가 읽은 SECRET_FILE 의 값
 
@@ -786,6 +795,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             given = c.value if c else ""
         return bool(Handler.secret) and hmac.compare_digest(given.encode(), Handler.secret.encode())
 
+    def page_asked(self):
+        """A page asked: the office is in use, and this page is open / 페이지가 물었다: 사무실이 쓰이고 있고, 이 페이지가 열려 있다"""
+        now = Handler.last = time.monotonic()
+        Handler.pages[self.headers.get("X-Hivemux-Page") or "?"] = now
+        for k in [k for k, t in Handler.pages.items() if now - t > 3600]:
+            Handler.pages.pop(k, None)
+
     def do_GET(self):
         if not self.local():
             return self.send(403, "{}")
@@ -794,17 +810,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, f"hivemux-office {SHARE}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
         # the API (it runs tmux and ssh, consumes the page to go to, writes the artifacts' copies): only for
         # trusted() / API (tmux 와 ssh 를 돌리고, 갈 페이지를 가져가고, 아티팩트 사본을 쓴다): trusted() 만
+        if path == "/alive":      # for hivemux-office itself: is a page open, and has it taken the page asked of it / 열린 페이지가 있나, 요청한 페이지를 가져갔나
+            now = time.monotonic()
+            ages = [now - t for t in Handler.pages.values() if now - t < 3600]
+            return self.send(200, json.dumps({"seen": round(min(ages), 1) if ages else None, "pages": len(ages), "nav": bool(Handler.nav)}))
+        if path == "/heartbeat" and self.trusted():     # a page with no poll of its own (Docs) / 따로 묻지 않는 페이지 (문서)
+            self.page_asked()
+            return self.send(200, json.dumps({"nav": take_nav()}))
         if path in ("/state", "/artifacts/list") or path.startswith("/team/"):
             if not self.trusted():
                 return self.send(403, "{}")
         if path == "/state":
-            Handler.last = time.time()
+            self.page_asked()
             local = snapshot()
             return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), "nav": take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
         if path == "/team/state":
-            Handler.last = time.time()
+            self.page_asked()
             q = query(self.path)
             return self.send(200, json.dumps(team_state(q.get("project", ""), q.get("ssh") or None), ensure_ascii=False))
         if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
@@ -835,7 +858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     REPORTS.pop(k, None)
             return self.send(200, body)
         if path == "/artifacts/list":
-            Handler.last = time.time()
+            self.page_asked()
             with ARTIFACTS_LOCK:
                 items = artifacts.listing()
                 pages = artifacts.pages(teams.folders(), items)
@@ -898,7 +921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # only the office's own pages and this script may ask (trusted()) / 사무실 자신의 페이지와 이 스크립트만 (trusted())
         if not self.local() or not self.trusted():
             return self.send(403, "{}")
-        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/"):
+        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/"):
             return self.send(404, "{}")
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -907,8 +930,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             req = None
         if not isinstance(req, dict):
             return self.send(400, "{}")
+        if self.path == "/bye":     # a page is closing: nothing is open until another asks / 페이지가 닫힌다: 다른 페이지가 물을 때까지 열린 것이 없다
+            Handler.pages.pop(str(req.get("p", "?")), None)
+            return self.send(200, "{}")
         if self.path == "/nav":     # hivemux-office --team, while the window is open / 창이 열려 있을 때
             p = str(req.get("path", ""))
+            if not p:                   # nothing took it: do not let a page go there later / 아무도 가져가지 않았다: 나중에 어느 페이지가 가지 않게
+                Handler.nav = None
             if p.startswith("/") and not p.startswith("//") and "\\" not in p:    # a path here, not //another.site / 여기의 경로. //다른사이트 가 아니다
                 Handler.nav = (p, time.time())
             return self.send(200, "{}")
@@ -1271,6 +1299,15 @@ def browser_window(port):
     return subprocess.run(["pgrep", "-f", "--", f"--app=http://127.0.0.1:{port}"], capture_output=True).returncode == 0
 
 
+def idle_limit(now=None):
+    """Seconds without a page asking before the server quits / 페이지가 묻지 않아도 서버가 기다리는 초"""
+    try:
+        recent = (now or time.time()) - os.path.getmtime(BROWSER_FILE) < BROWSER_FOR
+    except OSError:
+        recent = False
+    return IDLE_BROWSER if recent else IDLE_EXIT
+
+
 def serve():
     os.makedirs(OFFICE_DIR, exist_ok=True)
     srv = None
@@ -1311,7 +1348,7 @@ def serve():
     # 한동안 묻는 페이지가 없으면 끝난다. 단 사무실 창이 열려 있으면 그대로: 내리거나 가려진 창은 묻지 않다가
     # (macOS 가 페이지를 멈춘다) 돌아오면 서버가 있기를 기대한다
     def reaper():
-        while time.time() - Handler.last < IDLE_EXIT or running_window() or browser_window(srv.server_port):
+        while time.monotonic() - Handler.last < idle_limit() or running_window() or browser_window(srv.server_port):
             time.sleep(5)
         os._exit(0)
     threading.Thread(target=reaper, daemon=True).start()
@@ -1445,22 +1482,108 @@ def build_screen(popup):
     return app
 
 
+PAGE_ALIVE = 150     # a page that asked this recently (s) is open: a hidden one asks about once a minute / 이 안에 물었으면 열린 것 (가려진 페이지는 1분에 한 번쯤 묻는다)
+OPENING = os.path.join(OFFICE_DIR, "opening")
+OPENING_FOR = 20     # a window opened this recently (s) may not have asked yet / 이만큼 안에 연 창은 아직 묻지 않았을 수 있다
+
+
+def opened_now():
+    """A window was just started: another request has to wait for it, not open a second / 창을 방금 띄웠다: 다음 요청은 둘째를 열지 않고 기다려야 한다"""
+    try:
+        os.makedirs(OFFICE_DIR, exist_ok=True)
+        with open(OPENING, "w"):
+            pass
+    except OSError:
+        pass
+
+
+def opening_now(now=None):
+    try:
+        return (now or time.time()) - os.path.getmtime(OPENING) < OPENING_FOR
+    except OSError:
+        return False
+
+
+def reuse_window(port, page):
+    """An office window is open somewhere (a page asked lately, whatever kind of window and page it shows, or one was
+    just started): do not open another; send it to page and bring it forward. True when it took the page; if none
+    does within a few seconds (it was closed a moment ago), the caller opens one.
+    사무실 창이 어딘가 열려 있다 (최근에 페이지가 물었다. 어떤 창이든, 어느 페이지든. 또는 방금 띄웠다): 하나 더 열지 않고
+    그 창을 page 로 보내 앞으로 가져온다. 가져갔으면 True. 몇 초 안에 가져가는 것이 없으면 (방금 닫힘) 부르는 쪽이 연다"""
+    def alive():
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/alive", timeout=2) as r:
+                return json.loads(r.read())
+        except (OSError, ValueError):
+            return {}
+
+    def nav(path):
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
+                                   data=json.dumps({"path": path}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+            return True
+        except OSError:
+            return False
+    st = alive()
+    if (st.get("seen") is None or st["seen"] > PAGE_ALIVE) and opening_now():
+        for _ in range(48):                  # up to 12 s: a window started a moment ago is still loading / 방금 띄운 창은 아직 뜨는 중
+            time.sleep(0.25)
+            st = alive()
+            if st.get("seen") is not None and st["seen"] <= PAGE_ALIVE:
+                break
+    if st.get("seen") is None or st["seen"] > PAGE_ALIVE:
+        return False
+    if not nav(page):
+        return False
+    front_browser(port)
+    for _ in range(48):                      # up to 12 s: a hidden page wakes when its window comes forward / 가려진 페이지는 창이 앞으로 오면 깬다
+        time.sleep(0.25)
+        if not alive().get("nav", True):
+            return True
+    nav("")                                  # nothing took it: do not let a page go there later / 아무도 가져가지 않았다
+    return False
+
+
+def front_browser(port):
+    """Bring the office window of the running Chromium browser forward, also from the Dock or minimized: only the
+    windows showing this server's pages, and no new window. 돌고 있는 Chromium 브라우저의 사무실 창을 앞으로, 내려 둔
+    것도: 이 서버의 페이지를 보는 창만, 새 창은 열지 않는다"""
+    if sys.platform != "darwin":
+        return
+    for name in APP_BROWSERS:
+        if subprocess.run(["pgrep", "-f", f"/{name}.app/Contents/MacOS/"], capture_output=True).returncode != 0:
+            continue
+        script = (f'tell application "{name}"\nrepeat with w in windows\n'
+                  f'if (URL of active tab of w) starts with "http://127.0.0.1:{port}/" then\n'
+                  'set minimized of w to false\nset index of w to 1\nend if\nend repeat\nactivate\nend tell')
+        try:
+            ok = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=8).returncode == 0
+        except subprocess.TimeoutExpired:
+            ok = False
+        if not ok:
+            subprocess.run(["open", "-a", name], capture_output=True)      # no permission to script it: just forward / 제어 권한이 없으면 그냥 앞으로
+        return
+
+
 def open_window(popup=False, page="/"):
     port = start_server()
     url = f"http://127.0.0.1:{port}{page}"
     try:                                        # already open: bring it to the front / 이미 열려 있으면 앞으로
         pid = int(open(WINDOW_PID).read())
         if APP_NAME in subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
-            if page != "/":                     # it goes there at its next poll / 다음 읽기 때 그리로 간다
-                urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
-                                       data=json.dumps({"path": page}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+            # it goes there at its next poll, the office too / 다음 읽기 때 그리로 간다. 사무실도
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
+                                   data=json.dumps({"path": page}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
             os.kill(pid, signal.SIGUSR1)
             return
     except (OSError, ValueError):
         pass
+    if reuse_window(port, page):           # any window of ours, native or a browser's, whatever page it shows / 우리 창이면 어떤 것이든, 어느 페이지를 보든
+        return
     app, _, ready = app_state()
     if not ready:
         app = build_screen(popup) if (popup or swiftc()) else None
+    opened_now()
     if not app:
         app_browser(url) or subprocess.run([os.path.join(HERE, "hivemux-os"), "open", url])
         return
@@ -1477,6 +1600,15 @@ APP_BROWSER_CMDS = ("google-chrome", "google-chrome-stable", "microsoft-edge", "
                     "vivaldi", "chromium", "chromium-browser")
 
 
+def mark_browser_window():
+    try:
+        os.makedirs(OFFICE_DIR, exist_ok=True)
+        with open(BROWSER_FILE, "w"):
+            pass
+    except OSError:
+        pass
+
+
 def app_browser(url):
     """No window app (no swiftc to build it): open the page as a web app in a Chromium browser if there is one
     창 앱이 없을 때 (빌드할 swiftc 가 없음): Chromium 브라우저가 있으면 페이지를 웹 앱으로 연다"""
@@ -1485,12 +1617,14 @@ def app_browser(url):
             if shutil.which(cmd):
                 subprocess.Popen([cmd, f"--app={url}", "--window-size=1100,760"], start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                mark_browser_window()
                 return True
         return False
     for name in APP_BROWSERS:
         if any(os.path.isdir(os.path.join(d, name + ".app")) for d in ("/Applications", os.path.expanduser("~/Applications"))):
             r = subprocess.run(["open", "-na", name, "--args", f"--app={url}", "--window-size=1100,760"], capture_output=True)
             if r.returncode == 0:
+                mark_browser_window()
                 return True
     return False
 
