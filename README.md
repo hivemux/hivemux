@@ -784,7 +784,8 @@ An extension can also show itself in the bee office. While an office page is ope
 `hivemux-<name> office` every 4 seconds and takes one JSON object, every key optional: `label` and `page` (an
 HTML file) give the extension an entry next to Office, Team and Docs, where its page opens in a sandboxed frame and
 is handed `data` by `postMessage` (it cannot reach the office's API or the network); `annexes` (`id`, `name`, `on`,
-`load` from 0 to 1, `jobs`, `note`) are small buildings left of the plaza, lit by how busy each is; `away` (`pane`,
+`load` from 0 to 1, `jobs`, `note`, `floors` 1 or 2) are small offices in the wood behind the building, lit by how
+busy each is; `away` (`pane`,
 `annex`, `what`, `since`) names the Claudes, by tmux pane, whose work runs in one, and a Claude whose work has run
 there for a few seconds walks over. An extension gets 2 seconds; one that is slower, missing or failing shows
 nothing, and one that keeps failing is asked again only after 10 minutes. hivemux swarm uses it for its workers.

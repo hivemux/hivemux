@@ -1251,5 +1251,10 @@
  "{0} job · {1}%": "任务 {0} · {1}%",
  "{0} jobs · {1}%": "任务 {0} · {1}%",
  "Idle · {0}%": "空闲 · {0}%",
- "This extension has no page to show now. Check that it is installed and up to date.": "此扩展目前没有可显示的页面。请确认已安装且为最新版本。"
+ "This extension has no page to show now. Check that it is installed and up to date.": "此扩展目前没有可显示的页面。请确认已安装且为最新版本。",
+ "Colours": "颜色",
+ "Like the Mac": "跟随 Mac",
+ "Dark": "深色",
+ "Annexes": "附楼",
+ "· {0} out": "· {0} 只外出"
 }

@@ -1251,5 +1251,10 @@
  "{0} job · {1}%": "{0} tâche · {1}%",
  "{0} jobs · {1}%": "{0} tâches · {1}%",
  "Idle · {0}%": "Libre · {0}%",
- "This extension has no page to show now. Check that it is installed and up to date.": "Cette extension n’a pas de page à afficher pour l’instant. Vérifiez qu’elle est installée et à jour."
+ "This extension has no page to show now. Check that it is installed and up to date.": "Cette extension n’a pas de page à afficher pour l’instant. Vérifiez qu’elle est installée et à jour.",
+ "Colours": "Couleurs",
+ "Like the Mac": "Comme le Mac",
+ "Dark": "Sombre",
+ "Annexes": "Annexes",
+ "· {0} out": "· {0} sortis"
 }

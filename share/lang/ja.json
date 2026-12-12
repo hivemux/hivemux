@@ -1251,5 +1251,10 @@
  "{0} job · {1}%": "ジョブ {0} · {1}%",
  "{0} jobs · {1}%": "ジョブ {0} · {1}%",
  "Idle · {0}%": "待機中 · {0}%",
- "This extension has no page to show now. Check that it is installed and up to date.": "この拡張機能には今表示できるページがありません。インストール済みで最新か確認してください。"
+ "This extension has no page to show now. Check that it is installed and up to date.": "この拡張機能には今表示できるページがありません。インストール済みで最新か確認してください。",
+ "Colours": "画面の色",
+ "Like the Mac": "Mac に合わせる",
+ "Dark": "ダーク",
+ "Annexes": "別館",
+ "· {0} out": "· 出張中 {0}"
 }

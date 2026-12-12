@@ -1003,7 +1003,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  [("Set-Cookie", f"hivemux-office-{port}={Handler.secret}; Path=/; HttpOnly; SameSite=Strict"),
                                   ("Content-Security-Policy", "frame-ancestors 'none'"), ("X-Frame-Options", "DENY")])
         # the office as a building / 건물로 본 사무실
-        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
+        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
             with open(os.path.join(SHARE, path[1:]), "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
         if path.startswith("/vendor/"):    # three.js for the 3D office, served from share/office/vendor / 3D 사무실용 three.js

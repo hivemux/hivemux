@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hivemux</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
 <style>
 /* An installed extension's page (bin/hivemux-office serves it at /x/<name>): the office's top bar and nav, and under
    them the extension's own file in a sandboxed frame (/x/<name>/frame). The frame has no origin, so it cannot use the
@@ -22,6 +23,9 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #13120f; --panel: #1c1b17; --soft2: #2a2822; --line: #34312a; --fg: #ece8df; --muted: #a39d90;
   --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #13120f; --panel: #1c1b17; --soft2: #2a2822; --line: #34312a; --fg: #ece8df; --muted: #a39d90;
+  --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); display: flex; flex-direction: column; }
@@ -58,7 +62,7 @@ const HM_PAGE = Math.random().toString(36).slice(2);
 { const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
 const NAME = location.pathname.split('/')[2] || '', $ = s => document.querySelector(s);
-const frame = $('#frame'), dark = matchMedia('(prefers-color-scheme: dark)');
+const frame = $('#frame');
 let L = 'ko', last = null, loaded = false;
 const tr = (ko, en) => hmTr(L, ko, en);
 function words() {
@@ -67,7 +71,7 @@ function words() {
   document.querySelector('nav.nav').setAttribute('aria-label', tr('화면', 'Screens'));
 }
 // the frame is handed the data with '*': a sandboxed frame has no origin to name / 샌드박스 프레임은 이름 댈 출처가 없어 '*' 로 건넨다
-const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: dark.matches }, '*'); };
+const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: hmTheme.dark() }, '*'); };
 async function load() {
   let d;
   try { d = await (await fetch(`/x/${NAME}/data`, { cache: 'no-store' })).json(); } catch (e) { return; }
@@ -84,7 +88,7 @@ async function load() {
   last = d; hand();
 }
 frame.addEventListener('load', () => { loaded = true; hand(); });
-dark.addEventListener('change', hand);
+addEventListener('hm-theme', hand);   // the office's colours changed (share/office/theme.js) / 사무실 색이 바뀌었다
 addEventListener('hm-lang', words);
 words(); load();
 setInterval(() => { if (!document.hidden) load(); }, 4000);

@@ -30,7 +30,7 @@ class CleanOfficeTest(unittest.TestCase):
         self.assertEqual(o["label"], "Swarm")
         self.assertEqual(o["page"], self.page)
         self.assertEqual(o["data"], {"x": 1})
-        self.assertEqual(o["annexes"], [{"id": "mac-1", "name": "Mac 1", "on": True, "load": 1.0, "jobs": 2, "note": "fine[31m"}])
+        self.assertEqual(o["annexes"], [{"id": "mac-1", "name": "Mac 1", "on": True, "load": 1.0, "jobs": 2, "note": "fine[31m", "floors": 1}])
         self.assertEqual(o["away"], [{"pane": "%12", "annex": "mac-1", "what": "cargo test", "since": 9}])
 
     def test_a_page_must_be_a_local_html_file_and_have_a_name(self):

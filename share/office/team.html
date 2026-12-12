@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hivemux team</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
 <style>
 /* The team page (bin/hivemux-office serves it at /team, and at /report on its Report tab): three tabs under one
    title. Progress: the roles, the goal for the lead, the flow of work and what waits on you. Setup: the way the
@@ -35,6 +36,14 @@
   --done: #3ecf8e; --done-fg: #6fdcaa; --done-bg: #15301f; --sleep: #7d8696; --sleep-bar: #4a5160;
   --alert: #ff8a75; --alert-line: #6b3a32; --honey-bg: #2c2512; --near: #e8b33a; --over: #f08a4b;
   --code-bg: #0e0d0b; --code-fg: #ebe7de; --btn: #ece8df; --btn-fg: #17160f; --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #13120f; --panel: #1c1b17; --soft: #22211c; --soft2: #2a2822; --line: #34312a; --line2: #2b2923; --edge: #4a463d;
+  --fg: #ece8df; --fg2: #cdc7ba; --muted: #a39d90;
+  --run: #4f9cf0; --run-fg: #8cc4ff; --run-bg: #1a2a3e; --run-solid: #2b67b5;
+  --wait: #f0a030; --wait-fg: #f5c45a; --wait-bg: #342910;
+  --done: #3ecf8e; --done-fg: #6fdcaa; --done-bg: #15301f; --sleep: #7d8696; --sleep-bar: #4a5160;
+  --alert: #ff8a75; --alert-line: #6b3a32; --honey-bg: #2c2512; --near: #e8b33a; --over: #f08a4b;
+  --code-bg: #0e0d0b; --code-fg: #ebe7de; --btn: #ece8df; --btn-fg: #17160f; --focus: #8cc4ff; --shade: rgba(0,0,0,.35); color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); }
@@ -69,6 +78,7 @@ select.project { -webkit-appearance: none; appearance: none; min-height: 40px; m
   padding: 0 34px 0 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; }
 select.project:hover { border-color: var(--muted); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); } }
+:root[data-theme="dark"] select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
 .grow { flex: 1 1 auto; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -173,6 +183,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 .wst { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 8px; background: var(--soft2); color: var(--fg2); white-space: nowrap; }
 .wst.done { background: var(--done-bg); color: var(--done-fg); } .wst.alert { background: #fbe9e7; color: var(--alert); } .wst.wait { background: var(--wait-bg); color: var(--wait-fg); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wst.alert { background: #3a1d19; } }
+:root[data-theme="dark"] .wst.alert { background: #3a1d19; }
 .handoffs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .handoffs li { display: flex; gap: 12px; align-items: baseline; font-size: 14px; padding: 10px 0; border-top: 1px solid var(--line2); min-width: 0; }
 .handoffs time { font: 12px var(--f-mono); color: var(--muted); min-width: 52px; flex: none; }

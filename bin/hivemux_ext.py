@@ -66,7 +66,7 @@ def pages(folder, wait=WAIT):
 #            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark} by
 #            postMessage when it opens and whenever the office asks again
 #   data     anything, handed to the page as it is
-#   annexes  small buildings beside the office: [{id, name, on, load 0-1, jobs, note}]
+#   annexes  small offices in the wood behind the building: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     Claudes whose work runs in one of them: [{pane (tmux pane id), annex (its id), what, since (seconds)}]
 # An extension that is slow, missing, failing or answers something else shows nothing.
 # 각 hivemux-<이름> 에 사무실 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
@@ -75,7 +75,7 @@ def pages(folder, wait=WAIT):
 #   page     자기 HTML 파일. 그 메뉴 아래 샌드박스 프레임에 보인다: 스크립트는 돌지만 출처가 없어 (Origin null)
 #            사무실 API 를 못 쓴다. 열릴 때와 사무실이 다시 물을 때마다 postMessage 로 {type: "hivemux", data, lang, dark} 를 받는다
 #   data     무엇이든. 그대로 페이지에 건넨다
-#   annexes  사무실 옆 작은 건물: [{id, name, on, load 0-1, jobs, note}]
+#   annexes  건물 뒤 숲 속 작은 사무실: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     그 건물에서 일이 도는 Claude: [{pane (tmux 창 id), annex (건물 id), what, since (초)}]
 # 느리거나, 없거나, 실패하거나, 다른 것을 답하는 확장은 아무것도 보이지 않는다.
 OFFICE_WAIT = 2.0
@@ -135,7 +135,7 @@ def clean_office(o):
         ids.add(a["id"])
         out["annexes"].append({"id": a["id"], "name": _text(a.get("name"), 40) or a["id"], "on": a.get("on") is True,
                                "load": _num(a.get("load"), 0, 1), "jobs": int(_num(a.get("jobs"), 0, 999)),
-                               "note": _text(a.get("note"), 120)})
+                               "note": _text(a.get("note"), 120), "floors": 2 if a.get("floors") == 2 else 1})
     for w in o.get("away") if isinstance(o.get("away"), list) else []:
         if isinstance(w, dict) and PANE.match(str(w.get("pane", ""))) and w.get("annex") in ids and len(out["away"]) < AWAY:
             out["away"].append({"pane": w["pane"], "annex": w["annex"], "what": _text(w.get("what"), 80),
