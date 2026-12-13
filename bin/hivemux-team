@@ -769,6 +769,36 @@ FOLDER_FMT = "\t".join(["#{session_name}", "#{@hivemux-folder}", "#{session_path
                          "#{@hivemux-role}", "#{@claude_cwd}", "#{pane_current_path}"])
 
 
+def _pins_path():
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "folders.tsv")
+
+
+def _pins():
+    try:
+        with open(_pins_path(), encoding="utf-8") as f:
+            return dict(l.rstrip("\n").split("\t", 1) for l in f if "\t" in l)
+    except OSError:
+        return {}
+
+
+def pin_folder(session, folder):
+    """A project's folder, pinned in tmux and in a file (tmux forgets it when it restarts; the file does not)
+    프로젝트 폴더를 tmux 와 파일에 고정한다 (tmux 는 다시 뜨면 잊는다. 파일은 잊지 않는다)"""
+    tmux("set", "-t", f"={session}:", "@hivemux-folder", folder)
+    pins = _pins()
+    if pins.get(session) == folder:
+        return
+    pins[session] = folder
+    try:
+        os.makedirs(os.path.dirname(_pins_path()), exist_ok=True)
+        tmp = _pins_path() + f".{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("".join(f"{k}\t{v}\n" for k, v in sorted(pins.items())))
+        os.replace(tmp, _pins_path())
+    except OSError:
+        pass
+
+
 def folder_of(session, rows=None):
     """The project's folder. Not tmux's session_path: a restored session can keep another folder there (a
     team landed in another project's folder that way). Pinned once a team is made (@hivemux-folder), else
@@ -784,13 +814,22 @@ def folder_of(session, rows=None):
     pinned = rows[0][1]
     if pinned and os.path.isdir(pinned):
         return pinned
+    # tmux restarted and forgot the pin: the file has it, if a pane of the session is still in that folder (a session
+    # name used again for another project is not taken for the old one)
+    # tmux 가 다시 떠서 고정을 잊었다: 세션의 칸이 아직 그 폴더에 있으면 파일이 가진 것을 쓴다 (다른 프로젝트가 다시 쓴 이름은 옛것으로 보지 않는다)
+    filed = _pins().get(session, "")
+    if filed and os.path.isfile(os.path.join(filed, ".hivemux", "team.toml")) and any(
+            r[7].startswith(filed) or r[8].startswith(filed) for r in rows):
+        return filed
     home, best = os.path.expanduser("~"), None
     for _, _, _, w, pi, title, role, ccwd, cur in rows:
         if title == "hivemux-sidebar" or role or not (w.isdigit() and pi.isdigit()):
             continue
         d = ccwd or cur
         if d and d != home and os.path.isdir(d):
-            key = (0 if ccwd else 1, int(w), int(pi))
+            # a folder that holds the team beats one that only has a shell in it (a shell that went into a worktree)
+            # 팀이 있는 폴더가 셸만 있는 폴더 (워크트리로 들어간 셸) 보다 앞선다
+            key = (0 if os.path.isfile(os.path.join(d, ".hivemux", "team.toml")) else 1, 0 if ccwd else 1, int(w), int(pi))
             if best is None or key < best[0]:
                 best = (key, d)
     return best[1] if best else rows[0][2]
@@ -1332,16 +1371,26 @@ def find_team(cwd):
 
 
 def resume_args(target, sid, cwd):
+    # a pane whose Claude never got a message has no recorded folder: where the pane is now (tmux-resurrect restores it)
+    # 메시지를 한 번도 못 받은 Claude 의 칸은 기록된 폴더가 없다: 칸이 지금 있는 곳 (tmux-resurrect 가 되살린다)
+    cwd = cwd or tmux("display", "-p", "-t", target, "#{pane_current_path}").strip()
     folder = find_team(cwd)
     if not folder:
         return ""
+    team = load(team_dir(folder))
     role_id = next((r for r, s in sessions(folder).items() if s == sid), None)
     # a conversation the team did not see start (Claude Code moved it into its daemon): the pane's own role
     # 팀이 시작을 보지 못한 대화 (Claude Code 가 데몬으로 옮김): 칸의 역할
     role_id = role_id or tmux("show", "-pqv", "-t", target, "@hivemux-role").strip() or None
     if not role_id:
+        # a restarted tmux lost the pane's marks, and an empty conversation has a new id the team never recorded:
+        # the window is still named after its role / 다시 뜬 tmux 는 칸의 표시를 잃었고, 빈 대화의 id 는 팀이 기록한 적 없다:
+        # 창 이름은 아직 역할 이름이다
+        wname = tmux("display", "-p", "-t", target, "#{window_name}").strip().replace("⭐ ", "")
+        hit = [r["id"] for r in team["role"] if wname and wname in (label(r), label(r, "name_en"), r["id"])]
+        role_id = hit[0] if len(hit) == 1 else None
+    if not role_id:
         return ""
-    team = load(team_dir(folder))
     role = next((r for r in team["role"] if r["id"] == role_id), None)
     if not role:
         return ""
@@ -1510,7 +1559,7 @@ def use(name, session, force):
     shutil.copytree(os.path.join(src, "roles"), os.path.join(dst, "roles", ".base"), ignore=shutil.ignore_patterns(".base"))
     os.makedirs(os.path.join(dst, "notes"), exist_ok=True)
     exclude(folder)
-    tmux("set", "-t", f"={session}:", "@hivemux-folder", folder)
+    pin_folder(session, folder)
     print(tr(f"{session} 에 팀을 만들었습니다: {dst}", f"Made the team in {session}: {dst}"))
 
 
@@ -1833,7 +1882,7 @@ def use_empty(session):
     os.makedirs(os.path.join(dst, "notes"), exist_ok=True)
     _write(folder, {"id": "custom", "name": tr("내 팀", "My team"), "version": 1, "flow": [], "diet": {"at": 120, "how": "renew"}})
     exclude(folder)
-    tmux("set", "-t", f"={session}:", "@hivemux-folder", folder)
+    pin_folder(session, folder)
 
 
 def apply_plan(session, plan):
