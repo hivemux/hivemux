@@ -1,3 +1,4 @@
+import shutil
 import os
 import subprocess
 import sys
@@ -22,6 +23,7 @@ def done(path):
 class WorktreeDone(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.remote, self.repo = os.path.join(self.d, "r.git"), os.path.join(self.d, "repo")
         sh("git", "init", "-q", "--bare", self.remote)
         sh("git", "clone", "-q", self.remote, self.repo)

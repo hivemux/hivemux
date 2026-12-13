@@ -1,3 +1,4 @@
+import shutil
 import os
 import sys
 import tempfile
@@ -23,6 +24,7 @@ class ExtensionPagesTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="hivemux-ext-pages-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.rec = os.path.join(self.tmp, "asked")
         for name, body in FAKES.items():
             p = os.path.join(self.tmp, "hivemux-" + name)

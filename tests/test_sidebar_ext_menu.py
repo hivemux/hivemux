@@ -1,3 +1,4 @@
+import shutil
 import importlib.util
 import os
 import sys
@@ -24,6 +25,7 @@ FAKES = {
 class ExtensionMenuTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="hivemux-ext-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         for name, body in FAKES.items():
             p = os.path.join(self.tmp, "hivemux-" + name)
             with open(p, "w") as f:

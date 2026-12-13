@@ -1,3 +1,4 @@
+import shutil
 import os
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ class ExtensionsStartTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="hivemux-ext-start-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.rec = os.path.join(self.tmp, "rec")
         self.pid = os.path.join(self.tmp, "slow.pid")
         fakes = {

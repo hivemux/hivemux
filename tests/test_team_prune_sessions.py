@@ -1,3 +1,4 @@
+import shutil
 import importlib.machinery, importlib.util, os, sys, tempfile, time, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
@@ -12,6 +13,7 @@ def sid(n):
 class Prune(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.home = os.path.join(self.d, "home")
         self.folder = os.path.join(self.d, "proj")
         os.makedirs(os.path.join(self.folder, ".hivemux"))

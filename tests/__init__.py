@@ -1,9 +1,26 @@
 """Tests never reach a terminal server someone is using. Before any test module loads, the current
 session's variables are dropped and tmux's socket folder moves to a fresh temporary folder, so even a
-test that ends up calling the real tmux talks to a server of its own, never the developer's."""
+test that ends up calling the real tmux talks to a server of its own, never the developer's.
+The folder, and any tmux server started in it, is removed when the run ends."""
+import atexit
 import os
+import shutil
+import subprocess
 import tempfile
 
 for _k in ("TMUX", "TMUX_PANE"):
     os.environ.pop(_k, None)
-os.environ["TMUX_TMPDIR"] = tempfile.mkdtemp(prefix="hivemux-tests-tmux-")
+_TMUX_DIR = tempfile.mkdtemp(prefix="hivemux-tests-tmux-")
+os.environ["TMUX_TMPDIR"] = _TMUX_DIR
+
+
+def _cleanup():
+    try:
+        subprocess.run(["tmux", "kill-server"], env=dict(os.environ, TMUX_TMPDIR=_TMUX_DIR),
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(_TMUX_DIR, ignore_errors=True)
+
+
+atexit.register(_cleanup)

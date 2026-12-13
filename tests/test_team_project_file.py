@@ -1,3 +1,4 @@
+import shutil
 import base64, importlib.machinery, importlib.util, os, sys, tempfile, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
@@ -8,6 +9,7 @@ T = importlib.util.module_from_spec(importlib.util.spec_from_loader("hmteam_f", 
 class ProjectFile(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.folder = os.path.join(self.d, "proj")
         os.makedirs(os.path.join(self.folder, "docs"))
         open(os.path.join(self.folder, "docs", "a.html"), "w").write("<p>hi</p>")

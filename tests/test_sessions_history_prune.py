@@ -1,3 +1,4 @@
+import shutil
 import importlib.machinery, importlib.util, os, sys, tempfile, time, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 
@@ -9,6 +10,7 @@ def sid(n):
 class History(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.saved = dict(os.environ)
         os.environ["HOME"], os.environ["XDG_DATA_HOME"] = os.path.join(self.d, "home"), os.path.join(self.d, "data")
         sys.path.insert(0, BIN)

@@ -1,3 +1,4 @@
+import shutil
 import json
 import os
 import sys
@@ -15,6 +16,7 @@ class CleanOfficeTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="hivemux-ext-office-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.page = os.path.join(self.tmp, "page.html")
         with open(self.page, "w") as f:
             f.write("<p>hi</p>")
@@ -58,6 +60,7 @@ class AskOfficesTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="hivemux-ext-offices-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.rec = os.path.join(self.tmp, "asked")
         self.exts = []
         for name, body in FAKES.items():
