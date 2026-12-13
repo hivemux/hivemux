@@ -944,6 +944,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
             got = hivemux_ext.pages(folder) if folder else []
             return self.send(200, json.dumps({"pages": [{"label": l, "url": u} for l, u in got]}, ensure_ascii=False))
+        if path == "/team/file":            # a file a question points to, from the project's computer / 질문이 가리키는 파일: 프로젝트가 있는 컴퓨터에서
+            q = query(self.path)
+            if q.get("ssh"):
+                ok, out = remote_team(q["ssh"], ["file", q.get("project", ""), q.get("path", "")], timeout=40)
+                got = out if ok and isinstance(out, dict) and out.get("ok") else None
+                why = (out.get("say") if ok and isinstance(out, dict) else out) or ""
+            else:
+                ok, out = team_call(teams.project_file, q.get("project", ""), q.get("path", ""))
+                got, why = (out if ok else None), ("" if ok else out)
+            if not got:
+                return self.send(404, str(why or "?"), "text/plain; charset=utf-8")
+            import base64
+            hdr = [("Content-Disposition", "inline")]
+            if got["ctype"] in ("text/html", "image/svg+xml"):    # a page that runs scripts only inside itself: no origin, nothing out / 자기 안에서만 도는 페이지: 출처 없음, 밖으로 못 나감
+                hdr.append(("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:"))
+            ctype = got["ctype"] + ("; charset=utf-8" if got["ctype"].startswith("text/") else "")
+            return self.send(200, base64.b64decode(got["b64"]), ctype, hdr)
         if path == "/team/honey":           # today's honey for the title line / 제목 줄의 오늘 꿀
             q = query(self.path)
             ok, n = team_call(teams.honey_today, q.get("project", ""))
@@ -1842,6 +1859,9 @@ def main(argv):
         elif kind == "prompt" and len(argv) > 3:
             ok, text = team_call(teams.final_prompt, argv[2], argv[3])
             out = {"ok": ok, "text": text if ok else ""}
+        elif kind == "file" and len(argv) > 3:
+            ok, got = team_call(teams.project_file, argv[2], argv[3])
+            out = {"ok": ok, **(got if ok else {"say": got})}
         elif kind == "post" and len(argv) > 3:
             try:
                 req = json.loads(argv[3])

@@ -384,6 +384,32 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bq pre { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--fg2); max-height: 260px; overflow: auto; }
 .bq .ans { display: flex; gap: 8px; align-items: flex-start; }
 .bq textarea { flex: 1; min-height: 40px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--soft); color: var(--fg); }
+.bq .qt { font-size: 15px; line-height: 1.6; color: var(--fg); }
+.bq .qt p { margin: 0 0 6px; } .bq .qt ul { margin: 4px 0 6px; padding-left: 20px; }
+.bq .qt code, .bq .opt code { font: 13px/1.4 var(--mono, ui-monospace, Menlo, monospace); background: var(--soft); padding: 1px 5px; border-radius: 5px; }
+.bq .opts { display: grid; gap: 6px; }
+.bq .opt { display: flex; align-items: flex-start; gap: 10px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 12px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 1.5; cursor: pointer; min-height: 44px; }
+.bq .opt:hover { border-color: var(--honey); }
+.bq .opt[aria-pressed="true"] { border-color: var(--honey); background: var(--soft); box-shadow: inset 3px 0 0 var(--honey); }
+.bq .opt .ok { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); border: 1px solid var(--edge); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.bq .opt[aria-pressed="true"] .ok { background: var(--honey); border-color: var(--honey); color: #fff; }
+.bq .opt .ot { flex: 1; }
+.bq .opt .rec { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--honey); }
+.bq .lks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.bq .lk { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--edge); border-radius: 999px; font-size: 13px; }
+.bq .lk .lkn { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bq .lk button, .bq .lk a { border: 0; background: var(--soft); color: var(--fg); border-radius: 999px; padding: 2px 10px; min-height: 26px; font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+.bq .lk button:hover, .bq .lk a:hover { background: var(--edge); }
+.qprev { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
+.qprev[hidden] { display: none; }
+.qprev .qp { background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.qprev .qph { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
+.qprev .qph span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qprev iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+.qprev .img { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 12px; }
+.qprev .img img { max-width: 100%; }
+.qprev .txt { flex: 1; overflow: auto; padding: 14px 18px; }
+.qprev .txt pre { margin: 0; white-space: pre-wrap; font: 13px/1.5 var(--mono, ui-monospace, Menlo, monospace); }
 .bq .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .bq .picks button { border: 1px solid var(--edge); background: transparent; color: var(--fg); border-radius: 999px; padding: 2px 12px; font-size: 13px; min-height: 30px; }
 .bq .picks button:hover { border-color: var(--honey); }
@@ -1231,6 +1257,7 @@ function inbox(t, items) {
 // 두어, 질문을 다시 그려도 입력한 것이 남는다
 S.drafts = {};
 // a little markdown: headings, bullets, **bold**, `code`, [막음]/[blocks] / 조금의 마크다운: 제목, 목록, 굵게, 코드, [막음]
+const mdInline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
 function mdLite(text) {
   const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[(막음|blocks?)\]/gi, '<span class="blk">[$1]</span>');
   let out = '', list = false;
@@ -1247,8 +1274,85 @@ function mdLite(text) {
 // the role a question came from: the longest role name in its heading / 질문한 역할: 제목에 든 가장 긴 역할 이름
 // the role that asked, as bin/hivemux-team tells it (asker), not guessed here / 물은 역할: bin/hivemux-team 이 가린 것 (asker), 여기서 짐작하지 않는다
 const qRole = (t, q) => t.roles.find(r => r.id === q.role) || leadOf(t);
-// the choices a question offers ("A. …", "(추천) B. …"), for one-click picks / 질문의 선택지 ("A. …"), 한 번에 고르게
-const qPicks = q => [...new Set((q.body.match(/^\s*[-*]?\s*(?:\(추천\)\s*|\(recommended\)\s*)?([A-F])[.)]\s/gmi) || []).map(x => x.match(/([A-F])[.)]/i)[1].toUpperCase()))];
+// A question laid out for reading: the question itself, its choices ("A. …" lines, or "A … / B … / C …" in one line),
+// and the files and links it mentions. 질문을 읽기 좋게: 질문, 선택지 ("A. …" 줄이나 한 줄의 "A … / B … / C …"), 가리키는 파일과 링크
+const FILE_EXT = 'html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv';
+const PATH_RE = new RegExp(`(?:~/|/)[^\\s,;()'"\\]]+\\.(?:${FILE_EXT})\\b|(?:[\\w.-]+/)+[\\w.-]+\\.(?:${FILE_EXT})\\b`, 'gi');
+const SIB_RE = new RegExp(`^\\s*,\\s*([\\w.-]+\\.(?:${FILE_EXT}))\\b`, 'i');
+const URL_RE = /https?:\/\/[^\s)>\]'"]+/g;
+function qLinks(text) {
+  const out = [], seen = new Set(), add = (k, v, name) => { if (!seen.has(v)) { seen.add(v); out.push({ k, v, name }); } };
+  const t = String(text || '').replace(URL_RE, u => { add('url', u.replace(/[.,;]+$/, ''), ''); return ' '; });
+  let m; PATH_RE.lastIndex = 0;
+  while ((m = PATH_RE.exec(t))) {
+    const full = m[0], dir = full.includes('/') ? full.slice(0, full.lastIndexOf('/') + 1) : '';
+    add('file', full, full.split('/').pop());
+    let rest = t.slice(m.index + full.length), s;      // "…/a.html, b.html, c.html": the others sit in the same folder / 같은 폴더의 형제
+    while ((s = rest.match(SIB_RE))) { add('file', dir + s[1], s[1]); rest = rest.slice(s[0].length); PATH_RE.lastIndex += s[0].length; }
+  }
+  return out;
+}
+// the question text with paths shortened to their names / 경로는 이름만 남긴 질문 글
+const qShort = text => String(text || '').replace(PATH_RE, p => '`' + p.split('/').pop() + '`');
+function qParse(body) {
+  // an option line: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …"; they count only as a run A, B, C… in order
+  // 선택지 줄: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …". A, B, C… 순서로 이어질 때만 선택지로 본다
+  const OPT = /^\s*(?:[-*•]\s*)?(\((?:추천|recommended)\)\s*)?\**([A-F])\**(?:[.)]\s*|\s+)(\((?:추천|recommended)\)\s*)?(\S.*)$/i;
+  const lines = String(body || '').split('\n'), pre = [], post = [], opts = [];
+  let want = 'A', inRun = false;
+  for (const l of lines) {
+    const m = l.match(OPT);
+    if (m && m[2].toUpperCase() === want) { opts.push({ k: want, text: m[4].trim(), rec: !!(m[1] || m[3]) }); want = String.fromCharCode(want.charCodeAt(0) + 1); inRun = true; }
+    else if (inRun && opts.length && /^\s{2,}\S/.test(l)) opts[opts.length - 1].text += ' ' + l.trim();
+    else (inRun ? post : pre).push(l);
+  }
+  if (opts.length < 2) { pre.push(...opts.map(o => o.k + ' ' + o.text), ...post); opts.length = 0; post.length = 0; }
+  let text = pre.join('\n'), tail = post.join('\n').trim();
+  if (!opts.length) {      // the choices run in one line: A … / B … / C … (the letters in order from A) / 한 줄: A … / B … / C …
+    const re = /(^|[?.!)]\s+|\s\/\s)([A-F])(?:[.)]\s*|\s+)(?=\S)/g, hits = []; let m, w = 'A';
+    while ((m = re.exec(text))) if (m[2] === w) { hits.push({ at: m.index + m[1].length, from: m.index + m[0].length, k: w }); w = String.fromCharCode(w.charCodeAt(0) + 1); }
+    if (hits.length >= 2) {
+      hits.forEach((h, i) => { const end = i + 1 < hits.length ? hits[i + 1].at : text.length; opts.push({ k: h.k, text: text.slice(h.from, end).replace(/\s*\/\s*$/, '').trim(), rec: false }); });
+      text = text.slice(0, hits[0].at).trim();
+      const last = opts[opts.length - 1], cut = last.text.search(/\s*(?:시안|참고|링크|파일|See|Mock-?ups?|Files?)\s*[:：]/i);
+      if (cut > 0) last.text = last.text.slice(0, cut).trim();
+    }
+  }
+  opts.forEach(o => { if (/추천|recommended/i.test(o.text)) o.rec = true; o.text = o.text.replace(/^\((?:추천|recommended)\)\s*/i, ''); });
+  return { text, opts, tail };
+}
+const qCompose = q => {
+  const pick = S.picks[q.i], c = (S.drafts[q.i] || '').trim();
+  return pick ? tr(`선택 ${pick}`, `Choice ${pick}`) + (c ? ` — ${c}` : '') : c;
+};
+S.picks = {};
+const FILE_ICON = { html: '🖼', htm: '🖼', png: '🖼', jpg: '🖼', jpeg: '🖼', gif: '🖼', webp: '🖼', svg: '🖼', pdf: '📕', md: '📝' };
+const fileUrl = p => '/team/file?' + QS() + '&path=' + encodeURIComponent(p);
+function qLinkChips(links) {
+  if (!links.length) return '';
+  return `<div class="lks"><span class="lbl">${tr('관련 파일·링크', 'Files and links')}</span>${links.map(l => {
+    if (l.k === 'file') return `<span class="lk"><span class="lkn" title="${esc(l.v)}">${FILE_ICON[l.name.split('.').pop().toLowerCase()] || '📄'} ${esc(l.name)}</span>
+      <button type="button" data-act="qprev" data-p="${esc(l.v)}">${tr('미리보기', 'Preview')}</button><a href="${esc(fileUrl(l.v))}" target="_blank" rel="noopener">${tr('열기', 'Open')}</a></span>`;
+    let host = l.v; try { host = new URL(l.v).host; } catch (e) {}
+    const here = /^(127\.|localhost)/.test(host);
+    return `<span class="lk"><span class="lkn" title="${esc(l.v)}">🔗 ${esc(host)}</span><a href="${esc(l.v)}" target="_blank" rel="noopener">${tr('열기', 'Open')}</a>${here && S.ssh ? `<em class="muted small">${tr('프로젝트가 있는 컴퓨터의 주소입니다', "An address on the project's computer")}</em>` : ''}</span>`;
+  }).join('')}</div>`;
+}
+// a file shown on this page, read from the computer the project is on (bin/hivemux-team project_file) / 프로젝트가 있는 컴퓨터에서 읽어 보여 주는 파일
+function qPreview(path) {
+  const ext = path.split('.').pop().toLowerCase(), url = fileUrl(path), name = path.split('/').pop();
+  let box = $('#qprev');
+  if (!box) { box = document.createElement('div'); box.id = 'qprev'; box.className = 'qprev'; document.body.append(box); }
+  const body = ['html', 'htm', 'pdf'].includes(ext) ? `<iframe sandbox="allow-scripts" src="${esc(url)}" title="${esc(name)}"></iframe>`
+    : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext) ? `<div class="img"><img src="${esc(url)}" alt="${esc(name)}"></div>`
+    : '<div class="txt md" id="qprevtxt"></div>';
+  box.hidden = false;
+  box.innerHTML = `<div class="qp" role="dialog" aria-label="${esc(name)}"><div class="qph"><b>${esc(name)}</b><span class="muted small">${esc(path)}</span>
+    <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${tr('새 탭에서 열기', 'Open in a new tab')}</a><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
+  const t = $('#qprevtxt');
+  if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
+    .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
+}
 function renderBoard(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
@@ -1304,12 +1408,15 @@ function boardLive(t) {
     S.bqKey = key;
     const open = new Set(qs.map(q => String(q.i)));
     Object.keys(S.drafts).forEach(k => { if (!open.has(k)) delete S.drafts[k]; });
+    Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
     $('#b-qs').innerHTML = qs.length ? qs.map(q => {
-      const r = qRole(t, q), picks = qPicks(q);
+      const r = qRole(t, q), pq = qParse(q.body), links = qLinks(q.body);
       return `<div class="card bq"><div class="qh"><span class="chip lead">${esc(r ? r.name : '?')}</span><b>${esc(q.head.replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''))}</b></div>
-        ${q.body ? `<pre>${esc(q.body)}</pre>` : ''}
-        ${picks.length ? `<div class="picks">${picks.map(p => `<button type="button" data-act="qpick" data-q="${q.i}" data-v="${p}">${p}</button>`).join('')}</div>` : ''}
-        <div class="ans"><label class="sr" for="qa${q.i}">${tr('답', 'Answer')}</label><textarea id="qa${q.i}" data-q="${q.i}" rows="1" placeholder="${tr('답을 적거나 위에서 고르십시오 (⌘Enter 로 보내기)', 'Type an answer or pick above (⌘Enter sends)')}">${esc(S.drafts[q.i] || '')}</textarea>
+        <div class="qt md">${mdLite(qShort(pq.text))}</div>
+        ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${q.i}" data-v="${o.k}" aria-pressed="${S.picks[q.i] === o.k}"><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
+        ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
+        ${qLinkChips(links)}
+        <div class="ans"><label class="sr" for="qa${q.i}">${tr('의견', 'Your words')}</label><textarea id="qa${q.i}" data-q="${q.i}" rows="1" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[q.i] || '')}</textarea>
           <button class="btn" type="button" data-act="qsend" data-q="${q.i}">${tr('보내기', 'Send')}</button></div></div>`;
     }).join('') : `<div class="card bempty">${tr('기다리는 질문이 없습니다.', 'No questions are waiting.')}</div>`;
   }
@@ -1346,7 +1453,7 @@ function boardCards(text) {
   return parts.filter(p => p.h || p.b.join('').trim()).map(p => `<div class="card${/사용자에게|for the user/i.test(p.h) ? ' me' : ''}">${p.h ? `<h3>${esc(boardHead(p.h))}</h3>` : ''}<div class="md">${mdLite(p.b.join('\n'))}</div></div>`).join('');
 }
 function boardBar(t) {
-  const qs = (t && t.questions) || [], ready = qs.filter(q => (S.drafts[q.i] || '').trim()), who = [...new Set(ready.map(q => (qRole(t, q) || {}).name || '?'))];
+  const qs = (t && t.questions) || [], ready = qs.filter(q => qCompose(q)), who = [...new Set(ready.map(q => (qRole(t, q) || {}).name || '?'))];
   const info = $('#b-info'), all = $('#b-all');
   if (!info) return;
   info.textContent = ready.length ? tr(`답 ${ready.length}개 → ${who.length}개 역할에 한 통씩 (${who.join(', ')}). 역할마다 한 번만 깨어납니다.`, `${ready.length} answers → one message to each of ${who.length} roles (${who.join(', ')}); each wakes once.`)
@@ -1358,9 +1465,10 @@ async function sendAnswers(ids) {
   // the heading goes with its line number, so a question that moved is still found and another is never answered
   // 제목도 줄 번호와 함께 보낸다: 자리가 옮겨진 질문도 찾고, 다른 질문에 답하지 않는다
   const heads = Object.fromEntries(((team() || {}).questions || []).map(q => [q.i, q.head]));
-  const answers = ids.map(i => ({ index: i, head: heads[i] || '', text: (S.drafts[i] || '').trim() })).filter(a => a.text);
+  const answers = ids.map(i => ({ index: i, head: heads[i] || '', text: qCompose({ i }) })).filter(a => a.text);
   if (!answers.length) return toast(tr('답을 적으십시오', 'Please write an answer.'));
   const r = await post('/team/question/answer', { ...P(), answers });
+  if (r.ok) answers.forEach(a => { delete S.picks[a.index]; delete S.drafts[a.index]; });
   toast(r.say || (r.ok ? tr('보냈습니다', 'Sent.') : tr('보내지 못했습니다', 'Could not send.')));
   S.bqKey = null; load();
 }
@@ -1783,7 +1891,10 @@ const ACT = {
   goto: b => post('/goto', S.ssh ? { pane: b.dataset.pane, ssh: S.ssh } : { pane: b.dataset.pane }),
   qsend: b => sendAnswers([+b.dataset.q]),
   qsendall: () => sendAnswers((team().questions || []).map(q => q.i)),
-  qpick: b => { const ta = $('#qa' + b.dataset.q); const rest = ta.value.replace(/^[A-F](\s|$)/, '').trim(); ta.value = b.dataset.v + (rest ? ' ' + rest : ''); S.drafts[b.dataset.q] = ta.value; boardBar(team()); ta.focus(); },
+  qpick: b => { const q = b.dataset.q, on = S.picks[q] === b.dataset.v; if (on) delete S.picks[q]; else S.picks[q] = b.dataset.v;
+    b.closest('.opts').querySelectorAll('.opt').forEach(x => x.setAttribute('aria-pressed', String(S.picks[q] === x.dataset.v))); boardBar(team()); },
+  qprev: b => qPreview(b.dataset.p),
+  qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
   qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },
   trust: async () => { const r = await post('/team/trust', P()); toast(r.say); S.sig = ''; setTimeout(load, 1500); },
   wstop: async b => { b.disabled = true; const x = await post('/team/watch/stop', { ...P(), name: b.dataset.name }); toast(x.say); load(); },

@@ -998,6 +998,8 @@ def build_prompt(session, folder, team, role):
                  "In your answer, in the user's language, say in one line how many questions you wrote and their headings, and that they are on the team page's Board tab. "
                  "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
                  "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered), so a cleared conversation never loses a question. "
+                 "Write each question so the page can lay it out: first the question in one or two short sentences; then, when you offer choices, one line each, 'A. <short name> — <one-line reason>' (put '(recommended)' before the letter on yours); "
+                 "then files and links as [name](absolute path or address), the page shows them with a preview. No choices written this way, no pick buttons. The user can pick and add their own words. "
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's Board tab (with the heading); never point them to a file.")
@@ -3098,6 +3100,36 @@ def on_prompt(pane, text=""):
         tmux("set", "-pu", "-t", pane, "@hivemux-diet-nudge")    # the user's talk now, not the old nudge
         if tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() == "wrap":
             tmux("set", "-p", "-t", pane, "@hivemux-diet", "pending")   # held for them like any diet, not forced
+
+
+FILE_TYPES = {".html": "text/html", ".htm": "text/html", ".md": "text/plain", ".txt": "text/plain", ".json": "text/plain", ".csv": "text/plain",
+              ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+              ".svg": "image/svg+xml", ".pdf": "application/pdf"}
+FILE_MAX = 6 * 1024 * 1024
+
+
+def project_file(session, path):
+    """A file a question points to (a mock-up, a screenshot, a note), read from this computer for the team page, which
+    may be on another computer: {name, ctype, size, b64}. Only inside the project's folder, only these kinds, at most FILE_MAX
+    질문이 가리키는 파일 (시안, 스크린샷, 노트) 을 이 컴퓨터에서 읽어 팀 화면에 준다. 화면은 다른 컴퓨터에 있을 수 있다.
+    프로젝트 폴더 안, 이 종류만, 최대 FILE_MAX"""
+    import base64
+    session, folder = project(session)
+    p = os.path.expanduser(str(path or "").strip())
+    real = os.path.realpath(p if os.path.isabs(p) else os.path.join(folder, p))
+    root = os.path.realpath(folder)
+    if not (real == root or real.startswith(root + os.sep)):
+        die(tr("프로젝트 폴더 밖의 파일입니다", "That file is outside the project folder"))
+    ctype = FILE_TYPES.get(os.path.splitext(real)[1].lower())
+    if not ctype:
+        die(tr("미리 볼 수 없는 종류의 파일입니다", "That kind of file cannot be previewed"))
+    if not os.path.isfile(real):
+        die(tr("파일이 없습니다", "No such file"))
+    size = os.path.getsize(real)
+    if size > FILE_MAX:
+        die(tr(f"파일이 너무 큽니다 ({size // 1048576}MB)", f"The file is too large ({size // 1048576} MB)"))
+    with open(real, "rb") as f:
+        return {"name": os.path.basename(real), "ctype": ctype, "size": size, "b64": base64.b64encode(f.read()).decode()}
 
 
 def question_done(session, index, head=""):
