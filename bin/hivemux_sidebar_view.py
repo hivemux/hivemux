@@ -2436,9 +2436,15 @@ def main():
                 # 보고 있는 완료 작업은 "봤음": 키보드 초점이 있는 화면에 떠 있을 때만. 붙어만 있는 화면
                 # (다른 Ghostty 창, 다른 Mac) 에서도 바로 대기로 바뀌어, 다른 곳을 보는 동안 완료가 사라졌다
                 done_here = next((p for p in items if p["pane_id"] == current and p["@claude_state"] == "done"), None)
-                focused = done_here and done_here["window_id"] in {
-                    l.split(" ", 1)[0] for l in tmux("list-clients", "-F", "#{window_id} #{client_flags}").splitlines()
-                    if "focused" in l}
+                # several clients can carry "focused" (a terminal that lost focus without telling tmux keeps it): only
+                # the one used last has the keyboard / "focused" 를 가진 클라이언트가 여럿일 수 있다 (tmux 에 알리지 않고
+                # 초점을 잃은 터미널은 그대로 갖는다): 키보드는 가장 나중에 쓴 하나뿐
+                focus = []
+                for l in (tmux("list-clients", "-F", "#{client_activity} #{window_id} #{client_flags}").splitlines() if done_here else []):
+                    f = l.split(" ", 2)
+                    if len(f) == 3 and f[0].isdigit() and "focused" in f[2]:
+                        focus.append((int(f[0]), f[1]))
+                focused = done_here and bool(focus) and max(focus)[1] == done_here["window_id"]
                 if focused:
                     tmux("set", "-p", "-t", current, "@claude_state", "idle")
                     tmux("set", "-w", "-t", current, "@claude_state", "idle")
