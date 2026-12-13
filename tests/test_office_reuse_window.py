@@ -38,6 +38,11 @@ def stub(state):
     return srv
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import envprobe  # noqa: E402
+
+
+@unittest.skipUnless(envprobe.loopback(), "this environment does not allow a server on 127.0.0.1")
 class ReuseWindowTest(unittest.TestCase):
     def setUp(self):
         self.saved = (office.secret, office.front_browser)

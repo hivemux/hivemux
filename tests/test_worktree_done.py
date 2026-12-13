@@ -4,6 +4,8 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hivemux-worktree")
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "HIVEMUX_LANG": "en"}
 
@@ -16,6 +18,7 @@ def done(path):
     return sh(sys.executable, BIN, "done", path, cwd="/")
 
 
+@unittest.skipUnless(envprobe.lsof(), "this environment cannot list the processes (lsof), which done needs to tell what is in use")
 class WorktreeDone(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()

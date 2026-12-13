@@ -42,34 +42,56 @@ def find(folder):
     return sorted(set(out))
 
 
+def run(cmd, **kw):
+    """subprocess.run that gives None when the program is missing or not allowed to run / 프로그램이 없거나 못 돌게 막혔으면 None"""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def ancestors():
     """This process and the ones above it: the Claude that calls `done` and its shell are not "using" the folder
-    이 프로세스와 위의 프로세스들: `done` 을 부른 Claude 와 그 셸은 폴더를 "쓰는 중"이 아니다"""
+    (without ps: this process and its parent) / 이 프로세스와 위의 프로세스들: `done` 을 부른 Claude 와 그 셸은 폴더를 "쓰는 중"이 아니다"""
     out, pid = set(), os.getpid()
     while pid > 1 and pid not in out:
         out.add(pid)
-        r = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True)
-        pid = int(r.stdout.strip() or 0)
+        r = run(["ps", "-o", "ppid=", "-p", str(pid)])
+        if r is None or r.returncode:
+            return out | {os.getppid()}
+        pid = int((r.stdout.strip() or "0").split()[0])
     return out
 
 
 def busy_paths():
-    """Folders something else is running in: tmux panes' paths (not this pane) and every process's cwd (not ours)
-    다른 무언가가 안에서 도는 폴더: tmux 칸의 경로 (이 칸 제외), 프로세스의 cwd (우리 것 제외)"""
+    """Folders something else is running in: tmux panes' paths (not this pane) and every process's cwd (not ours).
+    None when the processes cannot be listed (no lsof, nor /proc): then nothing can be said about "in use"
+    다른 무언가가 안에서 도는 폴더: tmux 칸의 경로 (이 칸 제외), 프로세스의 cwd (우리 것 제외).
+    프로세스를 볼 수 없으면 (lsof 도 /proc 도 없음) None: 그러면 "쓰는 중"인지 말할 수 없다"""
     paths, mine, me = set(), os.environ.get("TMUX_PANE", ""), ancestors()
-    r = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}\t#{@claude_cwd}"], capture_output=True, text=True)
-    for l in r.stdout.splitlines():
+    r = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}\t#{@claude_cwd}"])
+    for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
         f = l.split("\t")
         if f[0] != mine:
             paths.update(p for p in f[1:] if p)
-    r = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpn"], capture_output=True, text=True, cwd="/")
-    pid = 0
-    for l in r.stdout.splitlines():
-        if l.startswith("p"):
-            pid = int(l[1:] or 0)
-        elif l.startswith("n/") and pid not in me:
-            paths.add(l[1:])
-    return paths
+    r = run(["lsof", "-a", "-d", "cwd", "-Fpn"], cwd="/")
+    if r is not None and r.returncode in (0, 1):
+        pid = 0
+        for l in r.stdout.splitlines():
+            if l.startswith("p"):
+                pid = int(l[1:] or 0)
+            elif l.startswith("n/") and pid not in me:
+                paths.add(l[1:])
+        return paths
+    if os.path.isdir("/proc/self"):             # Linux without lsof / lsof 없는 Linux
+        for e in os.listdir("/proc"):
+            if e.isdigit() and int(e) not in me:
+                try:
+                    paths.add(os.readlink(f"/proc/{e}/cwd"))
+                except OSError:
+                    pass
+        return paths
+    return None
 
 
 def inside(path, busy):
@@ -98,7 +120,9 @@ def state(d, busy=None):
     if br == "HEAD" and not git(d, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags")[1]:
         _, n = git(d, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags")
         why.append(tr(f"어느 브랜치에도 없는 커밋 {n or '?'}개 (분리된 HEAD)", f"{n or '?'} commits on no branch (detached HEAD)"))
-    if busy is not None and inside(d, busy):
+    if busy is None:
+        why.append(tr("안에서 무언가 도는지 확인할 수 없음 (lsof 를 쓸 수 없음)", "cannot tell whether something is running in it (lsof is not usable)"))
+    elif inside(d, busy):
         why.append(tr("안에서 무언가 돌고 있음", "something is running in it"))
     _, age = git(d, "log", "-1", "--format=%ct")
     return {"path": d, "branch": br, "size": round(size_gb(d), 2), "days": int((time.time() - int(age or 0)) / 86400),

@@ -214,11 +214,17 @@ def evict_older(lock_path):
     mine = version_at(os.path.dirname(os.path.realpath(__file__)))
     if not mine:
         return
-    out = subprocess.run(["lsof", "-t", "--", lock_path], capture_output=True, text=True).stdout.split()
+    try:
+        out = subprocess.run(["lsof", "-t", "--", lock_path], capture_output=True, text=True).stdout.split()
+    except OSError:                 # no lsof, or not allowed: nothing to end, the runner goes on waiting / lsof 가 없거나 막힘: 끝낼 것이 없다
+        return
     for pid in out:
         if not pid.isdigit() or int(pid) == os.getpid():
             continue
-        args = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, errors="replace").stdout
+        try:
+            args = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, errors="replace").stdout
+        except OSError:
+            return
         if runs_older(args, mine):
             try:
                 os.kill(int(pid), signal.SIGTERM)
@@ -304,8 +310,12 @@ def display_name():
 
 
 def ui_lang():
-    v = os.environ.get("HIVEMUX_LANG") or subprocess.run(["tmux", "show", "-gqv", "@hivemux-lang"],
-                                                         capture_output=True, text=True).stdout.strip()
+    v = os.environ.get("HIVEMUX_LANG")
+    if not v:
+        try:
+            v = subprocess.run(["tmux", "show", "-gqv", "@hivemux-lang"], capture_output=True, text=True).stdout.strip()
+        except OSError:             # no tmux to ask / 물어볼 tmux 가 없다
+            v = ""
     return hivemux_i18n.norm(v)
 
 

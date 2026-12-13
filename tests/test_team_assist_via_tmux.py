@@ -1,10 +1,13 @@
 import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
 l = importlib.machinery.SourceFileLoader("hmteam_t", os.path.join(BIN, "hivemux-team"))
 T = importlib.util.module_from_spec(importlib.util.spec_from_loader("hmteam_t", l)); l.exec_module(T)
 
 
+@unittest.skipUnless(envprobe.tmux_server(), "this environment does not allow a tmux server of its own")
 class ViaTmux(unittest.TestCase):
     def test_runs_command_under_tmux_and_returns_output(self):
         sock = "hmtest-%d" % os.getpid()

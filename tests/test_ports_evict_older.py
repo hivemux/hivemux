@@ -7,6 +7,8 @@ import tempfile
 import time
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 sys.path.insert(0, BIN)
 loader = importlib.machinery.SourceFileLoader("hivemux_ports_evict", os.path.join(BIN, "hivemux-ports"))
@@ -33,6 +35,7 @@ class EvictOlderTest(unittest.TestCase):
             self.assertFalse(ports.runs_older("python something-else", "0.1.117"))
             self.assertTrue(ports.runs_older(f"python {keg(d, '0.1.99')} host", "0.1.117"))   # numbers, not text
 
+    @unittest.skipUnless(envprobe.ps() and envprobe.lsof(), "this environment does not allow ps and lsof")
     def test_the_older_holder_of_the_lock_is_asked_to_end(self):
         with tempfile.TemporaryDirectory() as d:
             old, new = keg(d, "0.0.1"), keg(d, "9.9.9")
