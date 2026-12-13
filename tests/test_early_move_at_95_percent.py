@@ -76,6 +76,7 @@ class EarlyMoveAt95Test(unittest.TestCase):
         })
         env.pop("HIVEMUX_CLAUDE", None)
         env.pop("HIVEMUX_SDK", None)
+        env.pop("CLAUDE_CONFIG_DIR", None)   # a session started by hivemux has it: the hook would look for that account's limits file
         data = json.dumps({"session_id": "s1", "cwd": "/proj"})
         subprocess.run(["bash", os.path.join(self.hook_dir, "hivemux-hook"), "Stop"],
                        input=data.encode(), env=env, stdout=subprocess.DEVNULL,
