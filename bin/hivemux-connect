@@ -248,7 +248,11 @@ case "$1" in
   --forget-client)      # client-detached hook: it is no longer on screen / client-detached 훅: 더 이상 붙어 있지 않음
     # keep only screens still attached (this one and any whose detach was missed), as " a b "
     # 아직 붙어 있는 화면만 남긴다 (이 화면과, 분리를 놓친 화면은 뺀다). 형식은 " a b "
-    cur="$("$TMUX_BIN" show -gqv @hivemux-remote-clients)"
+    # the screens bin/hivemux-attach noted in @hivemux-remote-from count too: a screen that attached while this ran
+    # was written over otherwise, and its files then opened on the computer nobody looks at
+    # bin/hivemux-attach 가 @hivemux-remote-from 에 적은 화면도 센다: 이것이 도는 사이 붙은 화면이 덮어 써지면, 그 화면의 파일이
+    # 아무도 안 보는 컴퓨터에서 열렸다
+    cur="$("$TMUX_BIN" show -gqv @hivemux-remote-clients) $("$TMUX_BIN" show -gqv @hivemux-remote-from | awk 'NF { print $1 }' | tr '\n' ' ')"
     if [ -n "${cur// /}" ]; then
       live="$("$TMUX_BIN" list-clients -F '#{client_name}' | grep -vxF "$2")"
       keep=""; [ -n "$live" ] && keep="$(printf '%s\n' $cur | grep -xF "$live" | tr '\n' ' ')"

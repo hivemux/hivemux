@@ -38,6 +38,16 @@ def tr(ko, en):
     return hivemux_i18n.tr(ko, en, hivemux_i18n.norm(v))
 
 
+def remote_clients():
+    """Screens attached from another Mac: the list hivemux-attach keeps, and every screen it noted in @hivemux-remote-from
+    (a detach hook of an older screen can write the first list over a screen that just attached; the second still has it)
+    다른 Mac 에서 붙은 화면: hivemux-attach 가 적는 목록과, @hivemux-remote-from 에 적힌 화면 모두 (옛 화면의 분리 훅이
+    방금 붙은 화면 위에 첫 목록을 덮어쓸 수 있다. 둘째에는 남아 있다)"""
+    names = tmux("show", "-gqv", "@hivemux-remote-clients").split()
+    names += [l.split(" ", 1)[0] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if l.strip()]
+    return set(names)
+
+
 def looking():
     """The screen to open for: one from another Mac looking at this pane's session (the Mac's own terminal
     often shows the same session, but someone working from a laptop looks there), else the last one used
@@ -47,16 +57,16 @@ def looking():
     rows = sorted((r for r in rows if len(r) == 3), key=lambda r: int(r[0]) if r[0].isdigit() else 0, reverse=True)
     pane = os.environ.get("TMUX_PANE")
     sess = tmux("display", "-p", "-t", pane, "#{session_id}").strip() if pane else ""
-    remote = f" {tmux('show', '-gqv', '@hivemux-remote-clients')} "
+    remote = remote_clients()
     mine = [r for r in rows if r[1] == sess]
-    there = [r for r in mine if f" {r[2]} " in remote]
+    there = [r for r in mine if r[2] in remote]
     return (there or mine or rows or [["", "", ""]])[0][2]
 
 
 def mac_of(client):
     """(id, shown name) of the Mac a screen is attached from, when its hivemux-ports is polling
     화면이 붙어 온 Mac 의 (이름표, 보이는 이름). 그 Mac 의 hivemux-ports 가 묻고 있을 때만"""
-    if not client or f" {client} " not in f" {tmux('show', '-gqv', '@hivemux-remote-clients')} ":
+    if not client or client not in remote_clients():
         return None, None
     mac = next((l.split(" ", 1)[1] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines()
                 if l.split(" ", 1)[0] == client and " " in l), "")

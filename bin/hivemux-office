@@ -629,6 +629,14 @@ def answer(pane, req):
     return True
 
 
+def remote_screens():
+    """Screens attached from another Mac: bin/hivemux-attach's list and the ones it noted in @hivemux-remote-from (see
+    bin/hivemux-show remote_clients) / 다른 Mac 에서 붙은 화면: 그 목록과 @hivemux-remote-from 에 적힌 화면"""
+    names = tmux("show", "-gqv", "@hivemux-remote-clients").split()
+    names += [l.split(" ", 1)[0] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if l.strip()]
+    return set(names)
+
+
 def goto(pane, frm=None):
     """Show pane on a screen: the one attached from Mac <frm>, else the most recently used one of this Mac
     칸을 화면에 띄운다: <frm> Mac 에서 붙은 화면, 아니면 이 Mac 에서 가장 최근에 쓴 화면"""
@@ -636,7 +644,7 @@ def goto(pane, frm=None):
     win = tmux("display", "-p", "-t", pane, "#{window_id}").strip()
     if not sess:
         return False
-    remote = set(tmux("show", "-gqv", "@hivemux-remote-clients").split())
+    remote = remote_screens()
     # screens attached now, most recently used first: @hivemux-remote-from keeps screens long gone (a detach
     # it missed), and switching one of those does nothing
     # 지금 붙어 있는 화면, 최근에 쓴 것부터: @hivemux-remote-from 에는 오래전에 떨어진 화면도 남는다 (분리를
@@ -1762,7 +1770,7 @@ def from_tmux(client):
     from another Mac would get the window on this Mac's display, so that Mac opens it (open_there).
     tmux 화면에서 열기: 처음 빌드는 그 화면의 팝업에 진행을 보인다. 다른 Mac 에서 붙은 화면이면 창이 이 Mac
     화면에 뜨므로, 그 Mac 이 연다 (open_there)."""
-    if client and f" {client} " in f" {tmux('show', '-gqv', '@hivemux-remote-clients')} ":
+    if client and client in remote_screens():
         open_there(client)
         return
     if sys.platform != "darwin" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
@@ -1874,7 +1882,7 @@ def main(argv):
     elif argv[:1] == ["--team"] and len(argv) >= 2:
         opt = dict(zip(argv[2::2], argv[3::2]))
         client, ssh = opt.get("--client", ""), opt.get("--ssh", "")
-        if client and f" {client} " in f" {tmux('show', '-gqv', '@hivemux-remote-clients')} ":
+        if client and client in remote_screens():
             # a screen from another computer: that computer opens its window on this project (open_there)
             # 다른 컴퓨터에서 붙은 화면: 그 컴퓨터가 자기 창에 이 프로젝트를 연다 (open_there)
             open_there(client, team=argv[1])
