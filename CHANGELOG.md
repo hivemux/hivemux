@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.119 — 2026-12-13
+
+- A team no longer vanishes from the team page after tmux restarts: a project's folder is kept in a file
+  (folders.tsv) as well as in tmux, and a folder that holds the team wins when it has to be guessed.
+- A team role whose Claude had never been asked anything comes back as its role after a restart (found by where the
+  pane is and its window's name) instead of standing outside the team.
+- The tests remove their temporary folders.
 ## 0.1.118 — 2026-12-13
 
 - The team board's questions are easier to read: the question, then choice cards (every common A/B/C format is
