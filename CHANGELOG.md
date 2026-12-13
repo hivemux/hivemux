@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.1.118 — 2026-12-13
+
+- The team board's questions are easier to read: the question, then choice cards (every common A/B/C format is
+  recognised, with the recommended one marked). A choice can be sent with your own words. Files and links in a
+  question open as a preview; a file of a remote team is fetched through the team's computer and kept nowhere.
+- Opening a file from the list ("경로 열기") after reconnecting from a remote computer works again: a screen noted as
+  remote is remote even when the list of remote screens lost it.
+- AI team-making works over ssh (the helper runs under the tmux server, where the keychain is open) and says why when
+  it fails. The analysis behind a team is kept as `setup.md` and handed to its members.
+- The sidebar's right-click menu lists an extension's pages ("Open ...").
+- `hivemux worktree done|list|report|sweep` removes finished worktrees only when nothing is lost; teams and sessions
+  are told to run it when their work is done.
+- Old Claude Code conversation files are pruned: the last 3 per team role and per session pane are kept; a daily
+  catch-up runs by itself (`hivemux sessions prune`, `hivemux-team sessions-prune`).
+- hivemux-ports: a newer one replaces an older one holding the lock; works without ps/lsof/tmux.
 - Installed extensions can show themselves in the bee office (`hivemux-<name> office`, answering one JSON object;
   bin/hivemux_ext.py). One that gives a page gets an entry in the office's nav next to Office, Team and Docs; its page
   opens there, in a sandboxed frame that is handed the extension's data and cannot use the office's API. One that
