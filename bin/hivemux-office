@@ -72,6 +72,29 @@ except (OSError, AttributeError):
     VERSION = ""
 
 
+def code_stamp():
+    """When this copy's code last changed (the newest of its files): a server started before a change answers /ping with
+    an older stamp, and the next open replaces it. hivemux update leaves a server running otherwise, and a page asked
+    of a route added since got "{}"
+    이 사본의 코드가 마지막으로 바뀐 때 (파일 가운데 가장 늦은 것): 바뀌기 전에 뜬 서버는 /ping 에 더 옛 값을 답하고,
+    다음에 열 때 교체된다. 안 그러면 hivemux update 뒤에도 서버가 그대로 돌고, 그 뒤 더해진 주소를 물으면 "{}" 가 왔다"""
+    best = 0
+    try:
+        for base, names in ((HERE, [n for n in os.listdir(HERE) if n.startswith(("hivemux-office", "hivemux-team", "hivemux_")) and not n.endswith(".pyc")]),
+                            (SHARE, os.listdir(SHARE))):
+            for n in names:
+                try:
+                    best = max(best, int(os.path.getmtime(os.path.join(base, n))))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return f"{VERSION}.{best}"
+
+
+STAMP = code_stamp()
+
+
 def secret(make=False):
     """The server's secret; made once when make / 서버의 비밀. make 면 없을 때 만든다"""
     try:
@@ -890,7 +913,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(403, "{}")
         path = self.path.split("?", 1)[0]
         if path == "/ping":       # with where its files are: a server left from before an upgrade has none
-            return self.send(200, f"hivemux-office {SHARE}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
+            return self.send(200, f"hivemux-office {SHARE} {STAMP}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
         # the API (it runs tmux and ssh, consumes the page to go to, writes the artifacts' copies): only for
         # trusted() / API (tmux 와 ssh 를 돌리고, 갈 페이지를 가져가고, 아티팩트 사본을 쓴다): trusted() 만
         if path == "/alive":      # for hivemux-office itself: is a page open, and has it taken the page asked of it / 열린 페이지가 있나, 요청한 페이지를 가져갔나
@@ -1395,7 +1418,7 @@ def ping(port):
         return None
     if not body.startswith("hivemux-office"):
         return None
-    return "ours" if body == f"hivemux-office {SHARE}" else "old"
+    return "ours" if body == f"hivemux-office {SHARE} {STAMP}" else "old"
 
 
 def stop_old(port):
