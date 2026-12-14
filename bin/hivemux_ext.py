@@ -66,6 +66,10 @@ def pages(folder, wait=WAIT):
 #            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark} by
 #            postMessage when it opens and whenever the office asks again
 #   data     anything, handed to the page as it is
+# A page cannot call anything itself (no origin, no network). To do something (answer a question in an inbox, switch a
+# setting) it posts {type: "hivemux-act", id, req: {...}} to the office, which runs `hivemux-<name> act` with req as one JSON
+# object on stdin; the extension answers one JSON object on stdout (it decides what it allows), and the page gets
+# {type: "hivemux-result", id, result} back; the office then asks for fresh data at once
 #   annexes  small offices in the wood behind the building: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     Claudes whose work runs in one of them: [{pane (tmux pane id), annex (its id), what, since (seconds)}]
 # An extension that is slow, missing, failing or answers something else shows nothing.
@@ -75,6 +79,10 @@ def pages(folder, wait=WAIT):
 #   page     자기 HTML 파일. 그 메뉴 아래 샌드박스 프레임에 보인다: 스크립트는 돌지만 출처가 없어 (Origin null)
 #            사무실 API 를 못 쓴다. 열릴 때와 사무실이 다시 물을 때마다 postMessage 로 {type: "hivemux", data, lang, dark} 를 받는다
 #   data     무엇이든. 그대로 페이지에 건넨다
+# 페이지는 스스로 아무것도 부를 수 없다 (출처 없음, 네트워크 없음). 무언가 하려면 (받은함의 질문에 답하기, 설정 바꾸기)
+# {type: "hivemux-act", id, req: {...}} 를 사무실에 보낸다. 사무실은 `hivemux-<이름> act` 를 돌려 req 를 JSON 객체 하나로
+# stdin 에 준다. 확장은 JSON 객체 하나를 stdout 으로 답한다 (무엇을 허용할지는 확장이 정한다). 페이지는
+# {type: "hivemux-result", id, result} 를 돌려받고, 사무실은 바로 새 자료를 묻는다
 #   annexes  건물 뒤 숲 속 작은 사무실: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     그 건물에서 일이 도는 Claude: [{pane (tmux 창 id), annex (건물 id), what, since (초)}]
 # 느리거나, 없거나, 실패하거나, 다른 것을 답하는 확장은 아무것도 보이지 않는다.
@@ -141,6 +149,26 @@ def clean_office(o):
             out["away"].append({"pane": w["pane"], "annex": w["annex"], "what": _text(w.get("what"), 80),
                                 "since": int(_num(w.get("since"), 0, 10 ** 7))})
     return out
+
+
+ACT_WAIT, ACT_IN, ACT_OUT = 20.0, 64 * 1024, 512 * 1024
+
+
+def act(path, req, wait=ACT_WAIT):
+    """A page's call to its extension: `<path> act` gets req as JSON on stdin and answers one JSON object; anything else
+    (too big, slow, failing, not an object) is {"ok": false}  / 페이지가 확장을 부른다: `<path> act` 가 stdin 으로 req 를 받고
+    JSON 객체 하나를 답한다. 그 밖은 (너무 크거나 느리거나 실패하거나 객체가 아님) {"ok": false}"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        body = json.dumps(req)
+        if not isinstance(req, dict) or len(body) > ACT_IN:
+            return {"ok": False}
+        r = subprocess.run([path, "act"], input=body, capture_output=True, text=True, timeout=wait,
+                           env=dict(os.environ, HIVEMUX_BIN=here), start_new_session=True)
+        out = json.loads(r.stdout) if r.returncode == 0 and len(r.stdout) <= ACT_OUT else None
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return {"ok": False}
+    return out if isinstance(out, dict) else {"ok": False}
 
 
 def offices(exts, wait=OFFICE_WAIT):

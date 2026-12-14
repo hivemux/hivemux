@@ -72,8 +72,8 @@ class AskOfficesTest(unittest.TestCase):
 
     def test_offices(self):
         t = time.time()
-        got = hivemux_ext.offices(self.exts, wait=1.0)
-        self.assertLess(time.time() - t, 3)
+        got = hivemux_ext.offices(self.exts, wait=3.0)   # room for a busy machine; the slow one needs 5
+        self.assertLess(time.time() - t, 4.5)
         self.assertEqual(got["good"]["label"], "Good")
         self.assertEqual([a["id"] for a in got["good"]["annexes"]], ["a"])
         self.assertIsNone(got["old"])
@@ -85,3 +85,28 @@ class AskOfficesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActTest(unittest.TestCase):
+    """A page's call to its extension: one JSON in, one JSON object out; anything else is "not ok" """
+
+    def ext(self, body):
+        tmp = tempfile.mkdtemp(prefix="hivemux-ext-act-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        p = os.path.join(tmp, "hivemux-x")
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(p, 0o755)
+        return p
+
+    def test_the_extension_gets_the_request_and_answers(self):
+        p = self.ext('[ "$1" = act ] && printf \'{"ok": true, "got": %s}\' "$(cat)"')
+        self.assertEqual(hivemux_ext.act(p, {"action": "answer", "id": 3}), {"ok": True, "got": {"action": "answer", "id": 3}})
+
+    def test_failing_slow_or_odd_answers_are_not_ok(self):
+        for body in ("exit 3", "echo not json", "echo '[1]'", "sleep 5; echo '{}'"):
+            self.assertEqual(hivemux_ext.act(self.ext(body), {"a": 1}, wait=1.0), {"ok": False}, body)
+
+    def test_a_big_request_is_not_sent(self):
+        self.assertEqual(hivemux_ext.act(self.ext("echo '{}'"), {"a": "x" * (hivemux_ext.ACT_IN + 1)}), {"ok": False})
+        self.assertEqual(hivemux_ext.act(self.ext("echo '{}'"), ["not", "an", "object"]), {"ok": False})

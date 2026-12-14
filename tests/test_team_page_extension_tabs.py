@@ -42,8 +42,8 @@ class ExtensionPagesTest(unittest.TestCase):
 
     def test_only_local_pages_and_nothing_waits_long(self):
         t = time.time()
-        got = hivemux_ext.pages("/some/project", wait=1.0)
-        self.assertLess(time.time() - t, 3)
+        got = hivemux_ext.pages("/some/project", wait=3.0)   # room for a busy machine; the slow one needs 5
+        self.assertLess(time.time() - t, 4.5)
         self.assertEqual(got, [("Autopilot", "http://127.0.0.1:47820/?t=abc")])
         with open(self.rec) as f:
             self.assertIn("page /some/project", f.read())

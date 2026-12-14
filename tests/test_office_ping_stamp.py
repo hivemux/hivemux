@@ -1,6 +1,8 @@
 """A server left running from before a change to the office's code is told apart ("old") from the current one
 ("ours"), so the next open replaces it."""
 import http.server, importlib.machinery, importlib.util, os, sys, threading, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
 l = importlib.machinery.SourceFileLoader("hmoffice_p", os.path.join(BIN, "hivemux-office"))
@@ -25,9 +27,11 @@ class PingStamp(unittest.TestCase):
         self.addCleanup(srv.server_close)
         return O.ping(srv.server_port)
 
+    @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
     def test_same_code_is_ours(self):
         self.assertEqual(self.check(f"hivemux-office {O.SHARE} {O.STAMP}"), "ours")
 
+    @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
     def test_older_code_or_no_stamp_is_old(self):
         self.assertEqual(self.check(f"hivemux-office {O.SHARE} 0.0.0.1"), "old")
         self.assertEqual(self.check(f"hivemux-office {O.SHARE}"), "old")

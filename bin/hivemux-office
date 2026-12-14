@@ -50,7 +50,7 @@ TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
 SHARE = os.path.join(os.path.dirname(HERE), "share", "office")
 # an extension's page, its data, its file in the frame / 확장의 페이지, 그 자료, 프레임 속 그 파일
-EXT_PAGE, EXT_DATA, EXT_FRAME = (re.compile(r"/x/([a-z][a-z0-9-]*)" + t) for t in ("", "/data", "/frame"))
+EXT_PAGE, EXT_DATA, EXT_FRAME, EXT_ACT = (re.compile(r"/x/([a-z][a-z0-9-]*)" + t) for t in ("", "/data", "/frame", "/act"))
 LOGO = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-logo-512.png")
 # the Dock icon: the logo inside macOS's icon grid (824 of 1024, with a shadow), so it is as big as the other apps
 # (share/logo/hivemux-app-icon.svg, drawn to PNG with headless Chrome)
@@ -1078,7 +1078,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # only the office's own pages and this script may ask (trusted()) / 사무실 자신의 페이지와 이 스크립트만 (trusted())
         if not self.local() or not self.trusted():
             return self.send(403, "{}")
-        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/"):
+        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path):
             return self.send(404, "{}")
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -1090,6 +1090,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/bye":     # a page is closing: nothing is open until another asks / 페이지가 닫힌다: 다른 페이지가 물을 때까지 열린 것이 없다
             Handler.pages.pop(str(req.get("p", "?")), None)
             return self.send(200, "{}")
+        m = EXT_ACT.fullmatch(self.path)
+        if m:           # an extension's page calls its extension (bin/hivemux_ext.py: act) / 확장의 페이지가 자기 확장을 부른다
+            path = next((p for n, p in Handler.exts.exts if n == m.group(1)), None)
+            if not path:
+                return self.send(404, "{}")
+            res = hivemux_ext.act(path, req)
+            Handler.exts.wake.set()           # fresh data now / 새 자료를 바로
+            return self.send(200, json.dumps(res, ensure_ascii=False))
         if self.path == "/nav":     # hivemux-office --team, while the window is open / 창이 열려 있을 때
             p = str(req.get("path", ""))
             if not p:                   # nothing took it: do not let a page go there later / 아무도 가져가지 않았다: 나중에 어느 페이지가 가지 않게

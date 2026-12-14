@@ -88,6 +88,16 @@ async function load() {
   last = d; hand();
 }
 frame.addEventListener('load', () => { loaded = true; hand(); });
+// The page cannot call anything (no origin, no network): it asks here, and the server runs the extension's `act`
+// 페이지는 아무것도 못 부른다 (출처 없음, 네트워크 없음): 여기에 부탁하면 서버가 확장의 `act` 를 돌린다
+addEventListener('message', async e => {
+  const m = e.data;
+  if (e.source !== frame.contentWindow || !m || m.type !== 'hivemux-act' || typeof m.req !== 'object' || !m.req) return;
+  let result = { ok: false };
+  try { result = await (await fetch(`/x/${NAME}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m.req) })).json(); } catch (x) {}
+  frame.contentWindow.postMessage({ type: 'hivemux-result', id: m.id, result }, '*');
+  setTimeout(load, 600);
+});
 addEventListener('hm-theme', hand);   // the office's colours changed (share/office/theme.js) / 사무실 색이 바뀌었다
 addEventListener('hm-lang', words);
 words(); load();
