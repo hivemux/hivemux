@@ -190,3 +190,24 @@ html:lang(ko) .rail nav.seg.nav .navlabel { letter-spacing: 0; }
 .dp .drel { border-radius: var(--r2); }
 .dp .dhb, .dp .dit { border-radius: 6px; }
 .note { border-radius: var(--r1); }
+
+/* ── Setup: the org chart as quiet nodes, the role sheet as one panel with hairline columns / 구성: 조직도는 조용한 칸, 역할 시트는 헤어라인으로 나눈 한 패널 ── */
+.node { border-radius: var(--r2); padding: 10px 12px; gap: 5px; border-color: var(--line); }
+.node:hover { background: var(--soft); border-color: var(--edge); }
+.node.lead { border: 1px solid var(--edge); background: var(--panel); box-shadow: inset 3px 0 0 var(--honey); }
+.node.k-wait { box-shadow: inset 3px 0 0 var(--wait); border-color: var(--line); }
+.node[aria-pressed="true"] { border: 1px solid var(--accent); background: var(--accent-bg); box-shadow: 0 0 0 3px var(--accent-bg); }
+.node.head .nh b { font-size: 14px; font-weight: 650; }
+.node .nh b { font-weight: 600; font-size: 13.5px; }
+.node.drop { outline-color: var(--accent); }
+.orgcard, .sheet { padding: 16px 18px 18px; }
+.sheet3 > div { padding: 16px 20px 18px; }
+.moderow > b { font-size: 13.5px; font-weight: 600; }
+.sheet3 h3 { font-size: 12px; font-weight: 650; color: var(--muted); letter-spacing: .02em; }
+.sheet3 .prompt, pre.prompt { border-radius: var(--r1); }
+pre.prompt { font-size: 12px; line-height: 1.6; }
+
+/* loading: a thin line along the top (share/office/shell.js) / 불러오는 중: 맨 위의 얇은 선 */
+.hm-load { position: fixed; left: 0; top: 0; right: 0; height: 2px; z-index: 900; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: hmload 1s ease-in-out infinite; }
+@keyframes hmload { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .hm-load { animation: none; background: var(--accent); opacity: .5; } }

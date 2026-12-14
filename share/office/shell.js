@@ -35,6 +35,24 @@
     show();
   }
 
+  // ── something is loading: a thin line along the top of the page after 400 ms of waiting, so a slow answer never looks like nothing happened
+  // (the page's own polling every few seconds is not shown) / 무언가 불러오는 중: 400ms 넘게 기다리면 페이지 맨 위에 얇은 선. 느린 답이 아무 일 없는 것처럼 보이지 않게 (몇 초마다 하는 자동 새로고침은 보이지 않는다)
+  let busy = 0, line = null, timer = null;
+  const polled = u => /^\/(heartbeat|alive|ext\/list|projects|state)\b|\/x\/[a-z0-9-]+\/data|\/team\/state/.test(String(u).replace(location.origin, ''));
+  const orig = window.fetch.bind(window);
+  window.fetch = (u, o) => {
+    const quiet = polled(u) || (o && o.cache === 'no-store' && !(o && o.method));
+    if (quiet) return orig(u, o);
+    busy++;
+    clearTimeout(timer); timer = setTimeout(() => {
+      if (!busy) return;
+      if (!line) { line = document.createElement('div'); line.className = 'hm-load'; document.body.append(line); }
+      line.hidden = false;
+    }, 400);
+    const done = () => { if (--busy <= 0) { busy = 0; clearTimeout(timer); if (line) line.hidden = true; } };
+    return orig(u, o).then(r => { done(); return r; }, e => { done(); throw e; });
+  };
+
   // ── the palette: ⌘K / Ctrl+K / "/" outside a field / 팔레트 ──
   let box = null, items = [], cur = 0, projects = [];
   function palette(open) {
