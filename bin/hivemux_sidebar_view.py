@@ -1347,6 +1347,25 @@ def ext_parse(out):
     return got
 
 
+_TEAMS = None
+
+
+def project_folder(sess):
+    """The project's folder as hivemux-team knows it (pinned, or where its Claudes started), not tmux's session_path: after tmux
+    restarts every session's session_path is the home folder, and the extensions were asked about that. "" when it cannot tell
+    hivemux-team 이 아는 프로젝트 폴더 (고정된 것, 또는 Claude 가 시작한 곳). tmux 의 session_path 가 아니다: tmux 가 다시 뜨면 모든 세션의
+    session_path 가 홈이라, 확장에게 그 폴더를 물었다. 모르면 ""."""
+    global _TEAMS
+    try:
+        if _TEAMS is None:
+            from importlib.machinery import SourceFileLoader
+            _TEAMS = SourceFileLoader("hivemux_team_f", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-team")).load_module()
+        f = _TEAMS.folder_of(sess)
+        return f if f and os.path.isdir(f) and f != os.path.expanduser("~") else ""
+    except Exception:
+        return ""
+
+
 def ext_items(d, wait=EXT_WAIT):
     """[(label, state, command)] the installed extensions give for project folder d, all asked at once and given
     wait seconds in all; whatever goes wrong gives []
@@ -1551,7 +1570,7 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
         # asked on the side: the menu waits a moment for them, then opens and takes what comes later (ext_merge)
         # 옆에서 묻는다: 메뉴는 잠깐 기다린 뒤 열고, 늦게 온 것은 나중에 받는다 (ext_merge)
         box = MENU
-        pd = tmux("display", "-p", "-t", f"={sess}:", "#{session_path}").strip() or d
+        pd = project_folder(sess) or tmux("display", "-p", "-t", f"={sess}:", "#{session_path}").strip() or d
 
         def fetch():
             try:

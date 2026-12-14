@@ -23,6 +23,8 @@ other by name with Claude Code's messages between sessions.
                                               역할마다 마지막 대화 3개만 남기고 지운다 (새 대화가 시작될 때도)
   hivemux-team pages-rule <pane>              (bin/hivemux-hook, SessionStart) what a Claude is told about them / 그에 대해 알리는 글
   hivemux-team board-done [-s S]              (the lead, after a board change) print the open question count, counted from the file / 상황판을 고친 뒤 열린 질문 수
+  hivemux-team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R] [-s S]
+                                              (a role) put a question on the Board, the same way every time / 상황판에 질문 올리기: 늘 같은 모양으로
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team disband [-s S]                 close the roles' Claudes and put the team away (notes stay) / 팀 해체
@@ -1032,13 +1034,13 @@ def build_prompt(session, folder, team, role):
     if os.path.isfile(setup_path(folder)):
         lines.append(f"The analysis this team was set up on (what the user asked for, why these roles) is in {setup_path(folder)}: read it once when you start "
                      "and again when the goal is unclear. It is background, not orders; plan and check again for yourself" + ("; the plan you make from it is yours." if role["lead"] else "."))
-    lines.append(f"Questions for the user go to {os.path.join(team_dir(folder), 'questions.md')}, each under its own heading '## {label(role)} · <time> (waiting for an answer)', word for word: one question a heading, never several listed under one (the Board tab shows each heading as one card with one answer box, so the count you give is the cards the user sees). "
-                 "A question asked again (still open, or one you reopen) gets its own heading too. "
-                 "In your answer, in the user's language, say in one line how many questions you wrote and their headings, and that they are on the team page's Board tab. "
+    lines.append("Questions for the user: run `hivemux team ask '<the question, one or two short sentences>' --option '<short name> — <one-line reason>' --option '...' [--recommend A] [--link 'name|absolute path or address']`. "
+                 f"It writes the heading and the choices in {os.path.join(team_dir(folder), 'questions.md')} the one way the team page's Board tab reads them (choice buttons, file previews); do not write questions there by hand. "
+                 "One question a call, never several in one: the Board tab shows each as one card with one answer box, so the count you give is the cards the user sees. With no choices to offer (a name, a date), give the question alone, with no --option. "
+                 "A question asked again (still open, or one you reopen) is a new call. "
+                 "In your answer, in the user's language, say in one line how many questions you put and what each asks in a few words, and that they are on the team page's Board tab. "
                  "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
                  "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered), so a cleared conversation never loses a question. "
-                 "Write each question so the page can lay it out: first the question in one or two short sentences; then, when you offer choices, one line each, 'A. <short name> — <one-line reason>' (put '(recommended)' before the letter on yours); "
-                 "then files and links as [name](absolute path or address), the page shows them with a preview. No choices written this way, no pick buttons. The user can pick and add their own words. "
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's Board tab (with the heading); never point them to a file.")
@@ -3043,6 +3045,72 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
     return tr(f"배포 기록 · {lane} {rel}" + (f" {stage} {st}" if stage else ""), f"Deploy recorded · {lane} {rel}" + (f" {stage} {st}" if stage else ""))
 
 
+def ask_cmd(session, args):
+    """hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]
+    Puts one question to the user in .hivemux/questions.md the one way the Board tab reads it: the heading, the question, the choices
+    (A. name — reason), the files and links. Roles used to write this by hand, each in its own form, and the page missed some.
+    사용자에게 질문 하나를 .hivemux/questions.md 에 상황판이 읽는 한 가지 모양으로 올린다: 제목, 질문, 선택지 (A. 이름 — 이유),
+    파일과 링크. 역할이 직접 적었더니 모양이 제각각이라 화면이 놓치는 것이 있었다."""
+    opts, links, rec, role_id, text = [], [], "", None, []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--option", "--link", "--recommend", "--role"):
+            if i + 1 >= len(args):
+                die(tr(f"{a} 에 값이 없습니다", f"{a} needs a value"))
+            v = args[i + 1]
+            if a == "--option":
+                opts.append(v)
+            elif a == "--link":
+                links.append(v)
+            elif a == "--recommend":
+                rec = v.strip().upper()[:1]
+            else:
+                role_id = v
+            i += 2
+        else:
+            text.append(a)
+            i += 1
+    question = " ".join(text).strip()
+    if not question:
+        die(tr("질문이 비었습니다", "The question is empty"))
+    if opts and not 2 <= len(opts) <= 6:
+        die(tr("선택지는 2~6개입니다 (고를 것이 없으면 --option 없이 질문만)", "Give 2 to 6 choices (none for an open question)"))
+    if rec and (not opts or not "A" <= rec < chr(ord("A") + len(opts))):
+        die(tr("--recommend 는 선택지 글자 (A, B …) 입니다", "--recommend is a choice's letter (A, B ...)"))
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    role = next((r for r in team["role"] if r["id"] == role_id), None) if role_id else None
+    if not role:
+        pane = os.environ.get("TMUX_PANE", "")
+        rid = tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip() if pane else ""
+        role = next((r for r in team["role"] if r["id"] == rid), None)
+    if not role:
+        die(tr("어느 역할인지 알 수 없습니다 (--role <id>)", "Which role is asking? Give --role <id>"))
+    head = f"## {label(role)} \u00b7 {time.strftime('%H:%M')} (waiting for an answer)"
+    body = [head, "", question, ""]
+    for k, o in enumerate(opts):
+        letter = chr(ord("A") + k)
+        o = " ".join(o.split())
+        body.append(f"{'(recommended) ' if letter == rec else ''}{letter}. {o}")
+    if opts:
+        body.append("")
+    for l in links:
+        name, _, target = l.partition("|")
+        if not target:
+            name, target = os.path.basename(l.rstrip("/")) or l, l
+        body.append(f"[{name.strip()}]({target.strip()})")
+    if links:
+        body.append("")
+    path = os.path.join(team_dir(folder), "questions.md")
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with locked(path):
+        old = _read(path)
+        with open(path, "a" if old else "w", encoding="utf-8") as f:
+            f.write(("\n" if old and not old.endswith("\n\n") else "") + "\n".join(body) + "\n")
+    print(tr(f"질문 1개를 상황판에 올렸습니다: {head[3:]}", f"Question put on the Board: {head[3:]}"))
+
+
 def deploy_cmd(session, args):
     """hivemux team deploy <lane> <release> [<stage> [state]] [flags]"""
     flags = {"--progress": "", "--detail": "", "--note": "", "--stages": ""}
@@ -4176,6 +4244,8 @@ def main(argv):
         rename_team(session, " ".join(args))
     elif cmd == "board-done":
         print(board_done_line(*project(session)))
+    elif cmd == "ask":
+        ask_cmd(session, args)
     elif cmd == "deploy":
         deploy_cmd(session, args)
     elif cmd == "disband":
