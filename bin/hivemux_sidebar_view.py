@@ -1472,14 +1472,14 @@ def ext_rows(found, sess, d, client):
     확장 항목의 메뉴 줄. 구분선 뒤에: on / off 는 이름 앞의 ● / ○ (긴 이름은 fit() 이 끝을 자른다), 키 1~9"""
     rows, n = [], 0
     for it in found:
-        if it is None:
-            if rows and rows[-1] is not None:
-                rows.append(None)
+        if it is None:                  # between one extension's items and the next's: an empty line, not a rule (a rule is a group's edge) / 확장 사이는 선이 아니라 빈 줄 (선은 묶음의 경계)
+            if rows and rows[-1] is not None and rows[-1][1] is not None:
+                rows.append(head(""))
             continue
         n += 1
         label, state, cmd = it
         rows.append(({"on": "● ", "off": "○ "}.get(state, "") + label, str(n), lambda c=cmd: ext_run(c, sess, d, client)))
-    while rows and rows[-1] is None:
+    while rows and rows[-1][1] is None:
         rows.pop()
     return [head(tr("확장", "Extensions"))] + rows if rows else []
 
@@ -1712,6 +1712,9 @@ def draw_menu(lines, w, h):
             row(y, lambda ln: ln.put("│", edge, box).put("─" * (bw - 2), C["menu_rule"], box).put("│", edge, box))
             continue
         label, key, run = r
+        if key is None and not label:       # an empty line between groups of one section / 한 묶음 안의 빈 줄
+            row(y, lambda ln: ln.put("│", edge, box).fill(bw - 1, box).put("│", edge, box))
+            continue
         if key is None:         # a heading: its name, dim, then a thin line to the edge / 머리글: 이름을 흐리게, 가장자리까지 가는 선
             t = fit(label, bw - 6).rstrip()
             row(y, lambda ln, t=t: ln.put("│ ", edge, box).put(t, C["text3"], box, True)
