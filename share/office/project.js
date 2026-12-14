@@ -34,6 +34,7 @@
     if (list.length) draw();
     try { list = (await (await fetch('/projects', { cache: 'no-store' })).json()).projects || []; } catch (e) { return; }
     try { localStorage.setItem('hm-projects', JSON.stringify(list)); } catch (e) { /* private window / 사생활 보호 창 */ }
+    dispatchEvent(new Event('hm-projects'));
     const cur = get();
     if (list.length && !list.some(p => p.name === cur.name && (p.ssh || '') === cur.ssh)) {   // none picked yet, or it closed / 아직 고른 것이 없거나 닫혔다
       const p = list.find(p => p.team) || list[0]; set(p.name, p.ssh || ''); if (pick) pick(p.name, p.ssh || '');
@@ -88,7 +89,8 @@
       pop.innerHTML = `<input class="hm-dd-q" type="text" autocomplete="off" spellcheck="false" aria-label="${esc(ph)}" placeholder="${esc(ph)}"><div class="hm-dd-list"></div>`;
       document.body.append(pop);
       const r = btn.getBoundingClientRect();
-      pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 300)) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; pop.style.minWidth = Math.max(r.width, 260) + 'px';
+      const z = (globalThis.hmScale && hmScale.get()) || 1;     // the page is drawn at that zoom: its pixels are the screen's divided by it / 페이지가 그 배율로 그려진다: 화면 픽셀을 그것으로 나눈 것
+      pop.style.left = Math.max(8, Math.min(r.left / z, innerWidth / z - 300)) + 'px'; pop.style.top = (r.bottom / z + 4) + 'px'; pop.style.minWidth = Math.max(r.width / z, 260) + 'px';
       btn.setAttribute('aria-expanded', 'true'); drawList();
       const qi = pop.querySelector('.hm-dd-q'); qi.focus();
       qi.oninput = () => { q = qi.value; cur = 0; drawList(); };

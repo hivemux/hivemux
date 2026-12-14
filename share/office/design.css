@@ -55,8 +55,8 @@ code, .mono { font-size: 12px; }
 
 /* ── the frame: a thin rail at the left, the page beside it (share/office/shell.js builds it) / 틀: 왼쪽 얇은 막대 + 페이지 ── */
 html:not(.hm-shell) body { visibility: hidden; }       /* nothing is drawn in the old frame first / 옛 틀로 먼저 그려지지 않게 */
-.shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: 100vh; height: 100%; }
-.rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--soft); border-right: 1px solid var(--line); min-width: 0; overflow: auto; }
+.shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: calc(100vh / var(--zoom, 1)); height: 100%; }
+.rail { position: sticky; top: 0; height: calc(100vh / var(--zoom, 1)); display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--soft); border-right: 1px solid var(--line); min-width: 0; overflow: auto; }
 .rail .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 12px; font: 650 14px var(--f-mono); letter-spacing: -.01em; color: var(--fg); }
 .rail .brand img { width: 20px; height: 20px; }
 .rail .picker { display: block; margin: 0 0 10px; }
@@ -239,3 +239,24 @@ select.hm-dd-src { display: none !important; }
 html:lang(ko) .hm-dd-team::after { content: "팀"; } html:not(:lang(ko)) .hm-dd-team::after { content: "team"; }
 .hm-dd-grp { padding: 8px 8px 3px; font-size: 11px; font-weight: 650; color: var(--muted); }
 .hm-dd-none { padding: 12px; color: var(--muted); text-align: center; }
+
+/* ── the project, large, on top of every page / 프로젝트를 크게, 모든 페이지 맨 위에 ── */
+.projbar { display: flex; align-items: center; gap: 10px; padding: 18px 28px 0; min-height: 0; flex: none; }
+.projbar:empty, .projbar[hidden] { display: none; }
+.projbar .pname { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projbar .hm-chip { height: 22px; font-size: 12px; padding: 0 9px; }
+.ttl h1, h1, input.teamname { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.titlerow { padding-top: 8px; }
+.scrolled .ttl h1, .scrolled input.teamname { font-size: 16px; }
+.toprow { display: flex; align-items: center; gap: 12px; flex: none; }
+.toprow .projbar { flex: 1 1 auto; min-width: 0; }
+.toprow .strip { flex: none; padding: 18px 28px 0 0; }
+
+/* ── text size: the "Aa" button and its menu / 글자 크기: "Aa" 단추와 메뉴 ── */
+.rail .foot .hm-fs { width: 32px; height: 32px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: 650 12.5px var(--f-body); cursor: pointer; }
+.rail .foot .hm-fs:hover { background: var(--hover); color: var(--fg); }
+.hm-fsmenu { position: fixed; z-index: 1000; min-width: 170px; padding: 4px; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r2); box-shadow: var(--pop); }
+.hm-fsmenu button { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: 550 13px var(--f-body); text-align: left; cursor: pointer; }
+.hm-fsmenu button:hover { background: var(--hover); }
+.hm-fsmenu i { margin-left: auto; font-style: normal; color: var(--muted); font-size: 11.5px; }
+.hm-fsmenu button[aria-checked="true"] span::after { content: " \2713"; color: var(--accent); }

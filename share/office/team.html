@@ -6,6 +6,7 @@
 <title>hivemux team</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <script src="/theme.js"></script>
+<script src="/scale.js"></script>
 <script src="/project.js"></script>
 <style>
 /* The team page (bin/hivemux-office serves it at /team, and at /report on its Report tab): three tabs under one
@@ -800,6 +801,7 @@ function render() {
   $('#toteam').href = '/team?' + QS();
   const sel = $('#project');
   sel.setAttribute('aria-label', tr('프로젝트', 'Project'));
+  try { localStorage.setItem('hm-projects', JSON.stringify(D.projects)); dispatchEvent(new Event('hm-projects')); } catch (e) { /* private window / 사생활 보호 창 */ }
   sel.innerHTML = D.projects.map((p, i) => `<option value="${i}"${hmProject.optAttrs(p)}${same(p) ? ' selected' : ''}>${p.mac ? '⇄ ' + esc(p.mac) + ' · ' : ''}${esc(p.name)}${p.team ? ' · ' + tr('팀', 'team') : ''}${esc(hmProject.mark(p))}</option>`).join('');
   aiDraw();
   const m = $('#main'), t = team();

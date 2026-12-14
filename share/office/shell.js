@@ -22,12 +22,27 @@
     const foot = document.createElement('div'); foot.className = 'foot';
     const theme = head.querySelector('.hm-theme'); if (theme) foot.append(theme);
     const k = document.createElement('kbd'); k.textContent = '⌘K'; k.title = tr('프로젝트와 화면 찾기', 'Find a project or a page'); k.onclick = () => palette(true);
-    foot.append(k);
+    const fs = document.createElement('button'); fs.type = 'button'; fs.className = 'hm-fs'; fs.textContent = 'Aa';
+    fs.title = tr('글자 크기', 'Text size'); fs.setAttribute('aria-label', fs.title); fs.onclick = () => sizeMenu(fs);
+    foot.append(fs, k);
     if (brand) rail.append(brand);
     if (picker) rail.append(picker);
     if (nav) rail.append(nav);
     rail.append(foot);
-    const content = document.createElement('div'); content.className = 'content'; content.append(strip);
+    // the project, large: the choice is in the picker, and it should be plain which project every page is about (not on an
+    // extension's page: some are not about a project) / 프로젝트를 크게: 고르는 곳은 고르개지만, 모든 페이지가 어느 프로젝트의 것인지 분명해야 한다 (확장 페이지는 제외: 프로젝트와 무관한 것도 있다)
+    const pbar = document.createElement('div'); pbar.className = 'projbar'; pbar.hidden = location.pathname.startsWith('/x/');
+    const drawProj = () => {
+      const cur = hmProject.get(); let list = [];
+      try { list = JSON.parse(localStorage.getItem('hm-projects') || '[]'); } catch (e) { /* none yet / 아직 없다 */ }
+      const p = list.find(x => x.name === cur.name && (x.ssh || '') === cur.ssh) || { name: cur.name, marks: [] };
+      pbar.textContent = '';
+      if (!p.name) return;
+      const h = document.createElement('div'); h.className = 'pname'; h.textContent = (p.mac ? '\u21c4 ' + p.mac + ' \u00b7 ' : '') + p.name; pbar.append(h);
+      for (const m of p.marks || []) { const c = document.createElement('span'); c.className = 'hm-chip'; c.textContent = m; pbar.append(c); }
+    };
+    drawProj(); hmProject.onchange(drawProj); addEventListener('hm-projects', drawProj);
+    const content = document.createElement('div'); content.className = 'content'; const top = document.createElement('div'); top.className = 'toprow'; top.append(pbar, strip); content.append(top);
     for (const n of [...document.body.childNodes]) if (n !== head && !(n.nodeType === 1 && n.tagName === 'SCRIPT')) content.append(n);
     const shell = document.createElement('div'); shell.className = 'shell'; shell.append(rail, content);
     document.body.prepend(shell);
@@ -53,6 +68,21 @@
     const done = () => { if (--busy <= 0) { busy = 0; clearTimeout(timer); if (line) line.hidden = true; } };
     return orig(u, o).then(r => { done(); return r; }, e => { done(); throw e; });
   };
+
+  // ── text size: a small menu from the "Aa" button; the choice is hmScale's (share/office/scale.js) / 글자 크기: "Aa" 단추의 작은 메뉴. 선택은 hmScale 의 것
+  function sizeMenu(btn) {
+    const old = document.querySelector('.hm-fsmenu'); if (old) { old.remove(); return; }
+    const names = [[0.9, '작게', 'Small'], [1, '보통', 'Normal'], [1.12, '크게', 'Large'], [1.25, '더 크게', 'Larger'], [1.4, '가장 크게', 'Largest']];
+    const m = document.createElement('div'); m.className = 'hm-fsmenu'; m.setAttribute('role', 'menu');
+    const draw = () => { m.innerHTML = names.map(([v, ko, en]) => `<button type="button" role="menuitemradio" aria-checked="${hmScale.get() === v}" data-v="${v}"><span>${tr(ko, en)}</span><i>${Math.round(v * 100)}%</i></button>`).join(''); };
+    draw(); document.body.append(m);
+    const r = btn.getBoundingClientRect(), z = hmScale.get();
+    m.style.left = Math.max(8, r.left / z) + 'px'; m.style.bottom = Math.max(8, (innerHeight - r.top) / z + 6) + 'px';
+    m.onclick = e => { const b = e.target.closest('[data-v]'); if (b) { hmScale.set(+b.dataset.v); m.remove(); } };
+    const away = e => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('mousedown', away, true); } };
+    document.addEventListener('mousedown', away, true);
+    addEventListener('keydown', e => { if (e.key === 'Escape') m.remove(); }, { once: true });
+  }
 
   // ── the palette: ⌘K / Ctrl+K / "/" outside a field / 팔레트 ──
   let box = null, items = [], cur = 0, projects = [];
