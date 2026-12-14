@@ -170,3 +170,23 @@ textarea, input[type="text"]:not(.teamname), input:not([type]):not(.teamname), i
 
 .rail nav.seg.nav .navlabel { flex: none; margin: 14px 0 3px; padding: 10px 9px 0; border-top: 1px solid var(--line); min-height: 0; font-size: 11px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
 html:lang(ko) .rail nav.seg.nav .navlabel { letter-spacing: 0; }
+
+/* ── Board: a question is a quiet panel: who asked and when, the question, the choices, the answer box / 상황판: 질문은 조용한 패널 ── */
+.bd { max-width: none; gap: 28px; }
+.bq { padding: 14px 16px 16px; gap: 10px; }
+.bq .qh { gap: 8px; font-size: 12.5px; color: var(--muted); }
+.bq .qh b { color: var(--fg); font-weight: 600; }
+.bq .qt { font-size: 14px; line-height: 1.65; }
+.bq pre { font-size: 13.5px; }
+.bq textarea { background: var(--bg); border-color: var(--edge); border-radius: var(--r1); min-height: 38px; padding: 7px 10px; }
+.bq textarea:focus { background: var(--panel); border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-bg); }
+.bq .opts { gap: 4px; }
+.bq .opt { border-radius: var(--r1); border-color: var(--line); padding: 8px 12px; background: var(--panel); }
+.bq .opt:hover { background: var(--soft); border-color: var(--edge); }
+.bq .opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); box-shadow: none; }
+.bq .opt .ok { width: 22px; height: 22px; font-size: 12px; background: var(--soft2); border: 0; }
+.bq .opt[aria-pressed="true"] .ok { background: var(--accent); color: #fff; }
+.bq .opt .rec { background: var(--accent-bg); color: var(--accent); }
+.dp .drel { border-radius: var(--r2); }
+.dp .dhb, .dp .dit { border-radius: 6px; }
+.note { border-radius: var(--r1); }
