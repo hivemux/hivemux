@@ -53,9 +53,9 @@ class MenuExtensionPages(unittest.TestCase):
         got = sv.ext_all("/p")
         self.assertEqual([g[0] if g else None for g in got], ["Autopilot inbox", None, sv.tr("Docs 열기", "Open Docs")])
 
-    def test_rows_have_a_line_between_extensions_and_count_only_items(self):
+    def test_rows_of_two_extensions_follow_each_other_under_one_heading(self):
         rows = sv.ext_rows([("A: x", "on", "a"), ("A: y", "-", "b"), None, ("B: z", "off", "c")], "s", "/p", "")
-        self.assertEqual([r[0] if r else None for r in rows], [sv.tr("확장", "Extensions"), "● A: x", "A: y", "", "○ B: z"])
+        self.assertEqual([r[0] if r else None for r in rows], [sv.tr("확장", "Extensions"), "● A: x", "A: y", "○ B: z"])
         self.assertEqual([r[1] for r in rows if r and r[1] is not None], ["1", "2", "3"])
 
 

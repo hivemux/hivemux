@@ -1472,9 +1472,7 @@ def ext_rows(found, sess, d, client):
     확장 항목의 메뉴 줄. 구분선 뒤에: on / off 는 이름 앞의 ● / ○ (긴 이름은 fit() 이 끝을 자른다), 키 1~9"""
     rows, n = [], 0
     for it in found:
-        if it is None:                  # between one extension's items and the next's: an empty line, not a rule (a rule is a group's edge) / 확장 사이는 선이 아니라 빈 줄 (선은 묶음의 경계)
-            if rows and rows[-1] is not None and rows[-1][1] is not None:
-                rows.append(head(""))
+        if it is None:                  # between one extension's items and the next's: nothing, each item names its extension / 확장 사이: 아무것도 없다, 항목마다 확장 이름이 있다
             continue
         n += 1
         label, state, cmd = it
