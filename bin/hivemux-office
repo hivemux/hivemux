@@ -948,8 +948,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.page_asked()
             Handler.exts.want(wait=2.5)
             o = Handler.exts.page(m.group(1))
+            q = query(self.path)
+            proj = q.get("project", "")      # the project picked in the office, and where it is on this computer / 사무실에서 고른 프로젝트와 이 컴퓨터에서의 자리
+            folder = "" if (q.get("ssh") or not proj) else teams.folders().get(proj, "")
             return self.send(200, json.dumps({"lang": lang(), "ok": bool(o and o["page"]), "label": o["label"] if o else "",
-                                              "data": o["data"] if o else None}, ensure_ascii=False))
+                                              "data": o["data"] if o else None, "project": {"name": proj, "folder": folder}}, ensure_ascii=False))
         m = EXT_FRAME.fullmatch(path)
         if m:
             o = Handler.exts.page(m.group(1))
@@ -970,6 +973,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.page_asked()
             q = query(self.path)
             return self.send(200, json.dumps(team_state(q.get("project", ""), q.get("ssh") or None), ensure_ascii=False))
+        if path == "/projects":             # the projects to pick from (this computer's, then each connected one's), for the picker on every page / 고를 프로젝트 (이 컴퓨터, 붙어 있는 컴퓨터), 모든 페이지의 고르개용
+            out = local_team_state("")["projects"]
+            out += remote_projects()
+            return self.send(200, json.dumps({"projects": out}, ensure_ascii=False))
         if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
             q = query(self.path)
             folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
@@ -1051,7 +1058,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  [("Set-Cookie", f"hivemux-office-{port}={Handler.secret}; Path=/; HttpOnly; SameSite=Strict"),
                                   ("Content-Security-Policy", "frame-ancestors 'none'"), ("X-Frame-Options", "DENY")])
         # the office as a building / 건물로 본 사무실
-        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
+        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js", "/project.js", "/shell.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
             with open(os.path.join(SHARE, path[1:]), "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
         if path.startswith("/vendor/"):    # three.js for the 3D office, served from share/office/vendor / 3D 사무실용 three.js
@@ -1061,6 +1068,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, "{}")
             with open(full, "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
+        if path == "/design.css":         # the design of Team, Docs and the extensions' pages / 팀, 문서, 확장 페이지의 디자인
+            with open(os.path.join(SHARE, "design.css"), "rb") as f:
+                return self.send(200, f.read(), "text/css; charset=utf-8")
         # a language's table (share/lang/XX.json, read by share/office/i18n.js) / 한 언어의 표 (share/office/i18n.js 가 읽는다)
         m = re.fullmatch(r"/lang/([a-z]{2,3})\.json", path)
         if m:

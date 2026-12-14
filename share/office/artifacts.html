@@ -6,6 +6,7 @@
 <title>hivemux pages</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <script src="/theme.js"></script>
+<script src="/project.js"></script>
 <style>
 /* The pages your Claudes made (bin/hivemux-office serves it at /artifacts). HTML files of the projects, with what each
    was shared as: a click opens one, or copies the request to share it or to gather what was said on it. Artifacts:
@@ -96,12 +97,22 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
   .item { grid-template-columns: 1fr; }
   .acts { justify-content: flex-start; }
 }
+.picker { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; min-width: 0; }
+/* the project picker, with its own chevron / 프로젝트 고르기, 직접 그린 꺾쇠 */
+select.project { -webkit-appearance: none; appearance: none; min-height: 40px; max-width: 300px; min-width: 0; border: 1px solid var(--edge); border-radius: 10px;
+  background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235f6675' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center / 14px;
+  padding: 0 34px 0 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; }
+select.project:hover { border-color: var(--muted); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); } }
+:root[data-theme="dark"] select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
 </style>
+<link rel="stylesheet" href="/design.css">
 </head>
 <body>
 <header class="top">
   <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
   <nav class="seg nav" aria-label="화면"><a href="/" data-t="사무실|Office">사무실</a><a href="/team" data-t="팀|Team">팀</a><a href="/artifacts" aria-current="page" data-t="문서|Docs">문서</a></nav>
+  <label class="picker"><span data-t="프로젝트|Project">프로젝트</span><select class="project" id="project"></select></label>
 </header>
 <div class="titlerow">
   <div class="ttl"><h1 data-t="문서|Docs">문서</h1><p id="sub"></p></div>
@@ -130,7 +141,7 @@ setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cac
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let L = 'ko', D = null, ACC = '', PROJ = '', KIND = '';
+let L = 'ko', D = null, ACC = '', PROJ = hmProject.get().name, KIND = '';
 const tr = (ko, en) => hmTr(L, ko, en);   // other languages: share/office/i18n.js / 다른 언어: share/office/i18n.js
 
 function texts() {
@@ -240,7 +251,7 @@ async function load() {
   draw();
 }
 
-$('#accs').addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (b) { ACC = b.dataset.acc; draw(); } const p = e.target.closest('[data-proj]'); if (p) { PROJ = p.dataset.proj; draw(); } });
+$('#accs').addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (b) { ACC = b.dataset.acc; draw(); } const p = e.target.closest('[data-proj]'); if (p) { PROJ = p.dataset.proj; if (PROJ) hmProject.set(PROJ); draw(); } });
 $('#kinds').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { KIND = b.dataset.kind; $('#q').value = ''; draw(); } });
 $('#q').addEventListener('input', draw);
 $('#list').addEventListener('click', async e => {
@@ -261,11 +272,13 @@ $('#list').addEventListener('click', async e => {
     toast(r.ok ? tr('요청 문구를 복사했습니다. 지금 계정의 Claude 에 붙여 넣으십시오.', 'Request copied. Paste it to a Claude on the account in use.') : tr('복사하지 못했습니다.', 'Could not copy it.'));
   }
 });
+hmProject.picker($('#project'), name => { PROJ = name; if (D) draw(); });   // one choice for every page / 모든 페이지에 하나의 선택
 texts();
 addEventListener('hm-lang', () => { texts(); if (D) draw(); });   // a language's table came in / 언어 표가 왔다
 load();
 // the list again when the window comes back to the front / 창이 다시 앞에 오면 목록을 다시
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

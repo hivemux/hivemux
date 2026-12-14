@@ -6,6 +6,7 @@
 <title>hivemux team</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <script src="/theme.js"></script>
+<script src="/project.js"></script>
 <style>
 /* The team page (bin/hivemux-office serves it at /team, and at /report on its Report tab): three tabs under one
    title. Progress: the roles, the goal for the lead, the flow of work and what waits on you. Setup: the way the
@@ -554,6 +555,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
   body, .lanes .names { background: #fff; } .titlerow { border: 0; } .card, .rrow { break-inside: avoid; }
 }
 </style>
+<link rel="stylesheet" href="/design.css">
 </head>
 <body>
 <header class="top">
@@ -616,7 +618,8 @@ const q0 = new URLSearchParams(location.search);
 let last = {};
 try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-team-last') || '{}')) || {}; } catch (e) { /* private window / 사생활 보호 창 */ }
 // the tab: from the hash (#setup), and /report (old links) opens the report / 탭: 해시에서 (#setup). /report (예전 링크) 는 리포트
-const S = { project: q0.get('project') || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : last.ssh || '', date: q0.get('date') || '',
+const picked = hmProject.get();   // the project picked on any office page / 어느 사무실 페이지에서든 고른 프로젝트
+const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS.includes(last.tab) ? last.tab : 'progress',
   sel: '', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // a project of a connected computer (hivemux connect) carries it as ssh: every request goes there
@@ -630,6 +633,7 @@ const same = p => p.name === S.project && (p.ssh || '') === S.ssh;
 function url() {
   const day = S.tab === 'report' && S.date && R && !R.today ? '&date=' + S.date : '';
   history.replaceState(null, '', '/team?' + QS() + day + '#' + S.tab);
+  if (S.project) hmProject.set(S.project, S.ssh);
   if (S.project) try { localStorage.setItem('hivemux-team-last', JSON.stringify({ project: S.project, ssh: S.ssh, tab: S.tab })); } catch (e) { /* private window / 사생활 보호 창 */ }
 }
 url();
@@ -998,6 +1002,7 @@ $('#aiclose').onclick = () => { AI.open = false; aiDraw(); };
 $('#aiform').onsubmit = e => { e.preventDefault(); aiAsk($('#aiinput').value); };
 $('#aiinput').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiAsk($('#aiinput').value); } };
 $('#aiinput').oninput = e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; };
+hmProject.onchange(p => { if (D && p.name && (p.name !== S.project || p.ssh !== S.ssh) && D.projects.some(x => x.name === p.name && (x.ssh || '') === p.ssh)) { S.project = p.name; S.ssh = p.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); } });   // picked on another page / 다른 페이지에서 골랐다
 $('#project').addEventListener('change', e => { const p = D.projects[+e.target.value] || {}; S.project = p.name || ''; S.ssh = p.ssh || ''; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); });
 
 // ── no team yet: templates, the wizard and the assistant / 팀이 없을 때: 템플릿, 위저드, 도우미 ─────────────────
@@ -1230,7 +1235,7 @@ function inbox(t, items) {
     if (x.kind === 'trust') return `<div class="card item wait"><div class="ih"><span class="dot wait"></span><b>${tr('폴더 확인', 'Trust the folder')}</b></div>
       <p>${tr(`${esc(x.roles.map(r => r.name).join(', '))}이(가) 이 폴더를 신뢰할지 확인을 요청하고 있습니다. 처음 여는 폴더이기 때문입니다.`, `${esc(x.roles.map(r => r.name).join(', '))} ask whether to trust this folder, as it is opened for the first time.`)}</p>
       <code>${esc(D.project.folder)}</code><div class="iacts"><button class="btn primary" type="button" data-act="trust">${tr('이 폴더를 신뢰하고 시작', 'Trust it and start')}</button></div></div>`;
-    if (x.kind === 'q') return `<div class="card item wait"><div class="ih"><span class="dot wait"></span><b>${esc(x.q.head)}</b></div>
+    if (x.kind === 'q') return `<div class="card item wait"><div class="ih"><span class="dot wait"></span><b>${esc(String(x.q.head).replace(/\s*\(waiting for an answer\)\s*$/i, ''))}</b></div>
       <pre>${esc(x.q.body)}</pre>
       <p class="small muted">${tr(`질문한 역할의 창에 번호를 붙여 답변하십시오. 해당 역할이 불분명하면 리드(${esc(lead.name || '')})에게 답변하십시오.`, `Answer in the window of the role that asked, citing the number. If unsure which role asked, answer the lead (${esc(lead.name || '')}).`)}</p>
       <div class="iacts">${(x.r || lead).pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc((x.r || lead).pane)}">${tr(`${esc((x.r || lead).name)} 창에서 답하기`, `Answer in ${esc((x.r || lead).name)}'s window`)}</button>` : ''}
@@ -1946,5 +1951,6 @@ function ask(title, text, okLabel, onOk, value) {
 // /team?project=…&wizard=1 opens the wizard right away / 위저드를 바로 연다
 load().then(() => { if (q0.get('wizard') && D && !team()) openWizard(); });
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>

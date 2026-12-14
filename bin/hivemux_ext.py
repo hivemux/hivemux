@@ -63,7 +63,7 @@ def pages(folder, wait=WAIT):
 # and answers with one JSON object, every key optional:
 #   label    the name of its page in the office's nav (Office, Team, Docs, ...)
 #   page     an HTML file of its own, shown under that nav in a sandboxed frame: its scripts run, but with no origin
-#            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark} by
+#            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark, project: {name, folder}, tokens: {"--bg": ...}} by
 #            postMessage when it opens and whenever the office asks again
 #   data     anything, handed to the page as it is
 # A page cannot call anything itself (no origin, no network). To do something (answer a question in an inbox, switch a

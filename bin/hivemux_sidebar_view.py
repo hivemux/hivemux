@@ -805,7 +805,7 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
     # 사이드바가 좁으면 말을 줄이고, 그래도 좁으면 뺀다
     hd = L().put("  Claude", C["text"], bold=True).put(f"  {len(items)}", C["text3"])
     global OFFICE_BTN
-    btn, OFFICE_BTN = tr(" 사무실 ", " office "), None
+    btn, OFFICE_BTN = (tr(" 여는 중… ", " opening… ") if time.time() < OPENING_UNTIL else tr(" 사무실 ", " office ")), None
     x0 = w - 2 - width(btn)
     n_done = sum(1 for p in items if p["@claude_state"] == "done")
     counts = [(n, st) for n, st in ((n_wait, "wait"), (n_run, "run"), (n_shell, "shell"), (n_done, "done")) if n]
@@ -1273,8 +1273,19 @@ def rename(pid):
     tmux("run-shell", "-b", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-rename") + f" prompt {pid} '{client}'")
 
 
+OPENING_UNTIL = 0.0   # the office button says "opening" until then, and a press meanwhile is not sent again / 그때까지 버튼이 "여는 중" 이고, 그동안의 또 누름은 보내지 않는다
+OPENING_FOR = 8.0
+
+
 def office():
-    """Open the bee office window (bin/hivemux-office) for the screen that asked / 요청한 화면을 위해 벌 사무실 창을 연다"""
+    """Open the bee office window (bin/hivemux-office) for the screen that asked. It can take seconds (a server to start,
+    the window to build): the button says so, and presses meanwhile are ignored (people kept pressing)
+    요청한 화면을 위해 벌 사무실 창을 연다. 몇 초 걸릴 수 있다 (서버를 띄우고 창을 만든다): 버튼이 그렇다고 알리고,
+    그동안의 누름은 무시한다 (계속 눌렀다)"""
+    global OPENING_UNTIL
+    if time.time() < OPENING_UNTIL:
+        return
+    OPENING_UNTIL = time.time() + OPENING_FOR
     sess = tmux("display", "-p", "-t", ME, "#{session_name}").strip()
     bg_run(os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-office"), "--client", active_client(sess))
 
@@ -2252,6 +2263,7 @@ def main():
     board_blink = False
     REMOTE_ON = False
     dirty, motion = True, Motion()   # something may look different / 다르게 보일 수 있음
+    was_opening = False
 
     def poll_once(scroll_now):
         """One poll: the panes, the settings, and the checks that read panes' screens (on the poller thread)
@@ -2409,7 +2421,9 @@ def main():
                 continue
             animating = visible and ANIM and any(look_of(p) == "run" for p in items)
             # drawn between changes: the cells that move only (Motion) / 바뀐 것이 없는 동안: 움직이는 칸만 (Motion)
-            if not dirty and got is None and prev is not None and not (woke or resized[0] or MENU or DRAG or scrolled or PENDING):
+            opening = time.time() < OPENING_UNTIL
+            opening_flip, was_opening = opening != was_opening, opening
+            if not dirty and got is None and prev is not None and not (woke or resized[0] or MENU or DRAG or scrolled or PENDING or opening_flip):
                 moves = motion.frame(time.time()) if animating else ""
                 if moves:
                     out.write(moves)

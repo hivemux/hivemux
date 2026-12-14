@@ -1,0 +1,152 @@
+/* The office's design (Team, Docs, an extension's page; not the bee office): one set of colours, type and parts, loaded
+   last in each page so it takes over the page's own tokens. Calm and dense: the menu steps back (a thin rail at the
+   left), the work stands forward; a hairline for every edge, one accent, colour only for state.
+   Proposal and reasoning: docs/pages/office-redesign.html.
+   사무실의 디자인 (팀, 문서, 확장의 페이지. 벌 사무실은 아님): 색, 글자, 부품 하나. 각 페이지 맨 끝에서 읽어 페이지 자신의
+   토큰을 이어받는다. 차분하고 촘촘하게: 메뉴는 물러나고 (왼쪽 얇은 막대) 일이 앞에 선다. 모든 가장자리는 헤어라인, 강조색
+   하나, 색은 상태에만. 제안과 이유: docs/pages/office-redesign.html. */
+
+/* ── tokens: light, dark by the Mac or by choice (share/office/theme.js) / 토큰: 밝게, 어둡게 (Mac 따라 또는 선택) ── */
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --soft: #f4f4f1; --soft2: #efefeb; --hover: #ecece8;
+  --line: rgba(24,24,16,.09); --line2: rgba(24,24,16,.06); --edge: rgba(24,24,16,.17);
+  --fg: #191916; --fg2: #50504a; --muted: #6e6e66;
+  --accent: #2f5fe0; --accent-bg: rgba(47,95,224,.09); --focus: #2f5fe0;
+  --run: #2f6fe0; --run-fg: #2556b8; --run-bg: rgba(47,111,224,.10); --run-solid: #2f6fe0;
+  --wait: #c47a00; --wait-fg: #8f5800; --wait-bg: rgba(220,140,0,.13);
+  --done: #138a5a; --done-fg: #0f6e48; --done-bg: rgba(19,138,90,.11); --sleep: #9a9a92; --sleep-bar: #d2d2cb;
+  --alert: #c4361f; --alert-line: rgba(196,54,31,.35); --near: #d99a00; --over: #d9822b;
+  --honey: #f2b632; --honey-bg: rgba(242,182,50,.12);
+  --code-bg: #191916; --code-fg: #ecece6; --btn: #191916; --btn-fg: #ffffff;
+  --shade: rgba(24,24,16,.06); --pop: 0 1px 2px rgba(24,24,16,.05), 0 8px 24px -8px rgba(24,24,16,.14);
+  --f-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --f-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --r1: 8px; --r2: 12px; --rail: 212px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111110; --panel: #181816; --soft: #1d1d1a; --soft2: #252522; --hover: #2a2a26;
+  --line: rgba(255,255,240,.09); --line2: rgba(255,255,240,.05); --edge: rgba(255,255,240,.18);
+  --fg: #ecece6; --fg2: #b4b4aa; --muted: #9a9a90;
+  --accent: #7fa2ff; --accent-bg: rgba(127,162,255,.13); --focus: #7fa2ff;
+  --run: #6ea0ff; --run-fg: #9bbcff; --run-bg: rgba(110,160,255,.14); --run-solid: #2f67d0;
+  --wait: #f0b24a; --wait-fg: #f5c46a; --wait-bg: rgba(240,178,74,.14);
+  --done: #4fd09a; --done-fg: #74dcb0; --done-bg: rgba(79,208,154,.13); --sleep: #86867d; --sleep-bar: #4a4a44;
+  --alert: #ff8f7a; --alert-line: rgba(255,143,122,.35); --near: #e8b33a; --over: #f08a4b; --honey-bg: rgba(242,182,50,.12);
+  --code-bg: #0c0c0b; --code-fg: #ecece6; --btn: #ecece6; --btn-fg: #141412;
+  --shade: rgba(0,0,0,.4); --pop: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px -8px rgba(0,0,0,.6); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111110; --panel: #181816; --soft: #1d1d1a; --soft2: #252522; --hover: #2a2a26;
+  --line: rgba(255,255,240,.09); --line2: rgba(255,255,240,.05); --edge: rgba(255,255,240,.18);
+  --fg: #ecece6; --fg2: #b4b4aa; --muted: #9a9a90;
+  --accent: #7fa2ff; --accent-bg: rgba(127,162,255,.13); --focus: #7fa2ff;
+  --run: #6ea0ff; --run-fg: #9bbcff; --run-bg: rgba(110,160,255,.14); --run-solid: #2f67d0;
+  --wait: #f0b24a; --wait-fg: #f5c46a; --wait-bg: rgba(240,178,74,.14);
+  --done: #4fd09a; --done-fg: #74dcb0; --done-bg: rgba(79,208,154,.13); --sleep: #86867d; --sleep-bar: #4a4a44;
+  --alert: #ff8f7a; --alert-line: rgba(255,143,122,.35); --near: #e8b33a; --over: #f08a4b; --honey-bg: rgba(242,182,50,.12);
+  --code-bg: #0c0c0b; --code-fg: #ecece6; --btn: #ecece6; --btn-fg: #141412;
+  --shade: rgba(0,0,0,.4); --pop: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px -8px rgba(0,0,0,.6); color-scheme: dark }
+
+html { -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--fg); font: 13.5px/1.55 var(--f-body); font-feature-settings: "tnum"; letter-spacing: 0; }
+a { color: var(--accent); }
+::selection { background: var(--accent-bg); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-size: 12px; }
+
+/* ── the frame: a thin rail at the left, the page beside it (share/office/shell.js builds it) / 틀: 왼쪽 얇은 막대 + 페이지 ── */
+html:not(.hm-shell) body { visibility: hidden; }       /* nothing is drawn in the old frame first / 옛 틀로 먼저 그려지지 않게 */
+.shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: 100vh; height: 100%; }
+.rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--soft); border-right: 1px solid var(--line); min-width: 0; overflow: auto; }
+.rail .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 12px; font: 650 14px var(--f-mono); letter-spacing: -.01em; color: var(--fg); }
+.rail .brand img { width: 20px; height: 20px; }
+.rail .picker { display: block; margin: 0 0 10px; }
+.rail .picker > span { display: none; }
+.rail select.project { width: 100%; max-width: none; min-height: 34px; font-size: 13px; font-weight: 600; border-radius: var(--r1); border-color: var(--line); background-color: var(--panel); }
+.rail nav.seg.nav { display: flex; flex-direction: column; gap: 1px; padding: 0; background: none; border-radius: 0; }
+.rail nav.seg.nav > * { flex: none; justify-content: flex-start; gap: 10px; min-height: 34px; padding: 0 9px; border-radius: 7px; background: none; box-shadow: none; color: var(--fg2); font-size: 13.5px; font-weight: 550; }
+.rail nav.seg.nav > *:hover { background: var(--hover); color: var(--fg); }
+.rail nav.seg.nav > [aria-current] { background: var(--panel); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+.rail nav.seg.nav > *::before { content: ""; width: 16px; height: 16px; flex: none; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 4v10l-7 4-7-4V7z'/%3E%3C/svg%3E"); }
+.rail nav.seg.nav > a[href="/"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
+.rail nav.seg.nav > a[href^="/team"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.2'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Cpath d='M16 5.5a3 3 0 0 1 0 5.6M18 14.2c1.8.8 3 2.6 3 4.8'/%3E%3C/svg%3E"); }
+.rail nav.seg.nav > a[href="/artifacts"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l5 5v13H7z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M10 13h6M10 17h6'/%3E%3C/svg%3E"); }
+.rail nav.seg.nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.rail .foot { margin-top: auto; display: flex; align-items: center; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rail .foot .hm-theme { margin: 0; width: 32px; height: 32px; border: 0; border-radius: 7px; background: none; color: var(--muted); }
+.rail .foot .hm-theme:hover { background: var(--hover); color: var(--fg); }
+.rail .foot kbd { margin-left: auto; font: 11px var(--f-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; background: var(--panel); cursor: pointer; }
+.content { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.strip { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 28px 0; min-height: 0; flex: none; }
+.strip:empty, .strip:not(:has(*)) { display: none; }
+.strip .chips { gap: 6px; }
+@media (max-width: 820px) {
+  .shell { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .rail .brand { padding: 0 6px; } .rail .picker { margin: 0; flex: 1 1 160px; }
+  .rail nav.seg.nav { flex-direction: row; flex-wrap: wrap; } .rail .foot { margin: 0 0 0 auto; padding: 0; border: 0; }
+}
+
+/* ── type / 글자 ── */
+.ttl h1, h1 { font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.3; }
+input.teamname { font: 650 20px/1.3 var(--f-body); letter-spacing: -.015em; }
+.ttl p { font-size: 13px; margin-top: 2px; }
+.sec, h2.sec { font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+html:lang(ko) .sec { letter-spacing: .02em; text-transform: none; font-size: 12px; }
+
+/* ── the title row and its tabs: an underline, no sticky paper / 제목 줄과 탭: 밑줄, 고정되는 종이 없음 ── */
+.titlerow { position: static !important; box-shadow: none !important; clip-path: none !important; padding: 18px 28px 0; border-bottom: 1px solid var(--line); background: none; max-width: none; margin: 0; align-items: flex-end; }
+.scrolled .titlerow { padding-top: 18px; } .scrolled .ttl p { display: block; } .scrolled .ttl h1, .scrolled input.teamname { font-size: 20px; }
+.tabs { gap: 2px; }
+.tab { min-height: 38px; padding: 0 12px; font-size: 13.5px; font-weight: 550; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--fg); }
+main { max-width: none; padding: 20px 28px 48px; }
+
+/* ── parts / 부품 ── */
+.btn { min-height: 34px; padding: 0 13px; border-radius: var(--r1); border: 1px solid var(--edge); background: var(--panel); font-size: 13px; font-weight: 600; box-shadow: none; }
+.btn:hover { background: var(--soft); border-color: var(--edge); }
+.btn.primary { background: var(--btn); color: var(--btn-fg); border-color: var(--btn); } .btn.primary:hover { background: var(--btn); opacity: .88; }
+.btn.small { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.btn.sq { width: 34px; } .btn.danger { color: var(--alert); border-color: var(--alert-line); }
+.card { border-radius: var(--r2); border-color: var(--line); box-shadow: none; }
+.seg { background: var(--soft2); border-radius: var(--r1); padding: 2px; }
+.seg > * { min-height: 32px; border-radius: 6px; font-size: 13px; font-weight: 550; }
+.seg > [aria-pressed="true"], .seg > [aria-current] { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+input, textarea, select { border-radius: var(--r1); }
+textarea, input[type="text"]:not(.teamname), input:not([type]):not(.teamname), input[type="search"], select { border-color: var(--edge); background-color: var(--panel); }
+.chip { height: 22px; padding: 0 9px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+.chip.wait { background: var(--wait-bg); color: var(--wait-fg); } .chip.run { background: var(--run-bg); color: var(--run-fg); }
+.starters button { background: var(--soft); border-color: var(--line); border-radius: 99px; min-height: 30px; font-weight: 550; }
+.steps li { border-radius: var(--r1); min-height: 38px; }
+.ctxbar { height: 4px; }
+.modal, .qp, [role="dialog"] { border-radius: var(--r2); box-shadow: var(--pop); }
+#toast, .toast { border-radius: 9px; box-shadow: var(--pop); }
+
+/* ── lists, not cards: the roles on Progress are one list, a row each / 카드 대신 목록: 진행의 역할은 한 목록, 줄 하나씩 ── */
+#p-roles { gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); overflow: hidden; }
+#p-roles .role { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 14px; gap: 5px; }
+#p-roles .role:last-child { border-bottom: 0; }
+#p-roles .role:hover { background: var(--soft); }
+#p-roles .role.wait { box-shadow: inset 2px 0 0 var(--wait); }
+#p-roles .rh b { font-size: 13.5px; font-weight: 600; }
+#p-roles .st { font-size: 11.5px; font-weight: 600; padding: 0 8px; height: 20px; display: inline-flex; align-items: center; border-radius: 99px; background: var(--soft2); }
+#p-roles .st.run { background: var(--run-bg); } #p-roles .st.wait { background: var(--wait-bg); } #p-roles .st.done { background: var(--done-bg); }
+#p-roles .ctxline { font-size: 11px; }
+
+/* with the rail the page has 212px less: the three columns of Progress become two earlier / 막대 때문에 페이지가 212px 좁다: 진행의 세 열이 더 일찍 둘이 된다 */
+@media (max-width: 1420px) and (min-width: 821px) { .prog { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); grid-template-areas: "roles inbox" "roles main"; } }   /* what waits for you first / 나를 기다리는 것이 먼저 */
+@media (max-width: 980px) and (min-width: 821px) { .prog { grid-template-columns: minmax(0, 1fr); grid-template-areas: "inbox" "main" "roles"; } }
+
+/* ── Docs: the filter chips are a light row of pills (the rail picks the project), the files a list with small buttons / 문서: 필터는 가벼운 알약 줄 (프로젝트는 막대가 고른다), 파일은 작은 단추의 목록 ── */
+#accs.seg { background: none; padding: 0; gap: 6px; flex-wrap: wrap; border-radius: 0; }
+#accs.seg > * { flex: none; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); font-size: 12px; font-weight: 550; color: var(--fg2); }
+#accs.seg > *:hover { background: var(--soft); }
+#accs.seg > [aria-pressed="true"] { background: var(--btn); color: var(--btn-fg); border-color: var(--btn); box-shadow: none; }
+#accs.seg .n { opacity: .6; margin-left: 4px; }
+.item { padding: 11px 16px; gap: 2px 16px; }
+.item:hover { background: var(--soft); }
+.item .btn { min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.item h3, .item .ttl { font-size: 13.5px; font-weight: 600; }
+.list { border-radius: var(--r2); }
+.title { font-size: 13.5px; font-weight: 600; }
+.meta { font-size: 12px; }
+.search { min-height: 36px; border-radius: var(--r1); border-color: var(--edge); }

@@ -43,16 +43,27 @@ html:lang(ko) body { word-break: keep-all; }
 iframe { flex: 1; width: 100%; border: 0; display: block; background: transparent; }
 .empty { margin: 48px auto; max-width: 520px; padding: 0 28px; color: var(--muted); text-align: center; }
 @media (max-width: 640px) { .top { padding: 10px 16px; } }
+.picker { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; min-width: 0; }
+/* the project picker, with its own chevron / 프로젝트 고르기, 직접 그린 꺾쇠 */
+select.project { -webkit-appearance: none; appearance: none; min-height: 40px; max-width: 300px; min-width: 0; border: 1px solid var(--edge); border-radius: 10px;
+  background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235f6675' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center / 14px;
+  padding: 0 34px 0 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; }
+select.project:hover { border-color: var(--muted); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); } }
+:root[data-theme="dark"] select.project { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a39d90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
 </style>
+<link rel="stylesheet" href="/design.css">
 </head>
 <body>
 <header class="top">
   <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
   <nav class="seg nav" aria-label="화면"><a href="/" data-t="사무실|Office">사무실</a><a href="/team" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
+  <label class="picker"><span data-t="프로젝트|Project">프로젝트</span><select class="project" id="project"></select></label>
 </header>
 <iframe id="frame" sandbox="allow-scripts" title=""></iframe>
 <p class="empty" id="none" hidden></p>
 <script src="/i18n.js"></script>
+<script src="/project.js"></script>
 <script src="/ext.js"></script>
 <script>
 'use strict';
@@ -71,10 +82,15 @@ function words() {
   document.querySelector('nav.nav').setAttribute('aria-label', tr('화면', 'Screens'));
 }
 // the frame is handed the data with '*': a sandboxed frame has no origin to name / 샌드박스 프레임은 이름 댈 출처가 없어 '*' 로 건넨다
-const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: hmTheme.dark() }, '*'); };
+// the office's design tokens (share/office/design.css), by name, so the page can draw in the same colours and type
+// 사무실의 디자인 토큰 (share/office/design.css). 이름과 값으로, 페이지가 같은 색과 글자로 그릴 수 있게
+const TOKENS = ['--bg', '--panel', '--soft', '--soft2', '--hover', '--line', '--line2', '--edge', '--fg', '--fg2', '--muted', '--accent', '--accent-bg', '--run', '--run-fg', '--run-bg',
+  '--wait', '--wait-fg', '--wait-bg', '--done', '--done-fg', '--done-bg', '--alert', '--alert-line', '--btn', '--btn-fg', '--code-bg', '--code-fg', '--f-body', '--f-mono', '--r1', '--r2'];
+const tokens = () => { const cs = getComputedStyle(document.documentElement), o = {}; for (const k of TOKENS) o[k] = cs.getPropertyValue(k).trim(); return o; };
+const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: hmTheme.dark(), project: last.project, tokens: tokens() }, '*'); };
 async function load() {
   let d;
-  try { d = await (await fetch(`/x/${NAME}/data`, { cache: 'no-store' })).json(); } catch (e) { return; }
+  try { d = await (await fetch(`/x/${NAME}/data?project=${encodeURIComponent(hmProject.get().name)}${hmProject.get().ssh ? '&ssh=' + encodeURIComponent(hmProject.get().ssh) : ''}`, { cache: 'no-store' })).json(); } catch (e) { return; }
   if (d.lang && d.lang !== L) { L = d.lang; words(); }
   if (!d.ok) {
     frame.hidden = true; $('#none').hidden = false;
@@ -100,11 +116,13 @@ addEventListener('message', async e => {
 });
 addEventListener('hm-theme', hand);   // the office's colours changed (share/office/theme.js) / 사무실 색이 바뀌었다
 addEventListener('hm-lang', words);
+hmProject.picker($('#project'), load);   // one choice for every page: picked here or elsewhere, load follows / 모든 페이지에 하나의 선택: 여기서든 다른 곳에서든 골라지면 load 가 따른다
 words(); load();
 setInterval(() => { if (!document.hidden) load(); }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 // a page sent here (hivemux-office --team) / 여기로 보낸 페이지
 setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
 </script>
+<script src="/shell.js"></script>
 </body>
 </html>
