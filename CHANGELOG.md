@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.1.120 — 2026-12-14
+
+- The team page, Docs and the extensions' pages share one new look and one frame: a thin rail at the left with a single
+  project picker (our own dropdown: search, team tag, the projects an extension works on, grouped by Mac), the menu,
+  the project's name large on top, and a command palette on ⌘K. The project is picked once for all of them. Pages
+  keep their rail and menu entries when you move between them, and a thin line shows a slow request.
+- Text size ("Aa" in the rail, five steps) for all reading pages, extension pages too. Text boxes grow with their text.
+- Docs: one project at a time, by day. The Board's choices become buttons however a role wrote them ((a), A:, **A**),
+  and `hivemux team ask` puts a question on the Board in one form (roles use it instead of writing questions.md).
+- Extensions: the office hands each extension page the design tokens and the picked project, adds its own colours to the
+  page, and lets the page call its extension (`act`). An extension answers `marks` to show beside a project in the
+  pickers (Autopilot on). Calls to extensions carry HIVEMUX_LANG. Extension names stay English in every language.
+- A server left running from before an update is replaced on the next open.
+- The sidebar's right-click menu is in groups under small headings (this project or Claude, open, app, extensions,
+  updates and help); extensions are asked about the project's real folder (after a tmux restart every session's path
+  was the home folder), and a page an extension already has an item for is not offered twice. The office button says
+  "opening" while it opens; a finished task no longer turns "idle" at once when another terminal keeps a stale focus flag.
+
 ## 0.1.119 — 2026-12-13
 
 - A team no longer vanishes from the team page after tmux restarts: a project's folder is kept in a file
