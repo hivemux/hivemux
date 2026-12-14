@@ -55,8 +55,8 @@ class MenuExtensionPages(unittest.TestCase):
 
     def test_rows_have_a_line_between_extensions_and_count_only_items(self):
         rows = sv.ext_rows([("A: x", "on", "a"), ("A: y", "-", "b"), None, ("B: z", "off", "c")], "s", "/p", "")
-        self.assertEqual([r[0] if r else None for r in rows], ["● A: x", "A: y", None, "○ B: z", None])
-        self.assertEqual([r[1] for r in rows if r], ["1", "2", "3"])
+        self.assertEqual([r[0] if r else None for r in rows], [sv.tr("확장", "Extensions"), "● A: x", "A: y", None, "○ B: z"])
+        self.assertEqual([r[1] for r in rows if r and r[1] is not None], ["1", "2", "3"])
 
 
 if __name__ == "__main__":

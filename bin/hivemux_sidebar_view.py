@@ -1461,6 +1461,11 @@ def ext_run(cmd, sess, d, client):
         bg_run("sh", "-c", cmd.replace("#", "##"))
 
 
+def head(title):
+    """A menu row that is a small heading: no key (None), nothing to run, not chosen / 작은 머리글인 메뉴 줄: 키도 실행할 것도 없고 고르지 않는다"""
+    return (title, None, None)
+
+
 def ext_rows(found, sess, d, client):
     """Menu rows for the extensions' items, after a separator: on / off as ● / ○ before the label (fit() cuts the end
     of a long label), keys 1 to 9
@@ -1476,7 +1481,7 @@ def ext_rows(found, sess, d, client):
         rows.append(({"on": "● ", "off": "○ "}.get(state, "") + label, str(n), lambda c=cmd: ext_run(c, sess, d, client)))
     while rows and rows[-1] is None:
         rows.pop()
-    return rows + [None] if rows else []
+    return [head(tr("확장", "Extensions"))] + rows if rows else []
 
 
 def ext_merge():
@@ -1514,31 +1519,37 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
     ext_at = None
     shift = os.path.join(here, "hivemux-shift")
     home = {p["pane_id"] for p in homes}
+    # The menu is in groups, each under a small heading: what this Claude or project can do (the risky one last), where
+    # to go, the app, the extensions', updates and help. The letters stay as they were.
+    # 메뉴는 작은 머리글 아래 묶음으로: 이 Claude 나 프로젝트에 할 수 있는 일 (위험한 것은 맨 끝), 열 곳, 앱, 확장, 업데이트와 도움.
+    # 단축 글자는 그대로
     if pid in home:                     # a Claude at home: only back to work / 집에 간 Claude: 출근만
-        rows += [(tr("출근", "Clock in"), "i", lambda: clock_in(pid)),
+        rows += [head(tr("이 Claude", "This Claude")),
+                 (tr("출근", "Clock in"), "i", lambda: clock_in(pid)),
                  (tr("이동", "Go to"), "g", lambda: goto(pid)),
-                 (tr("Claude 닫기…", "Close Claude…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-claude"), pid, client)),
-                 None]
+                 (tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)),
+                 (tr("Claude 닫기…", "Close Claude…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-claude"), pid, client))]
     elif pid:
-        rows += [(tr("이동", "Go to"), "g", lambda: goto(pid)),
+        rows += [head(tr("이 Claude", "This Claude")),
+                 (tr("이동", "Go to"), "g", lambda: goto(pid)),
+                 (tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)),
                  (tr("이름 바꾸기…", "Rename…"), "r", lambda: rename(pid)),
-                 None,
                  # out of the Claude app and claude.ai, for an account shared with others (bin/hivemux-account hide)
                  # Claude 앱과 claude.ai 에서 숨기기. 같이 쓰는 계정에 (bin/hivemux-account hide)
                  (tr("앱에 보이기", "Show in the Claude app") if pane_hidden(pid) else tr("앱에서 숨기기", "Hide from the Claude app"), "d",
                   lambda: bg_run(os.path.join(here, "hivemux-account"), "hide", "--pane", pid, "off" if pane_hidden(pid) else "on")),
                  (tr("위로 옮기기", "Move up"), "k", lambda: bg_run(os.path.join(here, "hivemux-order"), "step", "up", pid)),
-                 (tr("아래로 옮기기", "Move down"), "j", lambda: bg_run(os.path.join(here, "hivemux-order"), "step", "down", pid)),
-                 None]
+                 (tr("아래로 옮기기", "Move down"), "j", lambda: bg_run(os.path.join(here, "hivemux-order"), "step", "down", pid))]
         # this Claude alone: the rest work on / 이 Claude 만: 나머지는 계속 일한다
         if not next((p for p in items if p["pane_id"] == pid and p["@claude_offwork"]), None):
-            rows[-1:-1] = [(tr("이 Claude 퇴근…", "Clock this Claude out…"), "h", lambda: bg_run(shift, "--popup", "off", client, "--pane", pid))]
-        rows[-1:-1] = [(tr("Claude 닫기…", "Close Claude…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-claude"), pid, client))]
+            rows.append((tr("이 Claude 퇴근…", "Clock this Claude out…"), "h", lambda: bg_run(shift, "--popup", "off", client, "--pane", pid)))
+        rows.append((tr("Claude 닫기…", "Close Claude…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-claude"), pid, client)))
     elif not empty:                     # project name row / 프로젝트 이름 줄
-        rows += [(tr("이름 바꾸기…", "Rename…"), "r", lambda: bg_run(os.path.join(here, "hivemux-rename-project"), "prompt", sess, client)),
+        rows += [head(tr("이 프로젝트", "This project")),
                  # the team page of the bee office window (bin/hivemux-team) / 벌 사무실 창의 팀 화면 (bin/hivemux-team)
                  (tr("팀…", "Team…"), "m", lambda: bg_run(os.path.join(here, "hivemux-office"), "--team", sess, "--client", client)),
-                 (tr("프로젝트 닫기…", "Close project…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-project"), sess, client)),
+                 (tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)),
+                 (tr("이름 바꾸기…", "Rename…"), "r", lambda: bg_run(os.path.join(here, "hivemux-rename-project"), "prompt", sess, client)),
                  # this project on its own Claude account (bin/hivemux-account) / 이 프로젝트만 다른 Claude 계정으로 (bin/hivemux-account)
                  (tr("이 프로젝트 계정…", "Account for this project…"), "e", lambda: bg_run(os.path.join(here, "hivemux-account"), "--popup", client, "-s", sess)),
                  (tr("이 프로젝트 앱에 보이기", "Show this project in the Claude app") if project_hidden(sess) else tr("이 프로젝트 앱에서 숨기기", "Hide this project from the Claude app"), "d",
@@ -1548,30 +1559,34 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
             rows.append((tr("이 프로젝트 퇴근…", "Clock this project out…"), "h", lambda: bg_run(shift, "--popup", "off", client, "--project", sess)))
         if any(p["session_name"] == sess for p in homes):
             rows.append((tr("이 프로젝트 출근", "Clock this project in"), "i", lambda: bg_run(shift, "on", "--project", sess)))
-        rows.append(None)
-        ext_at = len(rows)              # the extensions' items go here (ext_items) / 확장 항목은 여기에 (ext_items)
-    if not empty:
-        rows.append((tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)))
-    rows.append((tr("새 프로젝트…", "New project…"), "p", lambda: bg_run(os.path.join(here, "hm"), "--ask", client, d)))
-    rows += [None, (tr("경로 열기…", "Open path…"), "o", lambda: bg_run(os.path.join(here, "hivemux-open"), pid or ME, client)),
-             (tr("포트 목록…", "Ports…"), "t", lambda: bg_run(os.path.join(here, "hivemux-ports"), "--pick", client)),
+        rows.append((tr("프로젝트 닫기…", "Close project…"), "x", lambda: bg_run(os.path.join(here, "hivemux-close-project"), sess, client)))
+    # where to go / 열 곳
+    rows += [head(tr("열기", "Open")),
              (tr("벌 사무실", "Bee office"), "b", office),
              # the pages the Claudes made: HTML files, and artifacts with each one's account (bin/hivemux-artifacts) / 만든 페이지: HTML 파일, 아티팩트와 그 계정
-             (tr("문서…", "Docs…"), "f", lambda: bg_run(os.path.join(here, "hivemux-office"), "--artifacts"))]
+             (tr("문서…", "Docs…"), "f", lambda: bg_run(os.path.join(here, "hivemux-office"), "--artifacts")),
+             (tr("경로 열기…", "Open path…"), "o", lambda: bg_run(os.path.join(here, "hivemux-open"), pid or ME, client)),
+             (tr("포트 목록…", "Ports…"), "t", lambda: bg_run(os.path.join(here, "hivemux-ports"), "--pick", client))]
+    # the app: not about this project / 앱: 이 프로젝트의 일이 아니다
+    rows += [head(tr("앱", "App")),
+             (tr("새 프로젝트…", "New project…"), "p", lambda: bg_run(os.path.join(here, "hm"), "--ask", client, d))]
     # everyone at once: only from empty space, so it never reads as this card's or this project's
     # 모두 한꺼번에: 빈 곳에서만. 이 카드나 이 프로젝트만의 일로 읽히지 않게
     if empty and (clocked_out() or homes):
         rows.append((tr("모두 출근하기…", "Clock everyone in…"), "i", lambda: bg_run(shift, "--popup", "on", client)))
     if empty and not clocked_out() and items:
         rows.append((tr("모두 퇴근하기…", "Clock everyone out…"), "h", lambda: bg_run(shift, "--popup", "off", client)))
-    rows += [(tr("Claude 업데이트…", "Update Claude…"), "u", lambda: bg_run(os.path.join(here, "hivemux-claude-update"), "--popup", client)),
-             (tr(f"hivemux 업데이트 ({update_new()})…", f"Update hivemux ({update_new()})…") if update_new() else tr("hivemux 업데이트…", "Update hivemux…"),
-              "v", lambda: bg_run(os.path.join(here, "hivemux-update"), "--popup", client)),
-             (tr("계정 전환…", "Switch account…"), "a", lambda: bg_run(os.path.join(here, "hivemux-account"), "--popup", client)),
-             None, (tr("원격 연결…", "Connect to…"), "c", lambda: bg_run(os.path.join(here, "hivemux-connect"), "--pick", client)),
+    rows += [(tr("계정 전환…", "Switch account…"), "a", lambda: bg_run(os.path.join(here, "hivemux-account"), "--popup", client)),
+             (tr("원격 연결…", "Connect to…"), "c", lambda: bg_run(os.path.join(here, "hivemux-connect"), "--pick", client)),
              # narrow / medium / wide in one go: no drag over a slow connection / 좁게 / 보통 / 넓게를 한 번에: 느린 연결에서 끌지 않고
              (tr("사이드바 폭…", "Sidebar width…"), "w", lambda: bg_run(os.path.join(here, "hivemux-settings"), client, "width")),
-             (tr("설정…", "Settings…"), "s", lambda: bg_run(os.path.join(here, "hivemux-settings"), client)),
+             (tr("설정…", "Settings…"), "s", lambda: bg_run(os.path.join(here, "hivemux-settings"), client))]
+    if not empty and not pid:           # a project's menu, not a card's / 프로젝트 메뉴만. 카드 메뉴는 아니다
+        ext_at = len(rows)              # the extensions' items go here, after the app's (ext_items) / 확장 항목은 앱 다음에 (ext_items)
+    rows += [head(tr("업데이트·도움", "Updates and help")),
+             (tr("Claude 업데이트…", "Update Claude…"), "u", lambda: bg_run(os.path.join(here, "hivemux-claude-update"), "--popup", client)),
+             (tr(f"hivemux 업데이트 ({update_new()})…", f"Update hivemux ({update_new()})…") if update_new() else tr("hivemux 업데이트…", "Update hivemux…"),
+              "v", lambda: bg_run(os.path.join(here, "hivemux-update"), "--popup", client)),
              # a GitHub issue filled in with the version and the OS (bin/hivemux-telemetry) / 버전과 OS 를 채운 GitHub 이슈
              (tr("피드백 보내기…", "Send feedback…"), "?", lambda: bg_run(os.path.join(here, "hivemux-telemetry"), "feedback", client))]
     # card: the task name; project name row: the project; empty space: "New"
@@ -1621,7 +1636,7 @@ def menu_run(i):
     global PENDING
     rows, kind = MENU["rows"], MENU.get("kind", "")
     menu_close()
-    if 0 <= i < len(rows) and rows[i]:
+    if 0 <= i < len(rows) and rows[i] and rows[i][1] is not None:
         # by its key letter only; an extension's item as "ext" / 키 글자로만. 확장 항목은 "ext" 로
         use(f"menu.{kind}.{'ext' if rows[i][1].isdigit() else rows[i][1]}")
         PENDING = rows[i][2]
@@ -1637,7 +1652,7 @@ def draw_menu(lines, w, h):
     ext_merge()
     shown = list(enumerate(MENU["rows"]))
     if len(shown) + 2 > h:
-        shown = [(i, r) for i, r in shown if r is not None]
+        shown = [(i, r) for i, r in shown if r is not None and r[1] is not None]    # no separators, no headings / 구분선과 머리글부터 뺀다
     shown = shown[:max(0, h - 2)]
     # box: as wide as its longest item (label, two spaces, "(k) "), at most columns 1 to w-3 (the last column is
     # the grip); a longer title is cut. It took the sidebar's whole width: a wide sidebar gave a wide empty menu.
@@ -1645,7 +1660,7 @@ def draw_menu(lines, w, h):
     # it must to fit / 상자: 가장 긴 항목 (이름, 빈칸 둘, "(k) ") 만큼, 넓어도 1 열부터 w-3 열까지 (끝 칸은 핸들).
     # 더 긴 제목은 줄인다. 사이드바 폭을 다 써서 넓은 사이드바에서는 메뉴도 넓고 비어 보였다. 클릭한 열에서 열고
     # (두 번째 열의 카드에서도 왼쪽 끝에 나왔다), 넘치면 들어갈 만큼만 왼쪽으로 옮긴다
-    need = max([16] + [width(r[0]) + 10 for _, r in shown if r])
+    need = max([16] + [width(r[0]) + (10 if r[1] is not None else 4) for _, r in shown if r])
     bw = max(16, min(need, w - 3))
     left = max(1, min(MENU.get("x", 1), w - 2 - bw))
     MENU["bw"], MENU["bx"] = bw, left
@@ -1696,7 +1711,12 @@ def draw_menu(lines, w, h):
         if r is None:
             row(y, lambda ln: ln.put("│", edge, box).put("─" * (bw - 2), C["menu_rule"], box).put("│", edge, box))
             continue
-        label, key, _ = r
+        label, key, run = r
+        if key is None:         # a heading: its name, dim, then a thin line to the edge / 머리글: 이름을 흐리게, 가장자리까지 가는 선
+            t = fit(label, bw - 6).rstrip()
+            row(y, lambda ln, t=t: ln.put("│ ", edge, box).put(t, C["text3"], box, True)
+                .put(" " + "─" * max(0, bw - 5 - width(t)) + " ", C["menu_rule"], box).put("│", edge, box))
+            continue
         on = MENU["sel"] == i
         bgc = hi if on else box
         MENU["at"][y] = i
@@ -2747,7 +2767,7 @@ def main():
             if MENU and rest:
                 # menu keys: ↑↓ choose, Enter run, the letter in (x) runs that item, Esc / q close
                 # 메뉴 키: ↑↓ 고르기, Enter 실행, (x) 글자는 그 항목 실행, Esc / q 닫기
-                live = [i for i, r in enumerate(MENU["rows"]) if r]
+                live = [i for i, r in enumerate(MENU["rows"]) if r and r[1] is not None]
                 cur = MENU["sel"] if MENU["sel"] in live else None
                 if rest in ("\x1b[A", "\x1bOA", "\x1b[B", "\x1bOB"):
                     step = -1 if rest in ("\x1b[A", "\x1bOA") else 1

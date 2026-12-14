@@ -62,15 +62,15 @@ class ExtensionMenuTest(unittest.TestCase):
 
     def test_rows_join_the_open_menu_keeping_the_selection(self):
         rows = view.ext_rows([("swarm: send work", "on", "c"), ("off one", "off", "c"), ("status", "-", "c")], "s", "/", "")
-        self.assertEqual([r[0] for r in rows[:3]], ["● swarm: send work", "○ off one", "status"])
-        self.assertEqual([r[1] for r in rows[:3]], ["1", "2", "3"])
-        self.assertIsNone(rows[3])
+        self.assertEqual([r[0] for r in rows[1:4]], ["● swarm: send work", "○ off one", "status"])
+        self.assertEqual([r[1] for r in rows[1:4]], ["1", "2", "3"])
+        self.assertIsNone(rows[0][1])          # the heading first: no key / 머리글이 먼저: 키 없음
         view.MENU = {"rows": [("A", "a", None), None, ("B", "b", None)], "y": 0, "x": 1, "sel": 2, "title": "p",
                      "at": {}, "press": None, "kind": "project", "ext_at": 2, "ext": rows}
         lines = [view.Line(40, view.C["bg"]).put(" ").fill(40) for _ in range(12)]
         view.draw_menu(lines, 40, 12)
         self.assertEqual(view.MENU["rows"][view.MENU["sel"]][0], "B")
-        self.assertEqual(view.MENU["rows"][2][0], "● swarm: send work")
+        self.assertEqual(view.MENU["rows"][3][0], "● swarm: send work")
         self.assertNotIn("ext", view.MENU)
 
 
