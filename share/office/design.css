@@ -268,3 +268,19 @@ html.hm-ext .shell { grid-template-columns: calc(var(--rail) * var(--zoom, 1)) m
 html.hm-ext .rail { zoom: var(--zoom, 1); height: calc(100vh / var(--zoom, 1)); }
 html.hm-ext #frame { flex: none; width: calc(100% / var(--zoom, 1)); height: calc(100vh / var(--zoom, 1)); transform: scale(var(--zoom, 1)); transform-origin: 0 0; }
 html.hm-ext .content { overflow: hidden; height: 100vh; }
+
+/* ── text boxes: ours, not the system's: grow with the text (shell.js), no corner handle, no scrollbars until the cap, thin when there is one / 글상자: 시스템 것이 아니라 우리 것 ── */
+textarea { resize: none; overflow-x: hidden; overflow-y: hidden; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; scrollbar-width: thin; scrollbar-color: var(--edge) transparent;
+  min-height: 38px; padding: 8px 12px; line-height: 1.55; font: 13.5px/1.55 var(--f-body); color: var(--fg); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r1);
+  transition: border-color .12s, box-shadow .12s; }
+textarea:hover { border-color: var(--muted); }
+textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+textarea::placeholder { color: var(--muted); opacity: .75; }
+textarea::-webkit-scrollbar { width: 8px; } textarea::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 4px; } textarea::-webkit-scrollbar-corner { display: none; }
+textarea.prompt { resize: vertical; overflow: auto; }
+.bq .ans { align-items: flex-end; }
+.bq textarea, .goal textarea, #aiinput { background: var(--panel); }
+.goal .in { align-items: flex-end; }
+.bq textarea, .goal textarea, #aiinput, textarea { resize: none !important; overflow-x: hidden !important; }
+textarea.prompt { resize: vertical !important; }
+.bq textarea, .goal textarea { padding: 8px 12px; min-height: 38px; border-color: var(--edge); background: var(--panel); line-height: 1.55; }

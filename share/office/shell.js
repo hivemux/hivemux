@@ -51,6 +51,24 @@
     show();
   }
 
+  // ── text boxes: every <textarea> grows with its text (no scrollbars, no corner handle) up to 45% of the window, then scrolls
+  // (the role's prompt file, a long editor, keeps its own size: class "prompt") / 글상자: 모든 <textarea> 가 글을 따라 자란다 (스크롤바와 모서리
+  // 조절 없음). 창의 45% 까지, 그 넘으면 스크롤. (역할 지시문 같은 긴 편집기는 자기 크기: class "prompt")
+  const grow = t => {
+    if (!t.isConnected || t.classList.contains('prompt')) return;
+    t.style.height = 'auto';
+    const z = (globalThis.hmScale && !root.classList.contains('hm-ext') ? hmScale.get() : 1) || 1;
+    const max = Math.round(innerHeight * 0.45 / z), h = t.scrollHeight + (t.offsetHeight - t.clientHeight);
+    t.style.height = Math.min(h, max) + 'px';
+    t.style.overflowY = h > max ? 'auto' : 'hidden';
+  };
+  const growAll = () => document.querySelectorAll('textarea').forEach(grow);
+  document.addEventListener('input', e => { if (e.target.matches && e.target.matches('textarea')) grow(e.target); });
+  addEventListener('resize', growAll); addEventListener('hm-scale', () => setTimeout(growAll, 50));
+  new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches('textarea')) grow(n); else n.querySelectorAll && n.querySelectorAll('textarea').forEach(grow); } })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(growAll, 0);
+
   // ── something is loading: a thin line along the top of the page after 400 ms of waiting, so a slow answer never looks like nothing happened
   // (the page's own polling every few seconds is not shown) / 무언가 불러오는 중: 400ms 넘게 기다리면 페이지 맨 위에 얇은 선. 느린 답이 아무 일 없는 것처럼 보이지 않게 (몇 초마다 하는 자동 새로고침은 보이지 않는다)
   let busy = 0, line = null, timer = null;
