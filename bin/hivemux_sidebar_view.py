@@ -1418,7 +1418,9 @@ def ext_items(d, wait=EXT_WAIT):
         finally:
             p.stdout.close()
         if p.returncode == 0:
-            got += ext_parse(b"".join(outs[p.stdout]).decode(errors="replace")) or []
+            one = ext_parse(b"".join(outs[p.stdout]).decode(errors="replace")) or []
+            if one:
+                got += ([None] if got else []) + one       # a line between one extension's items and the next's / 확장마다 항목 사이에 선
     return got[:EXT_MAX]
 
 
@@ -1431,7 +1433,7 @@ def ext_page_items(d, wait=EXT_WAIT):
     except Exception:
         return []
     return [(tr(f"{label} 열기", f"Open {label}"), "-",
-             f"(command -v open >/dev/null 2>&1 && open {shlex.quote(url)}) || xdg-open {shlex.quote(url)}")
+             f"(command -v open >/dev/null 2>&1 && open {shlex.quote(url)}) || xdg-open {shlex.quote(url)}", label)
             for label, url in got]
 
 
@@ -1442,8 +1444,10 @@ def ext_all(d):
     t.start()
     items = ext_items(d)
     t.join(EXT_WAIT + 0.5)
-    seen = {l for l, _, _ in items}
-    return (items + [i for i in (box[0] if box else []) if i[0] not in seen])[:EXT_MAX]
+    # a page the extension already has an item for (same name) is not offered twice / 확장이 이미 항목을 둔 페이지 (같은 이름) 는 두 번 내놓지 않는다
+    seen = {i[0] for i in items if i} | {i[0].replace(" 열기", "").replace("Open ", "") for i in items if i}
+    more = [i[:3] for i in (box[0] if box else []) if i[3] not in seen and i[0] not in seen]
+    return (items + ([None] if items and more else []) + more)[:EXT_MAX]
 
 
 def ext_run(cmd, sess, d, client):
@@ -1461,8 +1465,17 @@ def ext_rows(found, sess, d, client):
     """Menu rows for the extensions' items, after a separator: on / off as ● / ○ before the label (fit() cuts the end
     of a long label), keys 1 to 9
     확장 항목의 메뉴 줄. 구분선 뒤에: on / off 는 이름 앞의 ● / ○ (긴 이름은 fit() 이 끝을 자른다), 키 1~9"""
-    rows = [({"on": "● ", "off": "○ "}.get(state, "") + label, str(n), lambda c=cmd: ext_run(c, sess, d, client))
-            for n, (label, state, cmd) in enumerate(found, 1)]
+    rows, n = [], 0
+    for it in found:
+        if it is None:
+            if rows and rows[-1] is not None:
+                rows.append(None)
+            continue
+        n += 1
+        label, state, cmd = it
+        rows.append(({"on": "● ", "off": "○ "}.get(state, "") + label, str(n), lambda c=cmd: ext_run(c, sess, d, client)))
+    while rows and rows[-1] is None:
+        rows.pop()
     return rows + [None] if rows else []
 
 

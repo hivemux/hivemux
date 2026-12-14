@@ -47,5 +47,17 @@ class MenuExtensionPages(unittest.TestCase):
         self.assertIn("'http://127.0.0.1:4100/a'\"'\"'b;rm'", cmd)
 
 
+    def test_a_page_the_extension_has_an_item_for_is_not_offered_twice(self):
+        sv.hivemux_ext.pages = lambda d, wait=0: [("Autopilot inbox", "http://127.0.0.1:4100/in"), ("Docs", "http://localhost:4101/")]
+        sv.ext_items = lambda d: [("Autopilot inbox", "-", "run")]
+        got = sv.ext_all("/p")
+        self.assertEqual([g[0] if g else None for g in got], ["Autopilot inbox", None, sv.tr("Docs 열기", "Open Docs")])
+
+    def test_rows_have_a_line_between_extensions_and_count_only_items(self):
+        rows = sv.ext_rows([("A: x", "on", "a"), ("A: y", "-", "b"), None, ("B: z", "off", "c")], "s", "/p", "")
+        self.assertEqual([r[0] if r else None for r in rows], ["● A: x", "A: y", None, "○ B: z", None])
+        self.assertEqual([r[1] for r in rows if r], ["1", "2", "3"])
+
+
 if __name__ == "__main__":
     unittest.main()
