@@ -857,6 +857,35 @@ class Extensions(threading.Thread):
 
 # ── server / 서버 ────────────────────────────────────────────────────
 
+def with_design(body):
+    """An extension's page with the office's design put in: its colours (the same variable names the pages use: --bg, --panel, --line,
+    --fg, --muted, --run ...), light and dark, and the base of its parts (text size, titles, cards, buttons). Added at the end of
+    <head>, so it wins over the page's own tokens; a page that keeps its own look in other names is not touched. The frame has no
+    network: it could not link the office's stylesheet
+    확장의 페이지에 사무실의 디자인을 넣는다: 색 (페이지들이 쓰는 같은 변수 이름: --bg, --panel, --line, --fg, --muted, --run ...) 의 밝은/어두운 판,
+    그리고 부품의 바탕 (글자 크기, 제목, 카드, 단추). <head> 끝에 더해서 페이지 자신의 토큰을 이긴다. 다른 이름으로 자기 모양을 지키는 페이지는 건드리지
+    않는다. 프레임은 네트워크가 없어 사무실의 스타일시트를 걸 수 없다"""
+    try:
+        with open(os.path.join(SHARE, "design.css"), encoding="utf-8") as f:
+            css = f.read()
+    except OSError:
+        return body
+    tokens = css.split("html { -webkit-font-smoothing", 1)[0]
+    base = """
+html { -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--fg); font: 13.5px/1.55 var(--f-body); }
+h1 { font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
+.card { border-radius: var(--r2); border-color: var(--line); box-shadow: none; }
+.sec { font-size: 12px; font-weight: 650; }
+a { color: var(--accent); }
+"""
+    tag = ("<style id=\"hm-design\">" + tokens + base).replace("</style", "<\\/style") + "</style>"
+    text = body.decode("utf-8", "replace")
+    i = text.lower().find("</head>")
+    text = (text[:i] + tag + text[i:]) if i >= 0 else tag + text
+    return text.encode("utf-8")
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     remotes = weather = exts = None
     last = time.monotonic()      # not the wall clock: that jumps over a sleep / 벽시계가 아니다: 잠든 동안을 건너뛴다
@@ -973,6 +1002,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     body = f.read(4 * 1024 * 1024)
             except OSError:
                 return self.send(404, "{}")
+            body = with_design(body)
             # no origin of its own, nothing fetched from anywhere, framed only by the office
             # 자기 출처 없음, 어디서도 아무것도 받아 오지 않음, 사무실만 이것을 프레임에 넣는다
             return self.send(200, body, "text/html; charset=utf-8", [("Content-Security-Policy",

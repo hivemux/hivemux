@@ -260,3 +260,11 @@ html:lang(ko) .hm-dd-team::after { content: "팀"; } html:not(:lang(ko)) .hm-dd-
 .hm-fsmenu button:hover { background: var(--hover); }
 .hm-fsmenu i { margin-left: auto; font-style: normal; color: var(--muted); font-size: 11.5px; }
 .hm-fsmenu button[aria-checked="true"] span::after { content: " \2713"; color: var(--accent); }
+
+/* ── an extension's page: the page is not zoomed (see scale.js); the rail is, and the frame is scaled by a transform so the extension's own
+   page is laid out at the narrower width, like a browser's zoom / 확장의 페이지: 페이지는 zoom 하지 않는다 (scale.js 참고). 막대는 zoom, 프레임은
+   transform 으로 키워서 확장의 페이지가 브라우저의 확대처럼 더 좁은 폭으로 배치된다 ── */
+html.hm-ext .shell { grid-template-columns: calc(var(--rail) * var(--zoom, 1)) minmax(0, 1fr); min-height: 100vh; }
+html.hm-ext .rail { zoom: var(--zoom, 1); height: calc(100vh / var(--zoom, 1)); }
+html.hm-ext #frame { flex: none; width: calc(100% / var(--zoom, 1)); height: calc(100vh / var(--zoom, 1)); transform: scale(var(--zoom, 1)); transform-origin: 0 0; }
+html.hm-ext .content { overflow: hidden; height: 100vh; }

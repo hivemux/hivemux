@@ -87,7 +87,7 @@
       const L = document.documentElement.lang || 'ko', ph = globalThis.hmTr ? globalThis.hmTr(L, '프로젝트 찾기', 'Find a project') : L === 'ko' ? '프로젝트 찾기' : 'Find a project';
       pop = document.createElement('div'); pop.className = 'hm-dd-pop'; pop.setAttribute('role', 'listbox');
       pop.innerHTML = `<input class="hm-dd-q" type="text" autocomplete="off" spellcheck="false" aria-label="${esc(ph)}" placeholder="${esc(ph)}"><div class="hm-dd-list"></div>`;
-      document.body.append(pop);
+      document.body.append(pop); if (globalThis.hmScale) hmScale.dress(pop);
       const r = btn.getBoundingClientRect();
       const z = (globalThis.hmScale && hmScale.get()) || 1;     // the page is drawn at that zoom: its pixels are the screen's divided by it / 페이지가 그 배율로 그려진다: 화면 픽셀을 그것으로 나눈 것
       pop.style.left = Math.max(8, Math.min(r.left / z, innerWidth / z - 300)) + 'px'; pop.style.top = (r.bottom / z + 4) + 'px'; pop.style.minWidth = Math.max(r.width / z, 260) + 'px';

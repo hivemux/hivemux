@@ -75,7 +75,7 @@
     const names = [[0.9, '작게', 'Small'], [1, '보통', 'Normal'], [1.12, '크게', 'Large'], [1.25, '더 크게', 'Larger'], [1.4, '가장 크게', 'Largest']];
     const m = document.createElement('div'); m.className = 'hm-fsmenu'; m.setAttribute('role', 'menu');
     const draw = () => { m.innerHTML = names.map(([v, ko, en]) => `<button type="button" role="menuitemradio" aria-checked="${hmScale.get() === v}" data-v="${v}"><span>${tr(ko, en)}</span><i>${Math.round(v * 100)}%</i></button>`).join(''); };
-    draw(); document.body.append(m);
+    draw(); document.body.append(m); hmScale.dress(m);
     const r = btn.getBoundingClientRect(), z = hmScale.get();
     m.style.left = Math.max(8, r.left / z) + 'px'; m.style.bottom = Math.max(8, (innerHeight - r.top) / z + 6) + 'px';
     m.onclick = e => { const b = e.target.closest('[data-v]'); if (b) { hmScale.set(+b.dataset.v); m.remove(); } };
@@ -94,7 +94,7 @@
     box.innerHTML = `<div role="dialog" aria-label="${tr('찾기', 'Find')}" style="width:min(520px,92vw);background:var(--panel);border:1px solid var(--edge);border-radius:12px;box-shadow:var(--pop);overflow:hidden">
       <input id="hm-q" placeholder="${tr('프로젝트나 화면 이름', 'A project or page name')}" autocomplete="off" spellcheck="false" style="width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:14px 16px;font-size:14px;outline:none">
       <div id="hm-list" style="max-height:50vh;overflow:auto;padding:6px"></div></div>`;
-    document.body.append(box);
+    document.body.append(box); hmScale.dress(box);
     box.onclick = e => { if (e.target === box) palette(false); };
     const q = box.querySelector('#hm-q');
     q.oninput = () => draw(q.value); q.focus();

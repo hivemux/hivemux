@@ -43,3 +43,18 @@ class PingStamp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WithDesign(unittest.TestCase):
+    """An extension's page gets the office's colours and base, before </head>, whatever it already has"""
+
+    def test_design_goes_before_the_end_of_head(self):
+        out = O.with_design(b"<html><head><style>:root{--bg:red}</style></head><body>x</body></html>").decode()
+        self.assertLess(out.index('id="hm-design"'), out.index("</head>"))
+        self.assertGreater(out.index('id="hm-design"'), out.index("--bg:red"))     # after the page's own: it wins
+        self.assertIn("--accent", out)
+        self.assertIn('data-theme="dark"', out)
+
+    def test_a_page_with_no_head_still_gets_it(self):
+        out = O.with_design(b"<p>x</p>").decode()
+        self.assertTrue(out.startswith("<style"))
