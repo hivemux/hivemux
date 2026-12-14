@@ -211,3 +211,31 @@ pre.prompt { font-size: 12px; line-height: 1.6; }
 .hm-load { position: fixed; left: 0; top: 0; right: 0; height: 2px; z-index: 900; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: hmload 1s ease-in-out infinite; }
 @keyframes hmload { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 @media (prefers-reduced-motion: reduce) { .hm-load { animation: none; background: var(--accent); opacity: .5; } }
+
+/* ── the project dropdown: our own (share/office/project.js enhance), not the system's / 프로젝트 드롭다운: 시스템 것이 아니라 우리 것 ── */
+select.hm-dd-src { display: none !important; }
+.hm-dd { position: relative; width: 100%; min-width: 0; }
+.hm-dd-btn { width: 100%; min-height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; border: 1px solid var(--line); border-radius: var(--r1); background: var(--panel); color: var(--fg); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.hm-dd-btn:hover, .hm-dd-btn[aria-expanded="true"] { border-color: var(--edge); background: var(--panel); }
+.hm-dd-btn svg { width: 14px; height: 14px; margin-left: auto; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hm-dd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 650; letter-spacing: 0; }
+.hm-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .9; }
+:root[data-theme="dark"] .hm-chip { color: #0c0c0b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hm-chip { color: #0c0c0b; } }
+.hm-chip.sm { height: 16px; padding: 0 6px; font-size: 10.5px; }
+.hm-dd-pop { position: fixed; z-index: 1000; width: 300px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r2); box-shadow: var(--pop); overflow: hidden; }
+.hm-dd-q { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 12px; font-size: 13px; outline: none; }
+.hm-dd-list { max-height: min(60vh, 420px); overflow: auto; padding: 4px; }
+.hm-dd-opt { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 8px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 550; }
+.hm-dd-opt.hot { background: var(--hover); }
+.hm-dd-opt.on .hm-dd-name { font-weight: 650; }
+.hm-dd-opt .ck { width: 14px; height: 14px; margin-left: auto; flex: none; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.hm-dd-opt.on .ck { visibility: visible; }
+.hm-dd-opt .hm-chip + .ck, .hm-dd-opt .hm-dd-team + .ck { margin-left: auto; }
+.hm-dd-opt .hm-chip { margin-left: 2px; }
+.hm-dd-opt .hm-dd-name + .hm-chip, .hm-dd-opt .hm-dd-team { }
+.hm-dd-team { flex: none; font-size: 10.5px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; }
+html:lang(ko) .hm-dd-team::after { content: "팀"; } html:not(:lang(ko)) .hm-dd-team::after { content: "team"; }
+.hm-dd-grp { padding: 8px 8px 3px; font-size: 11px; font-weight: 650; color: var(--muted); }
+.hm-dd-none { padding: 12px; color: var(--muted); text-align: center; }

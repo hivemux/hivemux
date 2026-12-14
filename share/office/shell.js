@@ -32,6 +32,7 @@
     const shell = document.createElement('div'); shell.className = 'shell'; shell.append(rail, content);
     document.body.prepend(shell);
     head.hidden = true;        // stays in the page: its script measures it / 페이지 안에 남는다: 스크립트가 잰다
+    if (picker) hmProject.enhance(picker.querySelector('select'));
     show();
   }
 
