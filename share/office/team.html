@@ -1309,19 +1309,20 @@ const qShort = text => String(text || '').replace(PATH_RE, p => '`' + p.split('/
 function qParse(body) {
   // an option line: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …"; they count only as a run A, B, C… in order
   // 선택지 줄: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …". A, B, C… 순서로 이어질 때만 선택지로 본다
-  const OPT = /^\s*(?:[-*•]\s*)?(\((?:추천|recommended)\)\s*)?\**([A-F])\**(?:[.)]\s*|\s+)(\((?:추천|recommended)\)\s*)?(\S.*)$/i;
+  // also "(a) …", the letter in parentheses / 글자를 괄호로 싼 "(a) …" 도
+  const OPT = /^\s*(?:[-*•]\s*)?(\((?:추천|recommended)\)\s*)?\**(?:\(([A-F])\)|([A-F])[.):：]|([A-F])(?=[\s*]))\**\s*(\((?:추천|recommended)\)\s*)?(\S.*)$/i;
   const lines = String(body || '').split('\n'), pre = [], post = [], opts = [];
   let want = 'A', inRun = false;
   for (const l of lines) {
-    const m = l.match(OPT);
-    if (m && m[2].toUpperCase() === want) { opts.push({ k: want, text: m[4].trim(), rec: !!(m[1] || m[3]) }); want = String.fromCharCode(want.charCodeAt(0) + 1); inRun = true; }
+    const m = l.match(OPT), letter = m && (m[2] || m[3] || m[4]);
+    if (m && letter.toUpperCase() === want) { opts.push({ k: want, text: m[6].trim(), rec: !!(m[1] || m[5]) }); want = String.fromCharCode(want.charCodeAt(0) + 1); inRun = true; }
     else if (inRun && opts.length && /^\s{2,}\S/.test(l)) opts[opts.length - 1].text += ' ' + l.trim();
     else (inRun ? post : pre).push(l);
   }
   if (opts.length < 2) { pre.push(...opts.map(o => o.k + ' ' + o.text), ...post); opts.length = 0; post.length = 0; }
   let text = pre.join('\n'), tail = post.join('\n').trim();
   if (!opts.length) {      // the choices run in one line: A … / B … / C … (the letters in order from A) / 한 줄: A … / B … / C …
-    const re = /(^|[?.!)]\s+|\s\/\s)([A-F])(?:[.)]\s*|\s+)(?=\S)/g, hits = []; let m, w = 'A';
+    const re = /(^|[?.!)]\s+|\s\/\s)([A-F])(?:[.):：]\s*|\s+)(?=\S)/g, hits = []; let m, w = 'A';
     while ((m = re.exec(text))) if (m[2] === w) { hits.push({ at: m.index + m[1].length, from: m.index + m[0].length, k: w }); w = String.fromCharCode(w.charCodeAt(0) + 1); }
     if (hits.length >= 2) {
       hits.forEach((h, i) => { const end = i + 1 < hits.length ? hits[i + 1].at : text.length; opts.push({ k: h.k, text: text.slice(h.from, end).replace(/\s*\/\s*$/, '').trim(), rec: false }); });
