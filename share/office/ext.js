@@ -9,18 +9,34 @@
 (() => {
   const here = (location.pathname.match(/^\/x\/([a-z][a-z0-9-]*)$/) || [])[1];
   let tries = 0;
+  // the entries seen last are drawn at once, so the menu does not change under the person's eyes on every page (the
+  // answer below then only adds or removes what changed) / 마지막에 본 항목은 바로 그린다: 페이지마다 메뉴가 눈앞에서 바뀌지 않게
+  // (아래 답은 바뀐 것만 더하고 뺀다)
+  const KEY = 'hm-ext-pages';
+  const show = pages => {
+    const nav = document.querySelector('nav.seg.nav');
+    if (!nav) return;
+    const want = new Set(pages.map(p => p.name));
+    for (const a of nav.querySelectorAll('[data-ext]')) if (!want.has(a.dataset.ext)) a.remove();
+    // a small label before the extensions' entries: they are not part of hivemux itself / 확장의 항목 앞에 작은 이름표: hivemux 자체가 아니다
+    let lab = nav.querySelector('.navlabel');
+    if (pages.length && !lab) { lab = document.createElement('div'); lab.className = 'navlabel'; nav.append(lab); }
+    if (!pages.length && lab) lab.remove();
+    if (lab) { const L = document.documentElement.lang || 'ko'; lab.textContent = globalThis.hmTr ? globalThis.hmTr(L, '확장', 'Extensions') : L === 'ko' ? '확장' : 'Extensions'; }
+    for (const p of pages) {
+      if (!/^[a-z][a-z0-9-]*$/.test(p.name)) continue;
+      let a = nav.querySelector(`[data-ext="${p.name}"]`);
+      if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name; a.dataset.ext = p.name; nav.append(a); }
+      if (a.textContent !== p.label) a.textContent = p.label;
+      if (p.name === here) a.setAttribute('aria-current', 'page');
+    }
+  };
+  try { show(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) { /* none yet / 아직 없다 */ }
+  addEventListener('hm-lang', () => { const l = document.querySelector('nav.seg.nav .navlabel'); if (l) l.textContent = globalThis.hmTr(document.documentElement.lang || 'ko', '확장', 'Extensions'); });
   async function add() {
     let pages = [];
     try { pages = (await (await fetch('/ext/list', { cache: 'no-store' })).json()).pages || []; } catch (e) { /* again below / 아래에서 다시 */ }
-    const nav = document.querySelector('nav.seg.nav');
-    if (!nav) return;
-    for (const p of pages) {
-      if (!/^[a-z][a-z0-9-]*$/.test(p.name) || nav.querySelector(`[data-ext="${p.name}"]`)) continue;
-      const a = document.createElement('a');
-      a.href = '/x/' + p.name; a.dataset.ext = p.name; a.textContent = p.label;
-      if (p.name === here) a.setAttribute('aria-current', 'page');
-      nav.append(a);
-    }
+    if (pages.length || tries >= 3) { show(pages); try { localStorage.setItem(KEY, JSON.stringify(pages)); } catch (e) { /* private window / 사생활 보호 창 */ } }
     if (!pages.length && ++tries < 4) setTimeout(add, 4000);
   }
   add();

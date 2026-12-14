@@ -835,6 +835,15 @@ class Extensions(threading.Thread):
         with self.lock:
             return self.got.get(name)
 
+    def marks(self):
+        """{real folder: [labels]}: what the extensions say they work on, for the project pickers / {실제 폴더: [표시]}: 확장이 일한다고 한 프로젝트, 프로젝트 고르개용"""
+        out = {}
+        with self.lock:
+            for _, o in sorted(self.got.items()):
+                for m in o.get("marks", []):
+                    out.setdefault(os.path.realpath(m["folder"]), []).append(m["label"])
+        return out
+
     def state(self):
         """for /state: annexes beside the building and the Claudes working in them, ids made unique per extension
         /state 용: 건물 옆 별관과 거기서 일하는 Claude. id 는 확장마다 겹치지 않게"""
@@ -971,9 +980,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              f"img-src data:; font-src data:; frame-ancestors http://127.0.0.1:{port} http://localhost:{port}")])
         if path == "/team/state":
             self.page_asked()
+            Handler.exts.want()                  # for the extension marks in the project picker / 프로젝트 고르개의 확장 표시용
             q = query(self.path)
             return self.send(200, json.dumps(team_state(q.get("project", ""), q.get("ssh") or None), ensure_ascii=False))
         if path == "/projects":             # the projects to pick from (this computer's, then each connected one's), for the picker on every page / 고를 프로젝트 (이 컴퓨터, 붙어 있는 컴퓨터), 모든 페이지의 고르개용
+            Handler.exts.want()                  # asked while a page needs it / 페이지가 필요한 동안 묻는다
             out = local_team_state("")["projects"]
             out += remote_projects()
             return self.send(200, json.dumps({"projects": out}, ensure_ascii=False))
@@ -1347,7 +1358,8 @@ def local_team_state(project):
     for name in tmux("list-sessions", "-F", "#{session_name}").splitlines():
         folder = where.get(name, "") if name else ""
         if name and folder and not (name == "0" and tmux("show", "-gqv", "@hivemux-starting").strip()):
-            projects.append({"name": name, "folder": folder, "team": os.path.isfile(os.path.join(folder, ".hivemux", "team.toml"))})
+            projects.append({"name": name, "folder": folder, "team": os.path.isfile(os.path.join(folder, ".hivemux", "team.toml")),
+                             "marks": (Handler.exts.marks().get(os.path.realpath(folder), []) if Handler.exts else [])})
     out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)

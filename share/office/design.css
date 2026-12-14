@@ -66,7 +66,7 @@ html:not(.hm-shell) body { visibility: hidden; }       /* nothing is drawn in th
 .rail nav.seg.nav > * { flex: none; justify-content: flex-start; gap: 10px; min-height: 34px; padding: 0 9px; border-radius: 7px; background: none; box-shadow: none; color: var(--fg2); font-size: 13.5px; font-weight: 550; }
 .rail nav.seg.nav > *:hover { background: var(--hover); color: var(--fg); }
 .rail nav.seg.nav > [aria-current] { background: var(--panel); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
-.rail nav.seg.nav > *::before { content: ""; width: 16px; height: 16px; flex: none; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 4v10l-7 4-7-4V7z'/%3E%3C/svg%3E"); }
+.rail nav.seg.nav > :not(.navlabel)::before { content: ""; width: 16px; height: 16px; flex: none; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 4v10l-7 4-7-4V7z'/%3E%3C/svg%3E"); }
 .rail nav.seg.nav > a[href="/"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
 .rail nav.seg.nav > a[href^="/team"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.2'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Cpath d='M16 5.5a3 3 0 0 1 0 5.6M18 14.2c1.8.8 3 2.6 3 4.8'/%3E%3C/svg%3E"); }
 .rail nav.seg.nav > a[href="/artifacts"]::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l5 5v13H7z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M10 13h6M10 17h6'/%3E%3C/svg%3E"); }
@@ -150,3 +150,23 @@ textarea, input[type="text"]:not(.teamname), input:not([type]):not(.teamname), i
 .title { font-size: 13.5px; font-weight: 600; }
 .meta { font-size: 12px; }
 .search { min-height: 36px; border-radius: var(--r1); border-color: var(--edge); }
+
+/* the daily summary is text to read, not code: a quiet panel, not a black block / 일일 요약은 읽는 글이지 코드가 아니다: 조용한 패널, 검은 덩어리 아님 */
+.story { background: var(--panel); color: var(--fg); border-color: var(--line); }
+.story .btn { background: var(--panel); }
+
+.grp { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 6px; background: var(--soft); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.grp:first-child { border-top: 0; }
+.grp b { color: var(--fg); font-weight: 650; font-size: 12.5px; } .grp span { font-variant-numeric: tabular-nums; }
+.list > .item:first-child { border-top: 0; }
+
+.content > main { width: 100%; }   /* main has auto margins: as a flex item it would shrink to its content / main 은 자동 여백이라 flex 항목으로는 내용 크기로 줄어든다 */
+
+/* moving between pages: the rail stays where it is, only the page beside it changes (cross-document view transition; a browser without it just loads) / 페이지를 옮길 때: 막대는 그대로, 옆의 페이지만 바뀐다 */
+@view-transition { navigation: auto; }
+.rail { view-transition-name: rail; }
+::view-transition-group(rail) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .12s; }
+
+.rail nav.seg.nav .navlabel { flex: none; margin: 14px 0 3px; padding: 10px 9px 0; border-top: 1px solid var(--line); min-height: 0; font-size: 11px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
+html:lang(ko) .rail nav.seg.nav .navlabel { letter-spacing: 0; }

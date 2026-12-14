@@ -15,6 +15,21 @@ MAX = 5             # pages in all
 LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})/\S*$")
 
 
+def _env(here):
+    """The environment an extension is asked in: where hivemux's files are, and the screen's language (HIVEMUX_LANG, as the
+    office has it) so what it answers (labels, notes) is in the person's language
+    확장에게 묻는 환경: hivemux 파일 위치와 화면 언어 (HIVEMUX_LANG, 사무실이 아는 대로). 답 (이름, 설명) 이 사람의 언어로 나오게"""
+    env = dict(os.environ, HIVEMUX_BIN=here)
+    if not env.get("HIVEMUX_LANG"):
+        try:
+            import hivemux_i18n
+            r = subprocess.run(["tmux", "show", "-gqv", "@hivemux-lang"], capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
+            env["HIVEMUX_LANG"] = hivemux_i18n.norm(r.stdout.strip())
+        except Exception:
+            pass
+    return env
+
+
 def parse(out):
     """An extension's answer -> [(label, address)]; lines that are not label<TAB>local address are left out"""
     got = []
@@ -33,7 +48,7 @@ def parse(out):
 def pages(folder, wait=WAIT):
     """[(label, address)] the installed extensions give for project folder `folder`; whatever goes wrong gives []"""
     here = os.path.dirname(os.path.realpath(__file__))
-    env = dict(os.environ, HIVEMUX_BIN=here)
+    env = _env(here)
     procs = []
     for _name, path in installed(wait):
         try:
@@ -65,6 +80,8 @@ def pages(folder, wait=WAIT):
 #   page     an HTML file of its own, shown under that nav in a sandboxed frame: its scripts run, but with no origin
 #            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark, project: {name, folder}, tokens: {"--bg": ...}} by
 #            postMessage when it opens and whenever the office asks again
+#   marks    [{folder, label}] projects (their absolute folders) the extension works on, with a short label (14 characters,
+#            e.g. "Autopilot"): the office shows it beside the project in every project picker
 #   data     anything, handed to the page as it is
 # A page cannot call anything itself (no origin, no network). To do something (answer a question in an inbox, switch a
 # setting) it posts {type: "hivemux-act", id, req: {...}} to the office, which runs `hivemux-<name> act` with req as one JSON
@@ -72,6 +89,7 @@ def pages(folder, wait=WAIT):
 # {type: "hivemux-result", id, result} back; the office then asks for fresh data at once
 #   annexes  small offices in the wood behind the building: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     Claudes whose work runs in one of them: [{pane (tmux pane id), annex (its id), what, since (seconds)}]
+# Every call to an extension has HIVEMUX_LANG (en, ko, ...) in its environment: answer in that language.
 # An extension that is slow, missing, failing or answers something else shows nothing.
 # 각 hivemux-<이름> 에 사무실 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
 # 답은 JSON 객체 하나, 키는 모두 없어도 된다:
@@ -89,6 +107,7 @@ def pages(folder, wait=WAIT):
 OFFICE_WAIT = 2.0
 ANNEXES = 8         # in all, from every extension / 모든 확장을 합쳐
 AWAY = 64
+MARKS = 200         # projects an extension may mark / 확장이 표시할 수 있는 프로젝트
 DATA_MAX = 512 * 1024
 NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -127,7 +146,10 @@ def clean_office(o):
     """An extension's answer -> what the office takes from it, or None / 확장의 답 -> 사무실이 받는 것, 아니면 None"""
     if not isinstance(o, dict):
         return None
-    out = {"label": _text(o.get("label"), 24), "page": "", "data": o.get("data"), "annexes": [], "away": []}
+    out = {"label": _text(o.get("label"), 24), "page": "", "data": o.get("data"), "annexes": [], "away": [], "marks": []}
+    for m in o.get("marks") if isinstance(o.get("marks"), list) else []:
+        if isinstance(m, dict) and isinstance(m.get("folder"), str) and os.path.isabs(m["folder"]) and _text(m.get("label"), 14) and len(out["marks"]) < MARKS:
+            out["marks"].append({"folder": m["folder"], "label": _text(m.get("label"), 14)})
     page = o.get("page")
     if isinstance(page, str) and os.path.isabs(page) and page.endswith(".html") and os.path.isfile(page) and out["label"]:
         out["page"] = page
@@ -164,7 +186,7 @@ def act(path, req, wait=ACT_WAIT):
         if not isinstance(req, dict) or len(body) > ACT_IN:
             return {"ok": False}
         r = subprocess.run([path, "act"], input=body, capture_output=True, text=True, timeout=wait,
-                           env=dict(os.environ, HIVEMUX_BIN=here), start_new_session=True)
+                           env=_env(here), start_new_session=True)
         out = json.loads(r.stdout) if r.returncode == 0 and len(r.stdout) <= ACT_OUT else None
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
         return {"ok": False}
@@ -175,7 +197,7 @@ def offices(exts, wait=OFFICE_WAIT):
     """{name: cleaned answer or None} for [(name, path)], asked all together within `wait` seconds
     [(이름, 경로)] 에 대해 {이름: 다듬은 답 또는 None}. 모두 함께, `wait` 초 안에 묻는다"""
     here = os.path.dirname(os.path.realpath(__file__))
-    env = dict(os.environ, HIVEMUX_BIN=here)
+    env = _env(here)
     procs, got = [], {}
     for name, path in exts:
         try:

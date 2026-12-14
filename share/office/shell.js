@@ -64,7 +64,7 @@
   function draw(text) {
     const t = text.trim().toLowerCase(), cp = hmProject.get();
     const pages = [...document.querySelectorAll('.rail nav a')].map(a => ({ kind: tr('화면', 'Page'), label: a.textContent, go: () => { location.href = a.getAttribute('href'); } }));
-    const projs = projects.map(p => ({ kind: tr('프로젝트', 'Project'), label: (p.mac ? '⇄ ' + p.mac + ' · ' : '') + p.name + (p.name === cp.name && (p.ssh || '') === cp.ssh ? '  ✓' : ''), go: () => hmProject.set(p.name, p.ssh || '') }));
+    const projs = projects.map(p => ({ kind: tr('프로젝트', 'Project'), label: (p.mac ? '⇄ ' + p.mac + ' · ' : '') + p.name + hmProject.mark(p) + (p.name === cp.name && (p.ssh || '') === cp.ssh ? '  ✓' : ''), go: () => hmProject.set(p.name, p.ssh || '') }));
     items = [...projs, ...pages].filter(it => !t || it.label.toLowerCase().includes(t)).slice(0, 40);
     cur = 0;
     const list = box.querySelector('#hm-list');

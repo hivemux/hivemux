@@ -110,3 +110,14 @@ class ActTest(unittest.TestCase):
     def test_a_big_request_is_not_sent(self):
         self.assertEqual(hivemux_ext.act(self.ext("echo '{}'"), {"a": "x" * (hivemux_ext.ACT_IN + 1)}), {"ok": False})
         self.assertEqual(hivemux_ext.act(self.ext("echo '{}'"), ["not", "an", "object"]), {"ok": False})
+
+
+class MarksTest(unittest.TestCase):
+    def test_marks_keep_only_absolute_folders_with_a_label(self):
+        got = hivemux_ext.clean_office({"label": "X", "marks": [
+            {"folder": "/a/b", "label": "Autopilot"}, {"folder": "relative", "label": "x"}, {"folder": "/c", "label": ""},
+            {"folder": "/d", "label": "L" * 40}, "junk", {"folder": 3, "label": "x"}]})
+        self.assertEqual([(m["folder"], len(m["label"])) for m in got["marks"]], [("/a/b", 9), ("/d", 14)])
+
+    def test_no_marks_is_an_empty_list(self):
+        self.assertEqual(hivemux_ext.clean_office({"label": "X"})["marks"], [])

@@ -622,6 +622,11 @@ const picked = hmProject.get();   // the project picked on any office page / 어
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS.includes(last.tab) ? last.tab : 'progress',
   sel: '', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
+// the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
+try {
+  const cached = JSON.parse(localStorage.getItem('hm-projects') || '[]'), sel0 = document.getElementById('project');
+  if (cached.length && sel0) sel0.innerHTML = cached.map((p, i) => `<option value="${i}"${p.name === S.project && (p.ssh || '') === S.ssh ? ' selected' : ''}>${p.mac ? '\u21c4 ' + esc(p.mac) + ' \u00b7 ' : ''}${esc(p.name)}${p.team ? ' \u00b7 ' + tr('팀', 'team') : ''}${esc(hmProject.mark(p))}</option>`).join('');
+} catch (e) { /* none yet / 아직 없다 */ }
 // a project of a connected computer (hivemux connect) carries it as ssh: every request goes there
 // 붙어 있는 컴퓨터 (hivemux connect) 의 프로젝트는 ssh 로 그 컴퓨터를 단다: 요청이 모두 그리로 간다
 const P = () => S.ssh ? { project: S.project, ssh: S.ssh } : { project: S.project };
@@ -795,7 +800,7 @@ function render() {
   $('#toteam').href = '/team?' + QS();
   const sel = $('#project');
   sel.setAttribute('aria-label', tr('프로젝트', 'Project'));
-  sel.innerHTML = D.projects.map((p, i) => `<option value="${i}"${same(p) ? ' selected' : ''}>${p.mac ? '⇄ ' + esc(p.mac) + ' · ' : ''}${esc(p.name)}${p.team ? ' · ' + tr('팀', 'team') : ''}</option>`).join('');
+  sel.innerHTML = D.projects.map((p, i) => `<option value="${i}"${same(p) ? ' selected' : ''}>${p.mac ? '⇄ ' + esc(p.mac) + ' · ' : ''}${esc(p.name)}${p.team ? ' · ' + tr('팀', 'team') : ''}${esc(hmProject.mark(p))}</option>`).join('');
   aiDraw();
   const m = $('#main'), t = team();
   $('#tabs').hidden = !t;
