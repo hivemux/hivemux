@@ -46,6 +46,8 @@ import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, 
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
 
+# a plain PATH (hivemux connect's window: /usr/bin:/bin) lacks /usr/sbin (lsof) and Homebrew: the office stopped there without a word
+os.environ["PATH"] = os.pathsep.join(dict.fromkeys(os.environ.get("PATH", "").split(os.pathsep) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/sbin", "/sbin"]))
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
 SHARE = os.path.join(os.path.dirname(HERE), "share", "office")
@@ -1489,10 +1491,14 @@ def ping(port):
 
 def stop_old(port):
     """Stop the server of another install listening on port / port 에서 듣는 다른 설치본 서버를 끈다"""
-    if shutil.which("lsof"):
-        pids = subprocess.run(["lsof", "-t", "-a", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
-    else:                                # Linux without lsof: users:(("python3",pid=918,fd=3)) / lsof 없는 Linux
-        pids = re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True).stdout)
+    lsof = shutil.which("lsof") or next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if os.path.exists(p)), "")
+    try:
+        if lsof:
+            pids = subprocess.run([lsof, "-t", "-a", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
+        else:                            # Linux without lsof: users:(("python3",pid=918,fd=3)) / lsof 없는 Linux
+            pids = re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True).stdout)
+    except OSError:
+        pids = []
     for pid in pids:
         try:
             os.kill(int(pid), signal.SIGTERM)
@@ -1862,6 +1868,7 @@ def from_tmux(client):
     if client and client in remote_screens():
         open_there(client)
         return
+    note_open("press on this Mac's own screen", client or "?", "remote screens:", " ".join(sorted(remote_screens())) or "none")
     if sys.platform != "darwin" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         # a Linux server with no desktop: nowhere to open a window / 데스크톱 없는 Linux 서버: 창을 띄울 곳이 없다
         port = start_server()
@@ -1877,6 +1884,18 @@ def from_tmux(client):
     subprocess.run([os.path.join(HERE, "hivemux-modal"), client, "-E", "-w", "66", "-h", "11", "-b", "rounded",
                     "-T", "#[fg=#e6e9ef,bold] hivemux office ", "-S", "fg=#f5a524", "-s", "bg=#1e2128",
                     f"{shlex.quote(os.path.realpath(__file__))} --popup"], stdin=subprocess.DEVNULL)
+
+
+def note_open(*a):
+    """One line per office press from a remote screen, to see where one stops (the other Mac drops its own errors)"""
+    try:
+        os.makedirs(OFFICE_DIR, exist_ok=True)
+        with open(os.path.join(OFFICE_DIR, "open.log"), "a") as f:
+            f.write(time.strftime("%m-%d %H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+        if os.path.getsize(os.path.join(OFFICE_DIR, "open.log")) > 100000:
+            os.replace(os.path.join(OFFICE_DIR, "open.log"), os.path.join(OFFICE_DIR, "open.log.1"))
+    except OSError:
+        pass
 
 
 def open_there(client, team=None):
@@ -1896,6 +1915,7 @@ def open_there(client, team=None):
         mac = next((l.split(" ", 1)[1] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines()
                     if l.split(" ", 1)[0] == client and " " in l), "")
     seen = tmux("show", "-gqv", f"@hivemux-seen-{mac}").strip() if mac else ""
+    note_open("press", client, "mac=" + (mac or "?"), "seen_ago=" + (str(int(time.time()) - int(seen)) if seen.isdigit() else "?"))
     name = (tmux("show", "-gqv", f"@hivemux-name-{mac}").strip() or mac) if mac else ""
     if seen.isdigit() and time.time() - int(seen) <= 20:
         # "<tag>" opens the office there, "<tag> team <project>" its team page on this computer's project
@@ -1907,10 +1927,12 @@ def open_there(client, team=None):
         for _ in range(20):          # hivemux-ports clears it when it takes it / 가져가면 지운다
             time.sleep(0.25)
             if tmux("show", "-gqv", opt).strip() != tag:
+                note_open("taken", f"{(_ + 1) * 0.25:.2f}s")
                 tmux("display", "-c", client, "-d", "3000",
                      tr_(f"🐝 {name} 에서 팀 화면을 엽니다", f"🐝 Opening the team page on {name}") if team else
                      tr_(f"🐝 {name} 에서 벌 사무실을 엽니다", f"🐝 Opening the bee office on {name}"))
                 return
+        note_open("not taken in 5s")
         tmux("set", "-gu", opt)      # no answer: an older hivemux there / 대답이 없음: 거기 hivemux 가 예전 것
         msg = tr_(f"{name} 에서 벌 사무실을 열지 못했습니다. 그 컴퓨터의 hivemux 를 업데이트하세요",
                    f"Could not open the bee office on {name}. Update hivemux there")
@@ -1925,6 +1947,7 @@ def open_there(client, team=None):
         # hivemux 로 붙었다 (PATH 앞쪽에 남은 옛 사본이 그랬다)
         msg = tr_("다른 컴퓨터에서 붙은 화면입니다. 그 컴퓨터에서 최신 hivemux 로 hivemux connect 하면 벌 사무실이 거기 열립니다",
                    "This screen is attached from another computer. Use hivemux connect from there (an up-to-date hivemux) and the bee office opens there")
+    note_open("no request sent:", msg[:60])
     tmux("display", "-c", client, "-d", "5000", msg)
 
 
