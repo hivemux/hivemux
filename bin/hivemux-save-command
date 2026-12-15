@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# tmux-resurrect's strategy for a pane's running command (hivemux-save-command <pane shell pid>): what the pane's shell started.
+# The plugin's own `ps` strategy runs `ps -ao ppid,args` once per pane: 231 panes made one save take 150 seconds of system time
+# every five minutes. This reads one `ps` for all the panes of a save, kept for half a minute.
+# tmux-resurrect 가 칸에서 도는 명령을 알아내는 방식 (hivemux-save-command <칸 셸 pid>): 칸의 셸이 시작한 것.
+# 플러그인의 `ps` 방식은 칸마다 `ps -ao ppid,args` 를 돌린다: 칸 231개에서 저장 한 번이 시스템 시간으로만 150초였고, 5분마다 돌았다.
+# 이것은 저장 한 번의 모든 칸에 `ps` 한 번을 읽고, 반 분 동안 둔다.
+PANE_PID="$1"
+[ -n "$PANE_PID" ] || exit 0
+CACHE="${TMPDIR:-/tmp}/hivemux-ps-$(id -u)"
+now=$(date +%s)
+mt=$(stat -f %m "$CACHE" 2>/dev/null || echo 0)
+if [ ! -s "$CACHE" ] || [ $(( now - mt )) -gt 30 ]; then
+  ps -axo "ppid=,args=" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE"
+fi
+awk -v p="$PANE_PID" '$1 == p { sub(/^ *[0-9]+ +/, ""); print; exit }' "$CACHE"

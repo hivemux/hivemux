@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""End what a pane started once the pane is gone, and keep the disk and the process table from filling up.
+칸이 없어진 뒤에도 남은, 그 칸이 시작한 것을 끝낸다. 디스크와 프로세스 표가 차지 않게 한다.
+
+  hivemux reap sweep [--apply] [--grace SECONDS]   what has no owner now (without --apply: only the list)
+  hivemux reap pane <pane id>                      a pane just closed: what it started goes now (hooks call this)
+  hivemux reap worktrees [--apply]                 the worktrees nobody uses (hivemux worktree sweep, which checks nothing is lost)
+  hivemux reap status                              counts
+
+Who owns a process: tmux gives every process started in a pane TMUX_PANE (%12) and TMUX (socket,server pid,...), and a child
+or a grandchild keeps them even after its parent is gone (a dev server whose shell ended). So a process is owned by a pane
+of this tmux server that is still there, or by nobody: its pane was closed, or it was started under an earlier server.
+Only kinds that are safe to end are ended (dev servers and their package-manager wrappers, test browsers, SDK sessions,
+Claudes and shells of a pane that is gone); anything else, and anything whose environment cannot be read, is left alone.
+A process must have been ownerless for GRACE seconds (a pane that is moving is not ownerless), and nothing is done when
+tmux does not answer (an unreachable server must never read as "every pane is gone").
+프로세스의 주인: tmux 는 칸에서 시작한 모든 프로세스에 TMUX_PANE (%12) 과 TMUX (소켓, 서버 pid, ...) 를 주고, 자식과 손자는 부모가
+없어진 뒤에도 그것을 가진다 (셸이 끝난 개발 서버). 그래서 프로세스의 주인은 이 tmux 서버에 아직 있는 칸이거나, 없다: 칸이 닫혔거나
+이전 서버에서 시작했다. 끝내도 안전한 종류만 끝낸다 (개발 서버와 패키지 관리자 래퍼, 시험용 브라우저, SDK 세션, 없어진 칸의 Claude 와
+셸). 그 밖의 것과 환경을 읽을 수 없는 것은 두고 본다. 주인이 GRACE 초 동안 없어야 하고 (움직이는 중인 칸은 주인 없음이 아니다),
+tmux 가 답하지 않으면 아무것도 하지 않는다 (닿지 않는 서버를 "모든 칸이 없다"로 읽으면 안 된다).
+"""
+import json, os, re, signal, subprocess, sys, time
+
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
+SEEN = os.path.join(DATA, "reap-seen.json")
+LOG = os.path.join(DATA, "reap.log")
+WORKTREE_STAMP = os.path.join(DATA, "reap-worktrees")
+GRACE = 300
+ONLY = {int(x) for x in os.environ.get("HIVEMUX_REAP_ONLY", "").split(",") if x.isdigit()}   # tests: the only pids that may be judged / 시험용: 판단해도 되는 pid 만
+WORKTREE_EVERY = 6 * 3600
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+DEV = re.compile(r"(?<![\w-])(vite|wrangler|workerd|next[ -](dev|start|build)|webpack|esbuild|astro|storybook|nodemon|vitest|jest|"
+                 r"tsx|ts-node|http-server|live-server|pnpm|npm exec|npx|corepack|miniflare)(?![\w-])|"
+                 r"ms-playwright|playwright|puppeteer|chrome-headless-shell|Chrome.*--headless|"
+                 r"/node_modules/|mise/installs/node/\S+/bin/node")
+SDK = re.compile(r"hivemux/sdk/venv|claude_agent_sdk")
+SHELL = re.compile(r"^-?(zsh|bash|dash|sh|fish)$")
+NEVER = re.compile(r"(^|/)(tmux|hivemux-office|hivemux-sidebar-view)\b|hivemux_sidebar_view|/Applications/.*\.app/Contents/MacOS/[^/]+$")
+
+
+def tr(ko, en):
+    return ko if (os.environ.get("HIVEMUX_LANG") or os.environ.get("LANG", "")).startswith("ko") else en
+
+
+def kind_of(cmd):
+    """What a process is, for deciding whether it may be ended: dev, sdk, claude, shell, or "" (leave it) / 끝내도 되는 종류인지: dev, sdk, claude, shell, 아니면 "" """
+    first = cmd.split(None, 1)[0] if cmd.strip() else ""
+    base = os.path.basename(first)
+    if NEVER.search(cmd):
+        return ""
+    if SDK.search(cmd):
+        return "sdk"
+    if base == "claude" or "/peer-claude" in cmd:
+        return "claude"
+    if SHELL.match(base):
+        return "shell"
+    if DEV.search(cmd):
+        return "dev"
+    return ""
+
+
+def secs(et):
+    d, _, r = et.partition("-") if "-" in et else ("0", "", et)
+    p = [int(x) for x in r.split(":")]
+    while len(p) < 3:
+        p.insert(0, 0)
+    return int(d) * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
+
+
+def table():
+    """{pid: {ppid, age, rss, cmd, pane, server}}: one ps for the commands, one with the environment (readable for our own
+    processes that are not system binaries) / {pid: {...}}: 명령은 ps 한 번, 환경은 한 번 더 (시스템 바이너리가 아닌 우리 프로세스만 읽힌다)"""
+    t = {}
+    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,ppid=,etime=,rss=,command="], capture_output=True, text=True).stdout.splitlines():
+        m = re.match(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)", l)
+        if m:
+            t[int(m[1])] = {"ppid": int(m[2]), "age": secs(m[3]), "rss": int(m[4]), "cmd": m[5], "pane": "", "server": ""}
+    for l in subprocess.run(["ps", "eww", "-U", str(os.getuid()), "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
+        m = re.match(r"\s*(\d+)\s+(.*)", l)
+        if not m or int(m[1]) not in t:
+            continue
+        env = m[2]
+        p = re.search(r"(?:^|\s)TMUX_PANE=(%\d+)", env)
+        s = re.search(r"(?:^|\s)TMUX=\S*?,(\d+),\d+", env)
+        t[int(m[1])]["pane"] = p.group(1) if p else ""
+        t[int(m[1])]["server"] = s.group(1) if s else ""
+    return t
+
+
+def tmux_state():
+    """(server pid, {live pane ids}), or None when tmux does not answer / (서버 pid, {살아 있는 칸}), tmux 가 답하지 않으면 None"""
+    fake = os.environ.get("HIVEMUX_REAP_FAKE")          # tests: "<server pid> <pane> <pane> ..." / 시험용
+    if fake is not None and not ONLY:
+        return None                                      # a stand-in server must name the processes it may touch / 대역 서버는 건드려도 되는 프로세스를 밝혀야 한다
+    if fake is not None:
+        f = fake.split()
+        return (f[0], set(f[1:])) if f else None
+    try:
+        a = subprocess.run(["tmux", "display-message", "-p", "#{pid}"], capture_output=True, text=True, timeout=10)
+        b = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if a.returncode or b.returncode or not a.stdout.strip() or not b.stdout.split():
+        return None
+    # the pid must be a running tmux: an answer from anything else (a stand-in in a test) would make every real process
+    # look like it came from an earlier server / pid 는 돌고 있는 tmux 여야 한다: 다른 것의 답 (시험의 대역) 이면 모든 진짜 프로세스가
+    # 이전 서버에서 온 것처럼 보인다
+    chk = subprocess.run(["ps", "-p", a.stdout.strip(), "-o", "command="], capture_output=True, text=True).stdout
+    if "tmux" not in chk:
+        return None
+    return a.stdout.strip(), set(b.stdout.split())
+
+
+def protected(t):
+    """me and everything above me: never ended / 나와 내 위의 모든 것: 끝내지 않는다"""
+    out, p = set(), os.getpid()
+    while p in t and p not in out:
+        out.add(p)
+        p = t[p]["ppid"]
+    return out | {os.getpid()}
+
+
+def orphans(t, server, panes, only_pane=None):
+    """[(pid, kind, why)] ownerless processes that may be ended / 끝내도 되는 주인 없는 프로세스"""
+    skip, out = protected(t), []
+    for pid, p in t.items():
+        if pid in skip or not p["pane"] or not p["server"] or (ONLY and pid not in ONLY):
+            continue                                    # no tag or unreadable: not ours to judge / 표식 없음, 읽을 수 없음: 판단하지 않는다
+        if only_pane:
+            gone = p["pane"] == only_pane and p["server"] == server
+            why = "pane closed"
+        elif p["server"] != server:
+            gone, why = True, "started under an earlier tmux server"
+        elif p["pane"] not in panes:
+            gone, why = True, "its pane is closed"
+        else:
+            gone, why = False, ""
+        if not gone:
+            continue
+        k = kind_of(p["cmd"])
+        if k:
+            out.append((pid, k, why))
+    return out
+
+
+def load_seen():
+    try:
+        with open(SEEN) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_seen(d):
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(SEEN + ".tmp", "w") as f:
+            json.dump(d, f)
+        os.replace(SEEN + ".tmp", SEEN)
+    except OSError:
+        pass
+
+
+def log(line):
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        if os.path.getsize(LOG) > 512 * 1024:
+            os.replace(LOG, LOG + ".1")
+    except OSError:
+        pass
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + line + "\n")
+    except OSError:
+        pass
+
+
+def end(pids, t):
+    """SIGTERM, a few seconds, then SIGKILL for what is left; the whole group of leaves first / SIGTERM, 몇 초, 남은 것은 SIGKILL"""
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
+    end_at = time.time() + 6
+    while time.time() < end_at and any(alive(p) for p in pids):
+        time.sleep(0.3)
+    for p in pids:
+        if alive(p):
+            try:
+                os.kill(p, signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def sweep(apply=False, grace=GRACE, only_pane=None):
+    st = tmux_state()
+    if st is None:
+        print(tr("tmux 가 답하지 않아 아무것도 하지 않습니다", "tmux does not answer: nothing done"), file=sys.stderr)
+        return 1
+    server, panes = st
+    t = table()
+    found = orphans(t, server, panes, only_pane)
+    seen, now, ready, waiting = load_seen(), time.time(), [], []
+    keep = {}
+    for pid, kind, why in found:
+        key = "%d:%d" % (pid, int(now - t[pid]["age"]))      # pid + start time: a reused pid is another process / pid 와 시작 시각
+        first = seen.get(key, now)
+        keep[key] = first
+        (ready if only_pane or now - first >= grace else waiting).append((pid, kind, why))
+    if not only_pane:
+        save_seen(keep)
+    total = sum(t[p]["rss"] for p, _, _ in ready)
+    for mark, rows in ((" ", ready), (tr("유예", "wait"), waiting)):
+        for pid, kind, why in sorted(rows, key=lambda r: -t[r[0]]["rss"]):
+            print(f"{pid:>7} {kind:6} {t[pid]['rss'] // 1024:5d}MB {t[pid]['age'] // 3600:4d}h {mark:4} {why:38}  {t[pid]['cmd'][:80]}")
+    print(tr(f"끝낼 것 {len(ready)}개 ({total // 1024}MB), 유예 중 {len(waiting)}개", f"{len(ready)} to end ({total // 1024} MB), {len(waiting)} waiting out the grace"))
+    if apply and ready:
+        end([p for p, _, _ in ready], t)
+        gone = sum(1 for p, _, _ in ready if not alive(p))
+        log(f"ended {gone}/{len(ready)} ({total // 1024} MB): " + ", ".join(f"{k}:{p}" for p, k, _ in ready[:20]))
+    return 0
+
+
+def worktrees(apply=False):
+    """The projects' abandoned worktrees, by `hivemux worktree sweep` (it removes only what is clean, merged or pushed and idle,
+    and never a team role's own worktree) / 프로젝트의 버려진 워크트리. `hivemux worktree sweep` 이 한다 (변경 없고 합쳐졌거나 푸시됐고 쉬는 것만, 팀 역할의 워크트리는 건드리지 않는다)"""
+    r = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}"], capture_output=True, text=True)
+    done = set()
+    for s in r.stdout.split():
+        f = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", s], capture_output=True, text=True).stdout.strip()
+        if f and os.path.isdir(f) and f not in done and f != os.path.expanduser("~"):
+            done.add(f)
+            cmd = [os.path.join(HERE, "hivemux-worktree"), "sweep" if apply else "list", f]
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=600).stdout.strip()
+            if out:
+                print(f"== {f}\n{out}")
+                if apply:
+                    log(f"worktree sweep {f}: {out.splitlines()[-1][:160]}")
+    return 0
+
+
+def due_worktrees():
+    try:
+        return time.time() - os.path.getmtime(WORKTREE_STAMP) > WORKTREE_EVERY
+    except OSError:
+        return True
+
+
+def main(a):
+    apply = "--apply" in a
+    grace = int(a[a.index("--grace") + 1]) if "--grace" in a and a.index("--grace") + 1 < len(a) else GRACE
+    cmd = a[0] if a else ""
+    if cmd == "sweep":
+        return sweep(apply, grace)
+    if cmd == "pane" and len(a) > 1:
+        return sweep(True, 0, only_pane=a[1])
+    if cmd == "worktrees":
+        return worktrees(apply)
+    if cmd == "auto":           # what the five-minute save runs: the sweep, and now and then the worktrees / 5분마다 저장이 돌리는 것
+        sweep(True, grace)
+        if due_worktrees():
+            try:
+                os.makedirs(DATA, exist_ok=True)
+                open(WORKTREE_STAMP, "w").close()
+            except OSError:
+                pass
+            worktrees(True)
+        return 0
+    if cmd == "status":
+        st = tmux_state()
+        if st is None:
+            print("tmux does not answer")
+            return 1
+        t = table()
+        o = orphans(t, st[0], st[1])
+        print(json.dumps({"ownerless": len(o), "rss_mb": sum(t[p]["rss"] for p, _, _ in o) // 1024}))
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
