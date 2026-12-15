@@ -47,6 +47,17 @@ class NoticeMark(unittest.TestCase):
         finally:
             sv.TIP.clear()
 
+    def test_hover_only_on_the_name_row(self):
+        items = [{"pane_id": "%1", "session_name": "proj", "@claude_state": "run", "@claude_state_at": str(int(time.time())),
+                  "pane_title": "", "window_name": "w"}]
+        sv.hivemux_notice.load = lambda: {}
+        _, (targets, heads) = sv.render(items, "", 40, 30)
+        rows = text_of_rows = [r for r in sorted(heads) if sv.name_at(heads, r, 5)]
+        self.assertEqual(len(rows), 1)                  # not the band above, the line under, nor the cards
+        lines = sv.render(items, "", 40, 30)[0]
+        self.assertIn("proj", text_of([lines[rows[0]]]))
+        self.assertIsNone(sv.name_at(heads, max(targets), 5))
+
 
 if __name__ == "__main__":
     unittest.main()

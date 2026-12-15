@@ -1767,6 +1767,17 @@ def draw_menu(lines, w, h):
     row(top + bh - 1, lambda ln: ln.put("╰" + "─" * (bw - 2) + "╯", edge, box))
 
 
+def name_at(heads, row, x):
+    """(column, project) when column x of row is on a project's name row, else None: the second row of the header run
+    (the band above it is the first), not the rest of the box / 프로젝트 이름 줄 위면 (열, 프로젝트), 아니면 None:
+    머리 줄들 가운데 두 번째 (그 위의 띠가 첫째). 상자의 나머지가 아니다"""
+    sp = next(((x0, v) for x0, x1, v in heads.get(row, ()) if x0 <= x - 1 < x1), None)
+    if not sp:
+        return None
+    same = lambda r: any(v == sp[1] and a0 == sp[0] for a0, _, v in heads.get(r, ()))
+    return sp if same(row - 1) and not same(row - 2) else None
+
+
 def draw_tip(lines, w, h):
     """A small box under the project name the pointer is on, with what the extension said (hivemux notice --text):
     who, then the text. Nothing when that project has no notice
@@ -2778,7 +2789,7 @@ def main():
                             menu(row, pid=pick(targets, row, x), sess=pick(heads, row, x), items=items, homes=homes, x=x - 1)
                     continue
                 if b == 35 and kind == "M":     # the pointer moves, no button: a project's notice text under it / 포인터만 움직임: 프로젝트 이름 아래에 공지 글
-                    sp = next(((x0, v) for x0, x1, v in heads.get(row, ()) if x0 <= x - 1 < x1), None)
+                    sp = name_at(heads, row, x)
                     hs = sp[1] if sp else None
                     if hs and notice_of(hs, NOTES):
                         if TIP.get("sess") != hs or TIP.get("y") != row or TIP.get("x") != sp[0]:
