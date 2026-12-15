@@ -360,6 +360,7 @@ BOX_MIN, COL_GAP = 30, 2   # narrowest project tile, columns between tiles / 판
 # Right-click menu while open: {"rows": [(label, key, action) | None], "y": row, "sel": index, "title", "at": {row: index}}
 # 열려 있는 오른쪽 클릭 메뉴: {"rows": [(이름, 키, 동작) | None], "y": 줄, "sel": 고른 번호, "title", "at": {줄: 번호}}
 MENU = None
+TRUST_WAIT = set()  # projects whose Claude waits on the folder trust question / Claude 가 폴더 신뢰 질문에서 기다리는 프로젝트
 REMOTE_MAC = None   # a screen from another Mac is attached, to any window: its name, or "" / 다른 Mac 화면이 붙어 있음 (어느 창이든): 그 이름 또는 ""
 OFFICE_BTN = None   # (row, first column, end column) of the bee office button / 벌 사무실 버튼의 (줄, 첫 열, 끝 열)
 SHIFT_BTN = None    # row of "clocked out · clock in" / "퇴근 중 · 출근하기" 줄
@@ -956,7 +957,9 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
         rows += head
         if not members:
             n = info.get(sess, (0, ""))[0]
-            rows.append(S().put(" ").put(tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else "")),
+            msg = (tr("폴더를 믿을지 Claude 가 묻는 중 · 폴더를 확인하세요", "Claude asks to trust the folder · open it to answer")
+                   if sess in TRUST_WAIT else tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else "")))
+            rows.append(S().put(" ").put(msg,
                                          C["text3"], limit=cw - 1).fill(cw))
         for mi, (i, p) in enumerate(members):
             role = bool(p.get("@hivemux-rolename"))
