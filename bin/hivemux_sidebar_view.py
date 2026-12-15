@@ -176,6 +176,7 @@ FIELDS = ["pane_id", "session_name", "window_index", "window_name", "@claude_sta
           "@claude_bg_what", "@claude_bg_cpu", "@claude_restart_pending"]
 # a shell in front means Claude has quit there (its SessionEnd hook comes a second or two later, or never)
 # 칸 앞에 셸이 있으면 그 Claude 는 끝났다 (SessionEnd 훅은 1~2초 늦게 오거나 안 온다)
+TRUST_WAIT = set()      # projects whose Claude waits on the folder trust question / 폴더 신뢰 질문에서 멈춘 프로젝트
 SHELLS = {"zsh", "bash", "fish", "sh", "dash", "tcsh", "ksh", "login"}
 
 @functools.lru_cache(maxsize=4096)
@@ -958,8 +959,11 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
         rows += head
         if not members:
             n = info.get(sess, (0, ""))[0]
-            rows.append(S().put(" ").put(tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else "")),
-                                         C["text3"], limit=cw - 1).fill(cw))
+            if sess in TRUST_WAIT:
+                note = tr("폴더를 믿을지 묻는 중 · 팀 화면에서 허용", "waiting: trust the folder (allow it on the team page)")
+            else:
+                note = tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else ""))
+            rows.append(S().put(" ").put(note, C["text3"], limit=cw - 1).fill(cw))
         for mi, (i, p) in enumerate(members):
             role = bool(p.get("@hivemux-rolename"))
             if role and mi == 0:
