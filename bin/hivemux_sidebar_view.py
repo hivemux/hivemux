@@ -801,7 +801,7 @@ def notice_of(sess, notes):
     return notes.get(folder, {})
 
 
-def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
+def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
     now = int(time.time())
     BG = C["bg"]
     global NOTES
@@ -1198,7 +1198,7 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
             ln.cells[-1] = ("▀", BG, pill, False)
         elif -2 <= d <= 2:
             ln.cells[-1] = ("⠿" if -1 <= d <= 1 else " ", pill, dots, False)
-    if MENU:
+    if MENU and menu:       # not in the frames painted for other, resting sidebars: the menu is this one's alone
         draw_menu(lines, w, h)
     return [l.render() for l in lines], (targets, heads)
 
@@ -2258,7 +2258,7 @@ def paint_resting(painted, scroll):
             keep = SCROLL, SCROLL_TO, OFFICE_BTN, SHIFT_BTN, UPDATE_BTN, NOTE_BTN, SPOTS, GLOWS
             try:
                 SCROLL, SCROLL_TO = scroll, None       # as it will start when woken / 깨어날 때처럼
-                lines, _ = render(items, current, *size, cur_sess, sessions, homes)
+                lines, _ = render(items, current, *size, cur_sess, sessions, homes, menu=False)
             finally:
                 SCROLL, SCROLL_TO, OFFICE_BTN, SHIFT_BTN, UPDATE_BTN, NOTE_BTN, SPOTS, GLOWS = keep
         # the rows that changed, but all of them every 30 seconds: rows it took as unchanged may not be
