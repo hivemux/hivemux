@@ -26,6 +26,20 @@ pane="$1" sid="$2" cwd="$3" LOG="${4:-$STATE_DIR/resume.log}"
 log() { [ "$(wc -c 2>/dev/null < "$LOG" || echo 0)" -gt 1048576 ] && mv -f "$LOG" "$LOG.1"; printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 [ -n "$pane" ] && [ -n "$sid" ] || { echo "usage: hivemux-resume <pane> <session id> <cwd> [<log>]" >&2; exit 2; }
 [ -n "$cwd" ] && [ -d "$cwd" ] || cwd=""
+# a pane whose folder is not known (a restarted tmux put it in the home folder) goes to its project's folder: from the
+# home folder Claude asks to trust it, and the conversation is not under that folder
+# 폴더를 모르는 칸 (다시 뜬 tmux 가 홈에 둔 것) 은 프로젝트 폴더로: 홈에서는 Claude 가 폴더를 믿느냐고 묻고, 대화도 그 폴더 아래에 없다
+if [ -z "$cwd" ]; then
+  here="$(t display -p -t "$pane" '#{pane_current_path}')"
+  if [ -z "$here" ] || [ "$here" = "$HOME" ]; then
+    # where the conversation was started (Claude Code keeps it under that folder), else its project's folder: one
+    # session can hold Claudes of several folders / 대화를 시작한 곳 (Claude Code 가 그 폴더 아래에 둔다), 없으면 프로젝트 폴더:
+    # 세션 하나에 여러 폴더의 Claude 가 있을 수 있다
+    f="$(python3 "$HM_BIN/hivemux_procs.py" folder "$sid" 2>/dev/null)"
+    [ -n "$f" ] || f="$("$HM_BIN/hivemux-team" folder -s "$(t display -p -t "$pane" '#{session_name}')" 2>/dev/null)"
+    [ -n "$f" ] && [ "$f" != "$HOME" ] && [ -d "$f" ] && cwd="$f"
+  fi
+fi
 # read now: switching account (bin/hivemux-account) sets it while a restart runs / 지금 읽는다: 계정 전환이 도중에 정한다
 claude_cmd="${HIVEMUX_CLAUDE:-$(t show-environment -g HIVEMUX_CLAUDE | sed -n 's/^HIVEMUX_CLAUDE=//p')}"
 claude_cmd="${claude_cmd:-claude}"
@@ -40,6 +54,23 @@ for d in "${dirs[@]}"; do
   for f in "$d"/projects/*/"$sid".jsonl; do [ -f "$f" ] && { tr_="$f"; break 2; }; done
 done
 
+# a Claude of an earlier server that lost its pane still holds the conversation, and a second one cannot take it ("did
+# not stay up"): say so instead of typing into the pane / 칸을 잃은 이전 서버의 Claude 가 아직 대화를 쥐고 있으면 두 번째
+# 것은 이어 받지 못한다 ("did not stay up"): 칸에 치지 말고 그렇다고 적는다
+case "$sid" in none-*) ;; *)
+  # one that is just ending (a restart ends the old one first) gets a few seconds; one in a pane (this one's own old Claude) is
+  # not a holder at all / 막 끝나는 것 (다시 시작은 옛것을 먼저 끝낸다) 은 몇 초 준다. 칸 안의 것 (이 칸의 옛 Claude) 은 쥐고 있는 것이 아니다
+  for _ in 1 2 3 4 5 6; do
+    holder="$(python3 "$HM_BIN/hivemux_procs.py" holder "$sid" 2>/dev/null)"
+    [ -n "$holder" ] || break
+    sleep 0.5
+  done
+  if [ -n "$holder" ]; then
+    log "blocked $pane: conversation $sid is held by process $holder that is in no pane (end it, then: hivemux-resume $pane $sid ${cwd:-\"\"})"
+    t display-message "hivemux: a Claude (pid $holder) outside any pane holds a conversation: see $LOG"
+    exit 4
+  fi ;;
+esac
 # a team role (bin/hivemux-team) comes back with its model, effort and prompt / 팀 역할은 모델, 노력, 지시문과 함께 돌아온다
 role="$("$HM_BIN/hivemux-team" resume-args "$pane" "$sid" "$cwd" 2>/dev/null)"
 fresh=0
@@ -53,6 +84,8 @@ if [ -n "$tr_" ] && grep -q '"type":"\(user\|assistant\)"' "$tr_"; then
 else
   # a fresh one: the conversation's name, else the pane's / 새로 시작: 대화의 이름, 없으면 칸의 것
   name="${name:-$(t show -pqv -t "$pane" @claude_title)}"
+  # a team role never asked anything has no name anywhere: the one it started with / 한 번도 묻지 않은 팀 역할은 이름이 어디에도 없다: 시작할 때의 이름
+  [ -n "$name" ] || { r_="$(t show -pqv -t "$pane" @hivemux-role)"; [ -n "$r_" ] && name="$(t display -p -t "$pane" '#{session_name}')-$r_"; }
   run="$claude_cmd${name:+ -n $(printf '%q' "$name")}"; fresh=3
   log "fresh $pane: $sid has no messages$([ -n "$tr_" ] || echo " (no transcript)")"
 fi
@@ -67,6 +100,12 @@ shell="$(t display -p -t "$pane" '#{pane_pid}')"
 ( sleep 10
   [ "$(t display -p -t "$pane" '#{pane_pid}')" = "$shell" ] || exit 0
   cmd="$(t display -p -t "$pane" '#{pane_current_command}')"
+  # up, but asking whether to trust the folder: nothing runs until the person answers, so the sidebar must say it
+  # 떠 있지만 폴더를 믿을지 묻는 중: 사람이 답할 때까지 아무것도 돌지 않으니, 사이드바가 그렇다고 말해야 한다
+  if t capture-pane -p -t "$pane" | grep -q "Quick safety check"; then
+    t set -p -t "$pane" @hivemux-note trust
+    "$HM_BIN/hivemux-sidebar" wake >/dev/null 2>&1
+  fi
   if [[ "$cmd" =~ $SHELLS ]]; then
     said="$(t capture-pane -p -J -t "$pane" -S -40 | grep -v '^[[:space:]]*$' |
             awk -v c="$claude_cmd" 'index($0, c) { n = 0; delete l; next } { l[++n] = $0 } END { for (i = 1; i < n; i++) print l[i] }' |

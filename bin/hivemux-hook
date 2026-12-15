@@ -285,6 +285,7 @@ case "$event" in
     # Agent SDK 로 돌 때 (bin/hivemux-sdk) 칸은 돌아갈 Claude Code 대화를 그대로 둔다
     sid="$(field session_id)"; cwd="$(field cwd)"; [ -n "$HIVEMUX_SDK" ] && sid="$HIVEMUX_SDK_FOR"
     [ -n "$sid" ] && t set -p -t "$TMUX_PANE" @claude_session "$sid"
+    t set -pu -t "$TMUX_PANE" @hivemux-note          # it started: no folder to trust any more / 시작했다: 더는 믿을 폴더가 없다
     # the history of conversations in panes that are not team roles, for keeping the last few (bin/hivemux-sessions)
     # 팀 역할이 아닌 칸의 대화 이력: 마지막 몇 개만 남기려고 (bin/hivemux-sessions)
     [ -n "$sid" ] && [ -z "$HIVEMUX_SDK" ] && ( "$(dirname "$0")/hivemux-sessions" record "$TMUX_PANE" "$sid" >/dev/null 2>&1 & )

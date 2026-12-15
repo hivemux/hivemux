@@ -20,20 +20,91 @@ mkdir -p "$STATE_DIR"
 # past 1 MB the log is turned over, the last one kept as .1 (bin/hivemux_logs.py) / 1MB 를 넘으면 돌린다. 지난 것은 .1 로 하나만
 log() { [ "$(wc -c 2>/dev/null < "$LOG" || echo 0)" -gt 1048576 ] && mv -f "$LOG" "$LOG.1"; printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 
+OWED="$STATE_DIR/owed.tsv"           # panes restore tried to bring back: "<pane>\t<epoch>"; kept in the map until they are back / 되살리려 한 칸. 돌아올 때까지 대응표에 남는다
+OWED_DAYS=3
+
+# A snapshot far smaller than the one before it (a server that came up empty, or lost its sessions) must not become the
+# one a restore starts from: `last` goes back to the previous one. / 앞의 것보다 훨씬 작은 저장본 (비어서 뜬 서버, 세션을 잃은 서버)
+# 은 복원의 출발점이 되면 안 된다: `last` 를 앞의 것으로 되돌린다
+protect_snapshot() {
+  local dir last best n bestn f c
+  dir="$("$TMUX_BIN" show -gqv @resurrect-dir 2>/dev/null)"; dir="${dir:-${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect}"
+  dir="${dir/#\$HOME/$HOME}"; dir="${dir/#\~/$HOME}"
+  [ -L "$dir/last" ] || return 0
+  last="$(readlink "$dir/last")"
+  n="$(grep -c '^pane' "$dir/$last" 2>/dev/null)"; n="${n:-0}"
+  # the biggest of the last ten: comparing with the one just before would let a second small save through
+  # 최근 열 개 중 가장 큰 것: 바로 앞의 것과 비교하면 작은 저장이 두 번째에는 통과한다
+  bestn=0; best=""
+  for f in $(ls -1 "$dir"/tmux_resurrect_*.txt 2>/dev/null | sort | tail -10); do
+    [ "$(basename "$f")" = "$last" ] && continue
+    c="$(grep -c '^pane' "$f" 2>/dev/null)"; c="${c:-0}"
+    if [ "$c" -gt "$bestn" ] || { [ "$c" -eq "$bestn" ] && [ -n "$best" ]; }; then bestn="$c"; best="$f"; fi
+  done
+  if [ "$bestn" -ge 10 ] && [ "$(( n * 2 ))" -lt "$bestn" ]; then
+    ln -sfn "$(basename "$best")" "$dir/last"
+    log "snapshot kept: $last has $n panes, a recent one $bestn"
+  fi
+}
+
+# A pane made under an older, larger history-limit keeps growing past what the limit now allows (a limit only counts
+# for panes made after it is set): its scrollback goes once it is over HISTORY_MB. Every save runs this, so a server
+# that has been up for days cannot grow without end. / 예전의 더 큰 history-limit 로 만든 칸은 지금 한도를 넘어서도 계속 자란다
+# (한도는 그 뒤에 만든 칸에만 적용된다): HISTORY_MB 를 넘으면 스크롤백을 비운다. 저장할 때마다 돌아서, 며칠 떠 있는 서버도 끝없이 커지지 않는다
+HISTORY_MB=32            # one pane / 칸 하나
+HISTORY_TOTAL_MB=768     # all panes together: the server stays well under 1 GB of scrollback / 모든 칸 합쳐서: 서버의 스크롤백은 1GB 아래로
+trim_history() {
+  local rows total=0 n=0 id bytes active
+  # the pane over its own limit first, then (while the total is over) the biggest panes of windows nobody is looking at
+  # 한도를 넘은 칸 먼저, 그다음 (합계가 넘는 동안) 아무도 보지 않는 창의 가장 큰 칸부터
+  rows="$("$TMUX_BIN" list-panes -a -F '#{history_bytes} #{window_active} #{session_attached} #{pane_id}' 2>/dev/null | sort -rn)"
+  while read -r bytes active att id; do total=$((total + bytes)); done <<< "$rows"
+  while read -r bytes active att id; do
+    [ -n "$id" ] || continue
+    if [ "$bytes" -gt $((HISTORY_MB * 1048576)) ] || { [ "$total" -gt $((HISTORY_TOTAL_MB * 1048576)) ] && { [ "$active" != 1 ] || [ "$att" = 0 ]; }; }; then
+      "$TMUX_BIN" clear-history -t "$id" 2>/dev/null && { total=$((total - bytes)); n=$((n + 1)); }
+    fi
+  done <<< "$rows"
+  [ "$n" -eq 0 ] || log "history trimmed in $n panes (each over ${HISTORY_MB} MB, all over ${HISTORY_TOTAL_MB} MB)"
+}
+
 save() {
   local tmp="$MAP.tmp.$$"
   # the sidebars of the snapshot just written, even when the map below is kept: it goes with that snapshot
   # 방금 쓴 저장본의 사이드바. 아래 대응표를 그대로 두는 때에도 적는다: 그 저장본과 짝이다
   "$TMUX_BIN" list-panes -a -F '#{session_name}:#{window_index}.#{pane_index}	#{m:*hivemux-sidebar-view*,#{pane_start_command}}' 2>/dev/null |
     awk -F '\t' '$2 == 1 { print $1 }' > "$SIDEBARS.tmp.$$" && mv -f "$SIDEBARS.tmp.$$" "$SIDEBARS"
+  protect_snapshot
+  trim_history
+  # what a closed pane left running, and now and then the unused worktrees; in the background, one at a time
+  # 닫힌 칸이 남긴 프로세스, 이따금 쓰지 않는 워크트리. 뒤에서, 한 번에 하나씩
+  ( mkdir "$STATE_DIR/reap.lock" 2>/dev/null || { [ -n "$(find "$STATE_DIR/reap.lock" -maxdepth 0 -mmin +20 2>/dev/null)" ] && rm -rf "$STATE_DIR/reap.lock" && mkdir "$STATE_DIR/reap.lock"; } || exit 0
+    "$HM_BIN/hivemux-reap" auto >/dev/null 2>&1; rmdir "$STATE_DIR/reap.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
   # a server that started without restoring keeps the last map (see bin/hivemux-attach)
   # 복원 없이 뜬 서버는 마지막 대응표를 그대로 둔다 (bin/hivemux-attach 참고)
   if [ -n "$("$TMUX_BIN" show -gqv @hivemux-nosave 2>/dev/null)" ]; then
     log "save skipped (server started without restoring)"; return
   fi
+  # a pane with a conversation, or a team role (its conversation may be empty: it starts again with the role's flags)
+  # 대화가 있는 칸, 또는 팀 역할 (대화는 비어 있을 수 있다: 역할 옵션으로 다시 시작한다)
   "$TMUX_BIN" list-panes -a -F \
-    '#{session_name}:#{window_index}.#{pane_index}	#{@claude_session}	#{@claude_cwd}	#{@claude_launch}' 2>/dev/null |
-    awk -F '\t' '$2 != ""' > "$tmp"
+    '#{session_name}:#{window_index}.#{pane_index}	#{@claude_session}	#{@claude_cwd}	#{@claude_launch}	#{@hivemux-role}' 2>/dev/null |
+    awk -F '\t' '$2 != "" || $5 != "" { if ($2 == "") $2 = "none-" $5; print $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 }' > "$tmp"
+  # a pane restore tried but that did not come back keeps its row, so the next save does not forget it
+  # 되살리려 했지만 돌아오지 않은 칸은 줄을 남긴다. 다음 저장이 잊지 않게
+  if [ -s "$OWED" ] && [ -f "$MAP" ]; then
+    local now keep="$tmp.owed" target at
+    now="$(date +%s)"; : > "$keep"
+    while IFS=$'\t' read -r target at; do
+      [ -n "$target" ] || continue
+      cut -f1 "$tmp" | grep -qFx "$target" && continue                         # it is back / 돌아옴
+      [ "$(( now - ${at:-0} ))" -lt "$(( OWED_DAYS * 86400 ))" ] || continue    # given up / 포기
+      "$TMUX_BIN" display-message -p -t "$target" '#{pane_id}' >/dev/null 2>&1 || continue   # the pane is gone / 칸이 없어짐
+      awk -F '\t' -v t="$target" '$1 == t' "$MAP" >> "$tmp"
+      printf '%s\t%s\n' "$target" "$at" >> "$keep"
+    done < "$OWED"
+    mv -f "$keep" "$OWED"
+  fi
   mv -f "$tmp" "$MAP"
 }
 
@@ -46,17 +117,30 @@ restore() {
   if [ "$(cut -d' ' -f1 "$STATE_DIR/shift" 2>/dev/null)" = off ]; then
     "$TMUX_BIN" set -g @hivemux-shift off; log "restore skipped (clocked out)"; exit 0
   fi
-  local target sid cwd via cmd
+  # only a server that is starting: restoring into one that already runs put a second shell in every window and
+  # started conversations in the wrong panes / 뜨는 중인 서버에만: 이미 도는 서버에 복원하면 창마다 셸이 하나 더 생기고
+  # 대화가 엉뚱한 칸에서 시작됐다
+  if [ "$("$TMUX_BIN" show -gqv @hivemux-ready 2>/dev/null)" = 1 ] && [ -z "$HIVEMUX_FORCE_RESTORE" ]; then
+    log "restore skipped (server already running)"; exit 0
+  fi
+  local target sid cwd via role cmd win p key
+  [ -f "$OWED" ] || : > "$OWED"
   # a tab is whitespace to read, so two in a row (an empty cwd) were one and the launcher went into cwd: read by
   # a separator that is not / 탭은 read 에게 공백이라 둘이 이어지면 (빈 cwd) 하나가 되어 실행기가 cwd 로 갔다:
   # 공백이 아닌 구분자로 읽는다
-  while IFS=$'\037' read -r target sid cwd via; do
+  while IFS=$'\037' read -r target sid cwd via role; do
     [ -n "$target" ] && [ -n "$sid" ] || continue
+    key="$target"
     # clocked out by itself (bin/hivemux-shift --pane / --project): it comes back when it clocks in
     # 혼자 퇴근함 (bin/hivemux-shift --pane / --project): 출근할 때 돌아온다
     cut -f2 "$STATE_DIR/offwork.tsv" 2>/dev/null | grep -qFx "$target" && { log "skip $target: clocked out"; continue; }
     cmd="$("$TMUX_BIN" display-message -p -t "$target" '#{pane_current_command}' 2>/dev/null)" || {
-      log "skip $target: pane missing"; continue; }
+      # the pane's number moved: the window's one idle shell besides the sidebar / 칸 번호가 달라짐: 창에 사이드바 말고 하나 있는 놀고 있는 셸
+      win="${target%.*}"
+      p="$("$TMUX_BIN" list-panes -t "$win" -F '#{pane_id} #{pane_title} #{pane_current_command}' 2>/dev/null |
+           awk '$2 != "hivemux-sidebar" && $NF ~ /^-?(zsh|bash|fish|sh|dash)$/ { print $1 }')"
+      if [ "$(printf '%s\n' "$p" | grep -c .)" = 1 ]; then target="$p"; cmd=zsh
+      else log "skip $target: pane missing"; continue; fi; }
     case "$cmd" in
       zsh|bash|fish|sh|dash|tcsh|ksh|login|-zsh|-bash|-fish|-sh|-dash|-tcsh|-ksh|cat) ;;   # the shells the other scripts know (SHELLS), and cat / 다른 스크립트가 아는 셸 (SHELLS) 과 cat
       *) log "skip $target: busy ($cmd)"; continue ;;
@@ -66,6 +150,10 @@ restore() {
     [ -n "$via" ] && "$TMUX_BIN" set -p -t "$target" @claude_launch "$via"
     # with a team role's flags; an empty conversation starts fresh (bin/hivemux-resume)
     # 팀 역할은 역할 옵션과 함께. 빈 대화는 새로 시작한다 (bin/hivemux-resume)
+    # the role goes back on the pane first: a restarted tmux lost it, and the role's flags come from it
+    # 역할 표시를 칸에 먼저 되돌린다: 다시 뜬 tmux 는 그것을 잃었고, 역할 옵션은 그것에서 나온다
+    [ -n "$role" ] && "$TMUX_BIN" set -p -t "$target" @hivemux-role "$role"
+    printf '%s\t%s\n' "$key" "$(date +%s)" >> "$OWED"
     "$HM_BIN/hivemux-resume" "$target" "$sid" "$cwd" "$LOG"
     log "resume $target -> $sid ($cwd)"
   done < <(tr '\t' '\037' < "$MAP")

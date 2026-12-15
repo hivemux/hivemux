@@ -11,8 +11,10 @@ T = importlib.util.module_from_spec(importlib.util.spec_from_loader("hmteam_t", 
 class ViaTmux(unittest.TestCase):
     def test_runs_command_under_tmux_and_returns_output(self):
         sock = "hmtest-%d" % os.getpid()
-        subprocess.run(["tmux", "-L", sock, "new-session", "-d", "-s", "x"], check=True,
-                       env={k: v for k, v in os.environ.items() if k not in ("TMUX", "TMPDIR", "TMUX_TMPDIR")})
+        # TMUX in the environment beats -L: every tmux call here, kill-server above all, must run without it, or it
+        # reaches the real server / 환경의 TMUX 가 -L 을 이긴다: 여기의 tmux 호출은 kill-server 가 특히 TMUX 없이 돌아야 한다
+        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE", "TMPDIR", "TMUX_TMPDIR")}
+        subprocess.run(["tmux", "-L", sock, "new-session", "-d", "-s", "x"], check=True, env=env)
         old = T.TMUX
         wrap = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False)
         wrap.write('#!/bin/sh\nunset TMUX TMPDIR TMUX_TMPDIR\nexec tmux -L %s "$@"\n' % sock); wrap.close(); os.chmod(wrap.name, 0o755)
@@ -24,7 +26,7 @@ class ViaTmux(unittest.TestCase):
         finally:
             T.TMUX = old
             os.unlink(wrap.name)
-            subprocess.run(["tmux", "-L", sock, "kill-server"])
+            subprocess.run(["tmux", "-L", sock, "kill-server"], env=env)
 
 
 if __name__ == "__main__":

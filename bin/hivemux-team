@@ -4237,6 +4237,8 @@ def main(argv):
         sys.stdout.write(build_prompt(s, folder, team, role))
     elif cmd == "save" and args:
         save(args[0], session)
+    elif cmd == "folder":
+        print(folder_of(session))     # for bin/hivemux-resume: where a pane in the home folder belongs / 홈에 있는 칸이 있어야 할 곳
     elif cmd == "resume-args" and len(args) == 3:
         print(resume_args(*args))
     elif cmd == "record" and len(args) == 2:
