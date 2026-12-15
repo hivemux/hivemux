@@ -1368,7 +1368,7 @@ def ext_parse(out):
         # no escapes or control letters in a frame the sidebar draws itself / 사이드바가 그리는 화면에 이스케이프나 제어 글자는 넣지 않는다
         label = "".join(c for c in f[0] if c.isprintable()).strip()[:60]
         cmd = f[2].strip()
-        if not label or not cmd or cmd == "window:":
+        if not label or not cmd or cmd in ("window:", "url:"):
             return None
         got.append((label, f[1], cmd))
     return got
@@ -1483,6 +1483,10 @@ def ext_run(cmd, sess, d, client):
     if cmd.startswith("window:"):
         tmux("new-window", "-t", f"={sess}:", "-c", d, cmd[len("window:"):])
         tmux("switch-client", *(["-c", client] if client else []), "-t", f"={sess}")
+    elif cmd.startswith("url:"):
+        # the command prints an address: it opens in the browser of the computer the screen that asked is on (bin/hivemux-show)
+        # 명령이 주소를 찍으면, 누른 화면이 있는 컴퓨터의 브라우저로 연다 (bin/hivemux-show)
+        bg_run(os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-show"), *(["--client", client] if client else []), "--run", cmd[len("url:"):].strip())
     else:
         # run-shell reads #{...} and #S as tmux formats; ## stays # / run-shell 은 #{...} 와 #S 를 tmux 형식으로 읽는다. ## 는 # 로 남는다
         bg_run("sh", "-c", cmd.replace("#", "##"))

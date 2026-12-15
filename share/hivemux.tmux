@@ -61,6 +61,8 @@ set -g status-right "#{?@hivemux-nosave,,#(#{@hivemux-bin}/hivemux-autosave '#{@
 set -g window-status-separator ""
 # a window whose Claude only waits on background shells (@claude_bg "0 <shells>", bin/hivemux-hook Stop): ◌, not the spinner
 # Claude 가 배경 셸만 기다리는 창 (@claude_bg "0 <셸 수>"): 스피너 대신 ◌
+# an extension's menu item may be `url:<command>`: the command prints an address, opened in the browser of the screen that asked (bin/hivemux-show)
+set -g @hivemux-menu-url 1
 # tab name: the same name the sidebar shows (role name > session name > Claude's terminal title > its own title), without the
 # project's name in front, 16 columns at most; else the window name (also when you named the window yourself)
 set -g @hivemux-tt "#{s/^[^a-zA-Z0-9가-힣]+//:#{pane_title}}"
