@@ -52,11 +52,11 @@ class ReuseWindowTest(unittest.TestCase):
     def tearDown(self):
         office.secret, office.front_browser = self.saved
 
-    def run_with(self, **st):
+    def run_with(self, go=True, **st):
         state = {"seen": None, "nav": False, "takes": False, **st}
         srv = stub(state)
         try:
-            return office.reuse_window(srv.server_port, "/team"), state
+            return office.reuse_window(srv.server_port, "/team", go), state
         finally:
             srv.shutdown()
 
@@ -64,6 +64,11 @@ class ReuseWindowTest(unittest.TestCase):
         ok, st = self.run_with(seen=3.0, takes=True)
         self.assertTrue(ok)
         self.assertEqual(st["asked"], "/team")
+
+    def test_the_office_button_brings_the_window_forward_and_leaves_its_page(self):
+        ok, st = self.run_with(go=False, seen=3.0, takes=True)
+        self.assertTrue(ok)
+        self.assertNotIn("asked", st)       # the team page stays a team page
 
     def test_no_page_has_asked_lately_means_none_is_open(self):
         for seen in (None, office.PAGE_ALIVE + 1):

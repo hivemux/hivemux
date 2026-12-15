@@ -1735,7 +1735,7 @@ def opening_now(now=None):
         return False
 
 
-def reuse_window(port, page):
+def reuse_window(port, page, go=True):
     """An office window is open somewhere (a page asked lately, whatever kind of window and page it shows, or one was
     just started): do not open another; send it to page and bring it forward. True when it took the page; if none
     does within a few seconds (it was closed a moment ago), the caller opens one.
@@ -1764,6 +1764,9 @@ def reuse_window(port, page):
                 break
     if st.get("seen") is None or st["seen"] > PAGE_ALIVE:
         return False
+    if not go:                               # the office button: bring the window forward, whatever page it shows
+        front_browser(port)
+        return True
     if not nav(page):
         return False
     front_browser(port)
@@ -1796,20 +1799,22 @@ def front_browser(port):
         return
 
 
-def open_window(popup=False, page="/"):
+def open_window(popup=False, page="/", go=True):
     port = start_server()
     url = f"http://127.0.0.1:{port}{page}"
     try:                                        # already open: bring it to the front / 이미 열려 있으면 앞으로
         pid = int(open(WINDOW_PID).read())
         if APP_NAME in subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
-            # it goes there at its next poll, the office too / 다음 읽기 때 그리로 간다. 사무실도
-            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
-                                   data=json.dumps({"path": page}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+            # it goes there at its next poll; the office button (go=False) only brings it forward, on the page it shows
+            # 다음 읽기 때 그리로 간다. 사무실 버튼 (go=False) 은 앞으로만 가져온다, 보던 페이지 그대로
+            if go:
+                urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
+                                       data=json.dumps({"path": page}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
             os.kill(pid, signal.SIGUSR1)
             return
     except (OSError, ValueError):
         pass
-    if reuse_window(port, page):           # any window of ours, native or a browser's, whatever page it shows / 우리 창이면 어떤 것이든, 어느 페이지를 보든
+    if reuse_window(port, page, go):           # any window of ours, native or a browser's, whatever page it shows / 우리 창이면 어떤 것이든, 어느 페이지를 보든
         return
     app, _, ready = app_state()
     if not ready:
@@ -1878,7 +1883,7 @@ def from_tmux(client):
                      f"🐝 No desktop here. Connect with hivemux connect and it opens there (http://127.0.0.1:{port}/)"))
         return
     if app_state()[2] or not swiftc() or not client or running_window():
-        open_window()
+        open_window(go=False)
         return
     # hivemux-modal pauses the sidebars under it / hivemux-modal 이 그 아래 사이드바를 멈춘다
     subprocess.run([os.path.join(HERE, "hivemux-modal"), client, "-E", "-w", "66", "-h", "11", "-b", "rounded",
@@ -2028,7 +2033,7 @@ def main(argv):
     elif argv[:1] == ["--build"]:
         sys.exit(0 if build() else 1)
     elif not argv:
-        open_window()
+        open_window(go=False)
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         sys.exit(2)
