@@ -284,3 +284,27 @@ textarea.prompt { resize: vertical; overflow: auto; }
 .bq textarea, .goal textarea, #aiinput, textarea { resize: none !important; overflow-x: hidden !important; }
 textarea.prompt { resize: vertical !important; }
 .bq textarea, .goal textarea { padding: 8px 12px; min-height: 38px; border-color: var(--edge); background: var(--panel); line-height: 1.55; }
+
+/* ── the header stays while the page scrolls and gets smaller (shell.js): the project's name and the page's title and tabs / 스크롤해도 헤더가 남고 작아진다 ── */
+.hdr { position: sticky; top: 0; z-index: 30; background: var(--bg); transition: box-shadow .18s ease; }
+.hdr .projbar { transition: padding .18s ease; }
+.hdr .projbar .pname { transition: font-size .18s ease, letter-spacing .18s ease; }
+.hdr .projbar .hm-chip { transition: height .18s ease, font-size .18s ease; }
+.hdr .toprow .strip { transition: padding .18s ease; }
+.hdr .titlerow { transition: padding .18s ease; }
+.hdr .ttl p { max-height: 3em; overflow: hidden; transition: max-height .18s ease, opacity .14s ease, margin .18s ease; }
+.hdr .ttl h1, .hdr input.teamname { transition: font-size .18s ease; }
+.hdr .tab { transition: min-height .18s ease, color .12s; }
+html.hm-scrolled .hdr { box-shadow: 0 1px 0 var(--line), 0 6px 14px -10px var(--shade); }
+html.hm-scrolled .hdr .projbar { padding-top: 8px; }
+html.hm-scrolled .hdr .projbar .pname { font-size: 16px; letter-spacing: -.01em; }
+html.hm-scrolled .hdr .projbar .hm-chip { height: 18px; font-size: 11px; }
+html.hm-scrolled .hdr .toprow .strip { padding-top: 6px; }
+html.hm-scrolled .hdr .titlerow { padding-top: 0; }
+html.hm-scrolled .hdr .ttl p { max-height: 0; opacity: 0; margin: 0; }
+html.hm-scrolled .hdr .ttl { padding-bottom: 4px; }
+html.hm-scrolled .hdr .ttl h1, html.hm-scrolled .hdr input.teamname { font-size: 13.5px; }
+html.hm-scrolled .hdr .tab { min-height: 30px; }
+@media (prefers-reduced-motion: reduce) { .hdr *, .hdr { transition: none !important; } }
+
+.hdrpad { height: 0; flex: none; }

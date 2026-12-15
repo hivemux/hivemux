@@ -168,9 +168,13 @@ def install_qr(scr):
 
 def is_remote(client):
     """The popup's screen is attached from another Mac / 팝업이 뜬 화면이 다른 Mac 에서 붙은 것"""
+    try:
+        import hivemux_clients       # told by the screens' own processes (bin/hivemux_clients.py) / 화면의 프로세스로 안다
+    except Exception:
+        hivemux_clients = None
     names = tmux("show", "-gqv", "@hivemux-remote-clients").split()
     names += [l.split(" ", 1)[0] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if l.strip()]
-    return client in names
+    return client in (hivemux_clients.reconcile(names) if hivemux_clients else names)
 
 
 def open_it(it):

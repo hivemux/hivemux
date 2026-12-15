@@ -43,9 +43,13 @@ def remote_clients():
     (a detach hook of an older screen can write the first list over a screen that just attached; the second still has it)
     다른 Mac 에서 붙은 화면: hivemux-attach 가 적는 목록과, @hivemux-remote-from 에 적힌 화면 모두 (옛 화면의 분리 훅이
     방금 붙은 화면 위에 첫 목록을 덮어쓸 수 있다. 둘째에는 남아 있다)"""
+    try:
+        import hivemux_clients       # told by the screens' own processes (bin/hivemux_clients.py) / 화면의 프로세스로 안다
+    except Exception:
+        hivemux_clients = None
     names = tmux("show", "-gqv", "@hivemux-remote-clients").split()
     names += [l.split(" ", 1)[0] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if l.strip()]
-    return set(names)
+    return hivemux_clients.reconcile(names) if hivemux_clients else set(names)
 
 
 def looking():

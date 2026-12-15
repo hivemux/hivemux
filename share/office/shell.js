@@ -44,6 +44,29 @@
     drawProj(); hmProject.onchange(drawProj); addEventListener('hm-projects', drawProj);
     const content = document.createElement('div'); content.className = 'content'; const top = document.createElement('div'); top.className = 'toprow'; top.append(pbar, strip); content.append(top);
     for (const n of [...document.body.childNodes]) if (n !== head && !(n.nodeType === 1 && n.tagName === 'SCRIPT')) content.append(n);
+    // the header (the project's name, the page's title and tabs) stays on top while the page scrolls, and gets smaller once it
+    // has. A spacer after it grows by what the header loses, over the same time, so the page does not jump
+    // 헤더 (프로젝트 이름, 페이지 제목과 탭) 는 스크롤해도 위에 남고, 스크롤하면 작아진다. 뒤의 빈 칸이 헤더가 잃는 만큼 같은 시간 동안 늘어나서 페이지가 뛰지 않는다
+    const hdr = document.createElement('div'); hdr.className = 'hdr';
+    const pad = document.createElement('div'); pad.className = 'hdrpad';
+    hdr.append(top); const tl = content.querySelector('.titlerow'); if (tl) hdr.append(tl);
+    content.insertBefore(pad, content.firstChild); content.insertBefore(hdr, pad);
+    let small = false, fullH = 0, settle = 0;
+    // the spacer is what the header lost against its full height, followed on every size change (the header's change is animated)
+    // 빈 칸은 헤더가 원래 높이보다 잃은 만큼. 크기가 바뀔 때마다 따라간다 (헤더의 변화는 애니메이션이다)
+    const follow = () => {
+      const h = hdr.offsetHeight;
+      if (!small && Date.now() > settle) fullH = h;       // at rest and full size: this is the full height / 가만히 있고 원래 크기: 이것이 원래 높이
+      if (!fullH) fullH = h;
+      pad.style.height = Math.max(0, fullH - h) + 'px';
+    };
+    const onScroll = () => {
+      const y = window.scrollY, now = small ? y > 4 : y > 28;       // a gap between on and off, so it does not flutter at the edge / 켜짐과 꺼짐 사이 간격: 경계에서 떨지 않게
+      if (now !== small) { small = now; settle = Date.now() + 400; root.classList.toggle('hm-scrolled', small); setTimeout(follow, 420); }
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    new ResizeObserver(follow).observe(hdr);
+    setTimeout(follow, 0); onScroll();
     const shell = document.createElement('div'); shell.className = 'shell'; shell.append(rail, content);
     document.body.prepend(shell);
     head.hidden = true;        // stays in the page: its script measures it / 페이지 안에 남는다: 스크립트가 잰다

@@ -896,7 +896,7 @@ function live() {
   const t = team(); if (!t) return;
   drawTop();
   if (S.tab === 'progress' && $('#p-roles')) {
-    put('#p-roles', progRoles(t)); put('#p-flow', progFlow(t));
+    put('#p-roles', progRoles(t)); put('#p-orph', orphanNote(t)); put('#p-flow', progFlow(t));
     const wv = progWatch(t); put('#p-watch', wv); if ($('#p-watch')) $('#p-watch').hidden = !wv;
     const items = forMe(t); put('#p-inbox', inbox(t, items)); put('#p-n', items.length ? String(items.length) : '');
   }
@@ -1130,11 +1130,21 @@ function renderProgress(m) {
   const t = team(), lead = leadOf(t);
   m.className = 'cols prog';
   m.innerHTML = `
-    <section class="col a-roles" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('순서대로', 'In order')}</em></h2><div class="stack" id="p-roles"></div></section>
+    <section class="col a-roles" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('순서대로', 'In order')}</em></h2><div class="stack" id="p-roles"></div><div id="p-orph"></div></section>
     <section class="col a-main" aria-labelledby="h-goal"><h2 class="sec" id="h-goal">${lead ? tr(`리드(${esc(lead.name)})에게 목표`, `A goal for the lead (${esc(lead.name)})`) : tr('목표', 'Goal')}<em>${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}</em></h2>
       ${(t.skipped || []).length ? `<p class="hint bad" role="alert">${tr(`team.toml 의 역할 id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} 는 쓸 수 없어 뺐습니다. 영어 소문자로 시작하고 소문자, 숫자, _ - 만 (24자까지) 쓸 수 있습니다.`, `Role id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} in team.toml cannot be used and was left out. Start with a-z, then a-z 0-9 _ - (24 at most).`)}</p>` : ''}${goalCard(t)}<div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></section>
     <aside class="col a-inbox" aria-labelledby="h-inbox"><h2 class="sec" id="h-inbox">${tr('나에게 온 것', 'For me')}<em id="p-n"></em></h2><div class="stack" id="p-inbox"></div></aside>`;
   bindGoal();
+}
+// windows of a role the team no longer has: said, with the way to close them (hivemux team close-orphans)
+// 팀에 더는 없는 역할의 창: 알리고, 닫는 길을 준다
+function orphanNote(t) {
+  const o = t.orphans || [];
+  if (!o.length) return '';
+  const names = [...new Set(o.map(x => x.name))].join(', ');
+  return `<div class="card pad" role="alert"><b>${tr(`역할에서 빠진 창 ${o.length}개`, `${o.length} window(s) of roles no longer in the team`)}</b>
+    <p class="muted small">${esc(names)}. ${tr('팀에서 뺀 역할의 Claude 가 남아 있습니다. 닫아도 대화는 남습니다.', 'A Claude of a role taken out of the team is still open. Closing it keeps the conversation.')}</p>
+    <button class="btn small" type="button" data-act="orphans">${tr('모두 닫기', 'Close them')}</button></div>`;
 }
 function progRoles(t) {
   if (!t.roles.length) return `<div class="card pad muted">${tr('역할이 없습니다. 구성 탭에서 역할을 추가하십시오.', 'No roles yet. Add one on the Setup tab.')}</div>`;
@@ -1667,7 +1677,7 @@ function drawDetail() {
   if ($('#rgo')) $('#rgo').onclick = () => post('/goto', S.ssh ? { pane: r.pane, ssh: S.ssh } : { pane: r.pane });
   if ($('#rstart')) $('#rstart').onclick = async () => { const x = await post('/team/up', { ...P(), role: r.id }); toast(x.say); load(); };
   if ($('#rstop')) $('#rstop').onclick = async () => { const x = await post('/team/down', { ...P(), role: r.id }); toast(x.say); load(); };
-  $('#rdel').onclick = () => ask(tr(`${r.name} 역할을 삭제하시겠습니까?`, `Delete the ${r.name} role?`), tr('팀과 지시문 파일에서 제거됩니다. 노트와 실행 중인 Claude 는 유지됩니다.', 'The role and its prompt file are removed. Its notes and any running Claude are kept.'),
+  $('#rdel').onclick = () => ask(tr(`${r.name} 역할을 삭제하시겠습니까?`, `Delete the ${r.name} role?`), tr('팀과 지시문 파일에서 제거되고, 이 역할의 Claude 창도 닫힙니다. 노트와 대화는 남습니다.', 'The role and its prompt file are removed, and this role\'s Claude window closes. Its notes and conversation stay.'),
     tr('삭제', 'Delete'), async () => { const x = await post('/team/role/delete', { ...P(), id: r.id }); if (!x.ok) toast(x.say); S.sel = ''; S.sig = ''; load(); });
   sheetLive();
 }
@@ -1927,6 +1937,7 @@ const ACT = {
   },
   notify: async b => { const r = await post('/team/notify', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); S.sig = ''; load(); },
   pages: async b => { const r = await post('/team/pages', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); else { toast(tr('새 대화부터 적용합니다. 도구는 역할을 다시 시작할 때 바뀝니다.', 'Applies from the next conversation; tools change when a role starts again.')); } S.sig = ''; load(); },
+  orphans: async b => { b.disabled = true; const r = await post('/team/orphans/close', P()); toast(r.say || tr('닫았습니다', 'Closed.')); S.sig = ''; load(); },
   addopen: () => { S.adding = true; redraw(); $('#addname').focus(); },
   addcancel: () => { S.adding = false; redraw(); },
   ai: () => aiOpen(),

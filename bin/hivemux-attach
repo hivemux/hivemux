@@ -162,6 +162,8 @@ else
     *"$me"*) [ -n "$me" ] && t set -g @hivemux-remote-clients " $(t show -gqv @hivemux-remote-clients | tr ' ' '\n' | grep -v '^$' | grep -vxF "$me" | tr '\n' ' ')" ;;
   esac
 fi
+# the screens now attached, from their processes: this one, and one whose detach was missed / 지금 붙은 화면을 프로세스로: 이 화면과, 분리를 놓친 화면
+python3 "$HM_BIN/hivemux_clients.py" sync >/dev/null 2>&1
 # Every session is already on a screen (Ghostty restoring several windows, a second window):
 # share the last used one instead of opening an empty numbered session ("8") that piles up
 # 모든 세션이 이미 화면에 붙어 있음 (Ghostty 가 창 여러 개를 되살림, 창을 하나 더 엶):

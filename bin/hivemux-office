@@ -655,9 +655,13 @@ def answer(pane, req):
 def remote_screens():
     """Screens attached from another Mac: bin/hivemux-attach's list and the ones it noted in @hivemux-remote-from (see
     bin/hivemux-show remote_clients) / 다른 Mac 에서 붙은 화면: 그 목록과 @hivemux-remote-from 에 적힌 화면"""
+    try:
+        import hivemux_clients       # told by the screens' own processes, not by a list that can go stale / 화면의 프로세스로 안다. 낡을 수 있는 목록이 아니라
+    except Exception:
+        hivemux_clients = None
     names = tmux("show", "-gqv", "@hivemux-remote-clients").split()
     names += [l.split(" ", 1)[0] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if l.strip()]
-    return set(names)
+    return hivemux_clients.reconcile(names) if hivemux_clients else set(names)
 
 
 def goto(pane, frm=None):
@@ -1422,6 +1426,8 @@ def team_post(action, req):
         ok, msg = team_call(teams.add_role, project, str(req.get("name", "")), str(req.get("id") or "") or None)
     elif action == "role/delete":
         ok, msg = team_call(teams.delete_role, project, str(req.get("id", "")))
+    elif action == "orphans/close":
+        ok, msg = team_call(teams.close_orphans, project)
     elif action == "order":
         ok, msg = team_call(teams.set_order, project, [str(x) for x in req.get("ids") or []])
         if ok:

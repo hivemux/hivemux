@@ -118,6 +118,10 @@ set-hook -g window-resized         "if -F '#{@hivemux-fix-pending}' '' 'set -g @
 # (화면 두 개가 붙어 있으면 한쪽의 크기 변경이나 떨어짐이 다른 쪽 이름으로 왔다)
 set-hook -g client-attached        'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar sizer attach #{hook_client}; #{@hivemux-bin}/hivemux-sidebar presize; #{@hivemux-bin}/hivemux-sidebar revive; #{@hivemux-bin}/hivemux-wake; } >/dev/null 2>&1; true"'
 set-hook -g client-detached        'run-shell -b "{ #{@hivemux-bin}/hivemux-connect --forget-client #{hook_client}; #{@hivemux-bin}/hivemux-sidebar sizer; #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
+# which screens come from another computer is told by their processes (bin/hivemux_clients.py), as one attaches or leaves
+# 어느 화면이 다른 컴퓨터에서 왔는지는 화면의 프로세스로 안다 (bin/hivemux_clients.py). 화면이 붙거나 떠날 때
+set-hook -g client-attached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
+set-hook -g client-detached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
 set-hook -g client-resized         'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar presize #{hook_client}; } >/dev/null 2>&1; true"'
 # Only the screen that got the keyboard focus last sizes the windows (tmux ignore-size on the others):
 # a window shown on two screens of different sizes (this Mac's Ghostty and another Mac over ssh) no
