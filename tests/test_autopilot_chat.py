@@ -22,6 +22,14 @@ class AutopilotChat(unittest.TestCase):
         self.assertEqual(m.parse(json.dumps({"kind": "answer", "text": "a"}), "a")[0], "ap")
         self.assertEqual(m.parse(json.dumps({"kind": "now", "code": "waiting_person", "text": "w"}), "a")[0], "ask")
 
+    def test_waiting_line_is_what_the_notice_says(self):
+        m = load()
+        d = os.path.realpath(tempfile.mkdtemp())
+        m.hivemux_notice.load = lambda: {d: {"ask": True, "text": "올릴까요?", "from": ["autopilot"]}}
+        self.assertEqual(m.waiting(d), "? 올릴까요?")
+        m.hivemux_notice.load = lambda: {}
+        self.assertEqual(m.waiting(d), "")
+
     def test_wrap_keeps_wide_letters_inside(self):
         m = load()
         for r in m.wrap("가나다라마바사아자차", 7):

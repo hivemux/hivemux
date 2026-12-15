@@ -785,6 +785,8 @@ def pick(spans, row, x):
 
 
 NOTES = {}
+TIP = {}            # {"sess", "y", "at"}: the project name under the pointer, for its notice's text / 포인터 아래 프로젝트 이름: 공지 글을 보이려고
+TIP_LIFE = 3.0      # seconds after the last pointer move (no event comes when it leaves the pane) / 마지막 움직임 뒤 초 (칸을 떠날 때는 이벤트가 없다)
 _NOTICE_FOLDERS = {}
 
 
@@ -1198,6 +1200,8 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
             ln.cells[-1] = ("▀", BG, pill, False)
         elif -2 <= d <= 2:
             ln.cells[-1] = ("⠿" if -1 <= d <= 1 else " ", pill, dots, False)
+    if TIP and menu and not MENU:
+        draw_tip(lines, w, h)
     if MENU and menu:       # not in the frames painted for other, resting sidebars: the menu is this one's alone
         draw_menu(lines, w, h)
     return [l.render() for l in lines], (targets, heads)
@@ -1658,7 +1662,7 @@ def menu_close():
     MENU = None
     # tmux turns all mouse reporting off on ?1003l, so turn clicks and drags back on
     # tmux 는 ?1003l 에 마우스 보고를 모두 끄므로 클릭과 끌기를 다시 켠다
-    sys.stdout.write("\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
+    sys.stdout.write("\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
     sys.stdout.flush()
 
 
@@ -1761,6 +1765,70 @@ def draw_menu(lines, w, h):
             .put(" " + fit(label, bw - 8).rstrip(), (255, 255, 255) if on else C["text"], bgc, on)
             .fill(bw - 5, bgc).put(f"({key}) ", C["text"] if on else C["menu_edge"], bgc).put("│", edge, box))
     row(top + bh - 1, lambda ln: ln.put("╰" + "─" * (bw - 2) + "╯", edge, box))
+
+
+def draw_tip(lines, w, h):
+    """A small box under the project name the pointer is on, with what the extension said (hivemux notice --text):
+    who, then the text. Nothing when that project has no notice
+    포인터가 있는 프로젝트 이름 아래의 작은 상자: 확장이 알린 말 (hivemux notice --text). 공지가 없으면 아무것도 없다"""
+    note = notice_of(TIP["sess"], NOTES)
+    if not note or not (note.get("text") or note.get("from")):
+        return
+    who = note.get("label") or (note["from"] or [""])[0]
+    head = " ".join(x for x in (who, tr("질문", "asks") if note["ask"] else tr("알림", "notice")) if x)
+    left = max(1, min(TIP.get("x", 1), w - 12))        # at the column of the project name (several columns) / 프로젝트 이름이 있는 열에서 (여러 열)
+    cap = max(10, min(w - left - 2, 44))
+    rows = [head]
+    cur = ""
+    for ch in note.get("text", ""):
+        if width(cur + ch) > cap - 4:
+            rows.append(cur)
+            cur = ""
+        cur += ch
+    if cur:
+        rows.append(cur)
+    rows = rows[:4]
+    bw = min(cap, max(width(r) for r in rows) + 4)       # as wide as its words, not the column / 칸이 아니라 글 길이만큼
+    bh = len(rows) + 2
+    top = TIP["y"] + 1 if TIP["y"] + 1 + bh <= h else max(0, TIP["y"] - bh)
+    edge, box = C["menu_edge"], C["menu"]
+
+    def put(y, build):
+        if not 0 <= y < len(lines):
+            return
+        bl = Line(bw, C["bg"])
+        build(bl)
+        ln = Line(w, C["bg"])
+        col = 0
+        for cell in lines[y].cells:
+            cw = width(cell[0])
+            if col + cw <= left:
+                ln.cells.append(cell)
+                ln.n += cw
+            elif col < left:
+                ln.cells.append((" ",) + tuple(cell[1:]))
+                ln.n += 1
+            col += cw
+        ln.fill(left)
+        ln.cells += bl.cells
+        ln.n = left + bl.n
+        end, col = ln.n, 0
+        for cell in lines[y].cells:
+            cw = width(cell[0])
+            if col >= end:
+                ln.cells.append(cell)
+                ln.n += cw
+            elif col + cw > end:
+                ln.cells.append((" ",) + tuple(cell[1:]))
+                ln.n += 1
+            col += cw
+        lines[y] = ln
+
+    put(top, lambda ln: ln.put("╭" + "─" * (bw - 2) + "╮", edge, box))
+    for i, t in enumerate(rows):
+        put(top + 1 + i, lambda ln, t=t, i=i: ln.put("│ ", edge, box).put(t, (255, 255, 255) if i == 0 else C["text"], box, i == 0)
+            .fill(bw - 1, box).put("│", edge, box))
+    put(top + bh - 1, lambda ln: ln.put("╰" + "─" * (bw - 2) + "╯", edge, box))
 
 
 def goto(pid):
@@ -2299,7 +2367,7 @@ def main():
     tty.setcbreak(fd)
     out = sys.stdout
     # 1002: also report motion while a button is held (drag to reorder) / 버튼을 누른 채 움직임도 받는다 (끌어서 순서 바꾸기)
-    out.write("\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
+    out.write("\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
     # Show "getting ready" at once, until the first real frame (never an empty pane); not when waking from
     # a rest, whose last frame is still on the pane
     # 첫 화면을 그릴 때까지 "준비 중" 을 바로 보여 준다 (빈 칸으로 두지 않는다). 쉬다가 깨어날 때는 빼고:
@@ -2499,6 +2567,9 @@ def main():
             # Checked only at a poll it stayed open on a sidebar that went out of view, and showed again, then went, when
             # the person came back / 초점이 떠났으면 (다른 칸, 다른 세션) 메뉴를 바로 닫고 화면 전체를 다시 그린다.
             # 읽을 때만 보면 안 보이게 된 사이드바에 열린 채 남아, 돌아왔을 때 다시 나타났다 사라졌다
+            if TIP and (MENU or not visible or time.time() - TIP["at"] > TIP_LIFE):
+                TIP.clear()
+                prev, woke = None, True
             if MENU and (polled or woke or not visible) and tmux("display", "-p", "-t", ME, "#{pane_active}#{window_active}").strip() != "11":
                 menu_close()
                 prev, woke = None, True
@@ -2590,7 +2661,7 @@ def main():
                 w, h = os.get_terminal_size()
                 with RENDER_LOCK:
                     lines, (targets, heads) = render(items, current, w, h, cur_sess, sessions, homes)
-                    if motion.take(bool(MENU) or not animating):
+                    if motion.take(bool(MENU or TIP) or not animating):
                         prev = None
                 # Draw only rows that changed since the last frame; a full redraw only on
                 # the first frame or a resize. Cuts what tmux has to parse by ~10x.
@@ -2705,6 +2776,17 @@ def main():
                     elif b == 2 and kind == "m":
                         if at is None and x < w_now:
                             menu(row, pid=pick(targets, row, x), sess=pick(heads, row, x), items=items, homes=homes, x=x - 1)
+                    continue
+                if b == 35 and kind == "M":     # the pointer moves, no button: a project's notice text under it / 포인터만 움직임: 프로젝트 이름 아래에 공지 글
+                    sp = next(((x0, v) for x0, x1, v in heads.get(row, ()) if x0 <= x - 1 < x1), None)
+                    hs = sp[1] if sp else None
+                    if hs and notice_of(hs, NOTES):
+                        if TIP.get("sess") != hs or TIP.get("y") != row or TIP.get("x") != sp[0]:
+                            woke = True
+                        TIP.update(sess=hs, y=row, x=sp[0], at=time.time())
+                    elif TIP:
+                        TIP.clear()
+                        woke = True
                     continue
                 if b in (64, 65):               # wheel: scroll the list 3 rows / 휠: 목록을 3줄씩 스크롤
                     SCROLL = max(0, SCROLL + (3 if b == 65 else -3))

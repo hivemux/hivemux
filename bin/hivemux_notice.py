@@ -1,9 +1,9 @@
 """Notices: the channel an extension uses to tell hivemux something about a project, when it happens (no one asks, nothing polls).
 공지: 확장이 프로젝트에 대해 일어난 일을 hivemux 에 알리는 통로 (아무도 묻지 않고, 돌아가며 확인하는 것도 없다).
 
-  hivemux notice <name> <folder> [--ask] [--text TEXT] [--mark X]   put it (replaces that extension's notice for the folder)
+  hivemux notice <name> <folder> [--ask] [--text TEXT] [--mark X] [--label NAME]   put it (replaces that extension's notice for the folder)
   hivemux notice <name> <folder> --clear                 take it away
---mark: the extension's own sign (one letter or symbol) shown before the ?, so the person sees whose it is. Options this hivemux
+--label: the name shown in the hover text (the extension's name by default). --mark: the extension's own sign (one letter or symbol) shown before the ?, so the person sees whose it is. Options this hivemux
 does not know are ignored. <name> is the extension, <folder> the project's absolute folder. --ask: it waits for the person (a mark that stands out).
 The sidebar redraws at once and shows a small mark by the project's name. Kept in one JSON file per extension, so it
 survives a tmux restart. An extension does not care whether this hivemux has the command: a failure changes nothing.
@@ -33,7 +33,7 @@ def _read(name):
         return {}
 
 
-def put(name, folder, text="", ask=False, mark=""):
+def put(name, folder, text="", ask=False, mark="", label=""):
     """True when written / 썼으면 True"""
     if not NAME.match(name or "") or not os.path.isabs(folder or ""):
         return False
@@ -41,7 +41,7 @@ def put(name, folder, text="", ask=False, mark=""):
     cur = _read(name)
     now = time.time()
     cur = {k: v for k, v in cur.items() if isinstance(v, dict) and now - v.get("at", 0) < LIFE}
-    cur[folder] = {"ask": bool(ask), "text": " ".join(str(text).split())[:MAX_TEXT], "at": now, "mark": _mark(mark)}
+    cur[folder] = {"ask": bool(ask), "text": " ".join(str(text).split())[:MAX_TEXT], "at": now, "mark": _mark(mark), "label": " ".join(str(label or "").split())[:24]}
     for k in sorted(cur, key=lambda k: cur[k].get("at", 0))[:-MAX_FOLDERS]:
         del cur[k]
     return _write(name, cur)
@@ -98,9 +98,10 @@ def load():
         for folder, v in _CACHE[n][1].items():
             if not isinstance(v, dict) or now - v.get("at", 0) >= LIFE:
                 continue
-            o = out.setdefault(folder, {"ask": False, "text": "", "mark": "", "from": []})
+            o = out.setdefault(folder, {"ask": False, "text": "", "mark": "", "label": "", "from": []})
             o["ask"] = o["ask"] or bool(v.get("ask"))
             o["text"] = o["text"] or str(v.get("text") or "")
             o["mark"] = o["mark"] or _mark(v.get("mark"))
+            o["label"] = o["label"] or " ".join(str(v.get("label") or "").split())[:24]
             o["from"].append(n)
     return out

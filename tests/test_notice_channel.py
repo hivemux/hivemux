@@ -43,10 +43,10 @@ class Notice(unittest.TestCase):
     def test_mark_is_short_and_unknown_options_are_ignored(self):
         env = dict(os.environ, XDG_DATA_HOME=self.d, TMUX="", PATH="/usr/bin:/bin")
         cli = os.path.join(ROOT, "bin", "hivemux-notice")
-        r = subprocess.run([cli, "autopilot", self.proj, "--ask", "--future", "--mark", "한국", "--text", "hi"], env=env, capture_output=True, timeout=30)
+        r = subprocess.run([cli, "autopilot", self.proj, "--ask", "--future", "--mark", "한국", "--label", "오토파일럿", "--text", "hi"], env=env, capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         o = self.m.load()[self.proj]
-        self.assertEqual((o["mark"], o["ask"], o["text"]), ("한", True, "hi"))      # a Korean letter is 2 columns wide: nothing after it
+        self.assertEqual((o["mark"], o["ask"], o["text"], o["label"]), ("한", True, "hi", "오토파일럿"))      # a Korean letter is 2 columns wide: nothing after it
         self.m.put("autopilot", self.proj, "x", True)
         self.assertEqual(self.m.load()[self.proj]["mark"], "")
 

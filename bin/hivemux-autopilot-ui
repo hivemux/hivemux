@@ -13,6 +13,7 @@ Text from Autopilot is shown as it is, never translated. / 오토파일럿의 �
 """
 import json, os, select, shutil, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import hivemux_notice
 from hivemux_popup import (tr, TEXT, T2, T3, ACC, OK, SEL_BG, BG, RST, BOLD, fg, width, cut, frame, read_keys, Screen)
 
 BIN = os.environ.get("HIVEMUX_AUTOPILOT") or shutil.which("hivemux-autopilot") or "hivemux-autopilot"
@@ -61,6 +62,15 @@ def lines_for(item, w):
         head = fg(T3) + hm + " " + RST + fg(col) + (mark if i == 0 else "  ") + RST if i == 0 else " " * 8 + "  "
         out.append(head + (BOLD if kind == "ask" else "") + fg(ACC if kind == "ask" else TEXT if kind != "me" else T2) + r + RST)
     return out
+
+
+def waiting(folder):
+    """What Autopilot has told hivemux it waits for in this project (hivemux notice), empty when nothing
+    오토파일럿이 이 프로젝트에서 기다린다고 hivemux 에 알린 것 (hivemux notice). 없으면 빈 글"""
+    n = hivemux_notice.load().get(os.path.realpath(folder or ""), {})
+    if not n or not (n.get("text") or n["ask"]):
+        return ""
+    return ("? " if n["ask"] else "◆ ") + (n.get("text") or "")
 
 
 def say(folder, text):
@@ -118,9 +128,12 @@ def main():
             body = []
             for it in items:
                 body += lines_for(it, cols - 2)
-            room = max(1, rows - 3)
+            wait = waiting(folder)
+            room = max(1, rows - 3 - (1 if wait else 0))
             shown = body[-room:]
             s = "\x1b[H" + " " + fg(ACC) + BOLD + "Autopilot" + RST + fg(T3) + " · " + cut(project, cols - 20) + "   Esc " + tr("닫기", "close") + RST + "\r\n"
+            if wait:
+                s += " " + BOLD + fg(ACC) + cut(wait, cols - 2) + RST + "\r\n"
             for i in range(room):
                 s += (" " + shown[i - (room - len(shown))] if i >= room - len(shown) else "") + "\r\n"
             hint = note or tr("그냥 쓰면 질문, /do 로 시작하면 일 맡기기", "Plain text asks; start with /do to hand over work")

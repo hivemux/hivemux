@@ -29,6 +29,24 @@ class NoticeMark(unittest.TestCase):
         sv.hivemux_notice.load = lambda: {folder: {"ask": True, "text": "", "mark": "✈", "from": ["autopilot"]}}
         self.assertIn("proj ✈?", text_of(sv.render(items, "", 40, 30)[0]))
 
+    def test_hover_tip_shows_who_and_what_and_only_for_a_notice(self):
+        folder = os.path.realpath(tempfile.mkdtemp())
+        items = [{"pane_id": "%1", "session_name": "proj", "@claude_state": "run", "@claude_state_at": str(int(time.time())),
+                  "pane_title": "", "window_name": "w"}]
+        sv.project_folder = lambda sess: folder
+        sv._NOTICE_FOLDERS.clear()
+        sv.hivemux_notice.load = lambda: {folder: {"ask": True, "text": "확인할 변경 5개", "mark": "A", "label": "오토파일럿", "from": ["autopilot"]}}
+        sv.TIP.update(sess="proj", y=1, x=10, at=time.time())
+        try:
+            out = text_of(sv.render(items, "", 40, 30)[0])
+            self.assertIn("오토파일럿 asks", out)
+            self.assertIn("확인할 변경 5개", out)
+            self.assertNotIn("확인할 변경 5개", text_of(sv.render(items, "", 40, 30, menu=False)[0]))   # not in frames for other sidebars
+            sv.hivemux_notice.load = lambda: {}
+            self.assertNotIn("오토파일럿", text_of(sv.render(items, "", 40, 30)[0]))
+        finally:
+            sv.TIP.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
