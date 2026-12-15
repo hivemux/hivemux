@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""hivemux-webterm: a terminal in a browser page (a quality test, not wired into hivemux yet).
+Serves share/webterm on 127.0.0.1 and attaches each page to a tmux session of its own server
+(tmux -L hivemux-webterm, no config), so nothing of the real sessions is touched.
+
+  hivemux-webterm [--port N] [--session NAME] [--attach SESSION]   prints the address to open (it holds a secret token)
+"""
+import base64, hashlib, http.cookies, http.server, subprocess, json, os, pty, secrets, select, signal, socket, struct, sys, threading, fcntl, termios
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.join(HERE, "..", "share", "webterm")
+TOKEN = secrets.token_urlsafe(24)
+SESSION = "test"
+ATTACH = ""      # a real session to attach to (--attach); hivemux's sizer treats this screen like any other / 붙일 실제 세션
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}
+
+
+def recv_exact(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise EOFError
+        buf += chunk
+    return buf
+
+
+def read_frame(sock):
+    b1, b2 = recv_exact(sock, 2)
+    op, ln = b1 & 15, b2 & 127
+    if ln == 126:
+        ln = struct.unpack(">H", recv_exact(sock, 2))[0]
+    elif ln == 127:
+        ln = struct.unpack(">Q", recv_exact(sock, 8))[0]
+    mask = recv_exact(sock, 4) if b2 & 128 else b""
+    data = recv_exact(sock, ln)
+    if mask:
+        data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    return op, data
+
+
+def frame(op, data):
+    n = len(data)
+    head = bytes([128 | op]) + (bytes([n]) if n < 126 else b"~" + struct.pack(">H", n) if n < 65536 else b"\x7f" + struct.pack(">Q", n))
+    return head + data
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def ok(self):
+        host = self.headers.get("Host", "")
+        return host.split(":")[0] in ("127.0.0.1", "localhost")
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get("hmt")
+        given = params.get("t") or (cookie.value if cookie else "")
+        if not self.ok() or not secrets.compare_digest(given, TOKEN):
+            return self.send_error(403)
+        if path == "/ws":
+            return self.ws()
+        name = "index.html" if path == "/" else path.lstrip("/")
+        full = os.path.realpath(os.path.join(ROOT, name))
+        if not full.startswith(os.path.realpath(ROOT) + os.sep) or not os.path.isfile(full):
+            return self.send_error(404)
+        body = open(full, "rb").read()
+        self.send_response(200)
+        self.send_header("Content-Type", TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if params.get("t"):
+            self.send_header("Set-Cookie", f"hmt={TOKEN}; HttpOnly; SameSite=Strict; Path=/")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def ws(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin.split("://", 1)[-1].split(":")[0] not in ("127.0.0.1", "localhost"):
+            return self.send_error(403)
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key:
+            return self.send_error(400)
+        acc = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+        self.wfile.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+        self.wfile.flush()
+        sock = self.connection
+        pid, fd = pty.fork()
+        if pid == 0:
+            env = dict(os.environ, TERM="xterm-256color", LANG=os.environ.get("LANG") or "en_US.UTF-8", LC_ALL="en_US.UTF-8")
+            env.pop("TMUX", None)
+            if ATTACH:
+                os.execvpe("tmux", ["tmux", "attach-session", "-t", "=" + ATTACH], env)
+            os.execvpe("tmux", ["tmux", "-L", "hivemux-webterm", "-f", "/dev/null", "new-session", "-A", "-s", SESSION], env)
+        lock = threading.Lock()
+
+        def pump():
+            try:
+                while True:
+                    r, _, _ = select.select([fd], [], [], 1)
+                    if fd in r:
+                        data = os.read(fd, 65536)
+                        if not data:
+                            break
+                        with lock:
+                            sock.sendall(frame(2, data))
+            except OSError:
+                pass
+            try:
+                with lock:
+                    sock.sendall(frame(8, b""))
+            except OSError:
+                pass
+
+        threading.Thread(target=pump, daemon=True).start()
+        try:
+            while True:
+                op, data = read_frame(sock)
+                if op == 8:
+                    break
+                if op == 9:
+                    with lock:
+                        sock.sendall(frame(10, data))
+                elif op == 1:
+                    msg = json.loads(data)
+                    if "r" in msg:
+                        c, r = msg["r"]
+                        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", int(r), int(c), 0, 0))
+                elif op == 2:
+                    os.write(fd, data)
+        except (EOFError, OSError, ValueError):
+            pass
+        finally:
+            try:
+                os.kill(pid, signal.SIGHUP)
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
+            os.close(fd)
+        self.close_connection = True
+
+
+def main(argv):
+    global SESSION, ATTACH
+    port = 47390
+    if "--port" in argv:
+        port = int(argv[argv.index("--port") + 1])
+    if "--session" in argv:
+        SESSION = argv[argv.index("--session") + 1]
+    if "--attach" in argv:
+        ATTACH = argv[argv.index("--attach") + 1]
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"http://127.0.0.1:{port}/?t={TOKEN}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

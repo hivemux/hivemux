@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hivemux terminal test</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  html, body { height: 100%; margin: 0; background: #16181d; color: #e6e9ef; font: 13px -apple-system, sans-serif; }
+  #app { display: flex; height: 100%; }
+  #term { flex: 1 1 60%; min-width: 200px; padding: 6px 0 0 8px; box-sizing: border-box; overflow: hidden; }
+  #bar { width: 6px; cursor: col-resize; background: #2c3039; flex: none; }
+  #web { flex: 1 1 40%; min-width: 200px; display: flex; flex-direction: column; }
+  #web form { display: flex; gap: 6px; padding: 6px; background: #1e2128; }
+  #web input { flex: 1; background: #16181d; color: inherit; border: 1px solid #2c3039; border-radius: 6px; padding: 5px 8px; font: inherit; }
+  #web button { background: #7c4dff; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  #web iframe { flex: 1; border: 0; background: #fff; }
+  #web p { margin: 0; padding: 8px; color: #9aa3b2; font-size: 12px; }
+  #state { position: fixed; right: 8px; bottom: 6px; font-size: 11px; color: #9aa3b2; pointer-events: none; }
+</style></head><body>
+<div id="app">
+  <div id="term"></div><div id="bar"></div>
+  <div id="web">
+    <form id="go"><input id="url" value="http://127.0.0.1:47380/" aria-label="address"><button>열기</button></form>
+    <p>사이트가 프레임을 막으면 비어 보입니다. 실제 창 앱에서는 이 칸이 웹뷰라 막히지 않습니다.</p>
+    <iframe id="frame" title="page"></iframe>
+  </div>
+</div>
+<div id="state"></div>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-unicode11.js"></script>
+<script src="vendor/addon-webgl.js"></script>
+<script>
+const T = new URLSearchParams(location.search).get('t'), $ = s => document.querySelector(s);
+const term = new Terminal({
+  fontFamily: 'Menlo, "D2Coding", "Apple SD Gothic Neo", monospace', fontSize: 14, cursorBlink: true,
+  scrollback: 20000, allowProposedApi: true, macOptionIsMeta: true, theme: { background: '#16181d' }
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11';
+term.open($('#term'));
+try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); $('#state').textContent = 'webgl'; }
+catch (e) { $('#state').textContent = 'canvas/dom'; }
+if (!FIXED) fit.fit();
+
+let ws, enc = new TextEncoder();
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`); ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { sendSize(); term.focus(); };
+  ws.onmessage = e => {
+    if (typeof e.data === 'string') { const m = JSON.parse(e.data); if (m.size) fixedSize(m.size); return; }
+    term.write(new Uint8Array(e.data));
+  };
+  ws.onclose = () => { term.write('\r\n\x1b[33m[연결이 끊겼습니다. 3초 뒤 다시 붙습니다]\x1b[0m\r\n'); setTimeout(connect, 3000); };
+}
+let FIXED = null;
+function fixedSize() {}
+function sendSize() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ r: [term.cols, term.rows] })); }
+term.onData(d => { if (ws && ws.readyState === 1) ws.send(enc.encode(d)); });
+term.onBinary(d => { if (ws && ws.readyState === 1) ws.send(Uint8Array.from(d, c => c.charCodeAt(0))); });
+term.onResize(() => { if (!FIXED) sendSize(); });
+addEventListener('resize', () => { if (FIXED) fixedSize(FIXED); else fit.fit(); });
+connect();
+
+// divider / 칸 나누기
+$('#bar').onmousedown = e => {
+  e.preventDefault();
+  const move = ev => { const w = innerWidth; $('#term').style.flex = `0 0 ${Math.max(200, Math.min(w - 206, ev.clientX))}px`; $('#web').style.flex = '1 1 0'; if (FIXED) fixedSize(FIXED); else fit.fit(); };
+  const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); $('#frame').style.pointerEvents = ''; };
+  $('#frame').style.pointerEvents = 'none';
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+};
+$('#go').onsubmit = e => { e.preventDefault(); let u = $('#url').value.trim(); if (u && !/^https?:/.test(u)) u = 'http://' + u; $('#frame').src = u; };
+</script></body></html>
