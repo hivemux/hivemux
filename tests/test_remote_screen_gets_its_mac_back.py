@@ -21,6 +21,39 @@ class ScreenLostItsMac(unittest.TestCase):
             hivemux_clients.sync()
         self.assertEqual(sets["@hivemux-remote-from"].splitlines(), ["/dev/ttys1 Mac-A", "/dev/ttys2 Mac-A"])
 
+    def test_screen_with_no_line_is_named_by_its_own_process(self):
+        opts = {"@hivemux-remote-from": ""}
+        sets = {}
+
+        def fake(*a):
+            if a[0] == "list-clients":
+                return "/dev/ttys5 77\n"
+            if a[0] == "show":
+                return opts.get(a[-1], "")
+            if a[0] == "set":
+                sets[a[-2]] = a[-1]
+            return ""
+        with mock.patch.object(hivemux_clients, "remote_names", return_value={"/dev/ttys5"}), \
+             mock.patch.object(hivemux_clients, "mac_of", return_value="Mac-B"), \
+             mock.patch.object(hivemux_clients, "tmux", side_effect=fake):
+            hivemux_clients.sync()
+        self.assertEqual(sets["@hivemux-remote-from"], "/dev/ttys5 Mac-B")
+
+    def test_a_line_noted_just_before_the_screen_attaches_stays(self):
+        opts = {"@hivemux-remote-from": "/dev/ttys9 Mac-A"}
+        sets = {}
+
+        def fake(*a):
+            if a[0] == "show":
+                return opts.get(a[-1], "")
+            if a[0] == "set":
+                sets[a[-2]] = a[-1]
+            return ""
+        with mock.patch.object(hivemux_clients, "remote_names", return_value=set()), \
+             mock.patch.object(hivemux_clients, "tmux", side_effect=fake):
+            hivemux_clients.sync()
+        self.assertNotIn("@hivemux-remote-from", sets)
+
 
 if __name__ == "__main__":
     unittest.main()

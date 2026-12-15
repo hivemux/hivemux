@@ -91,19 +91,36 @@ def remote_names():
     return {n for n, pid in live if is_remote_pid(pid, table)}
 
 
+def mac_of(pid):
+    """The Mac a screen came from, told by its own process: hivemux connect sets HIVEMUX_FROM in the environment it starts"""
+    try:
+        out = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for w in out.split():
+        if w.startswith("HIVEMUX_FROM="):
+            return w[len("HIVEMUX_FROM="):]
+    return ""
+
+
 def sync():
-    """Make @hivemux-remote-clients and @hivemux-remote-from match the screens attached now. A remote screen with no Mac noted
-    gets the name of the one Mac the stale lines point to, when there is just one
-    두 옵션을 지금 붙은 화면에 맞춘다. Mac 이름이 없는 원격 화면은, 낡은 줄이 가리키는 Mac 이 하나뿐이면 그 이름을 받는다"""
+    """Make @hivemux-remote-clients and @hivemux-remote-from match the screens attached now. A name with no screen yet stays (the
+    attach noted it just before it attached); a remote screen with no Mac noted gets the one its own process says, else the one
+    Mac the other lines name
+    두 옵션을 지금 붙은 화면에 맞춘다. 아직 화면이 없는 이름은 남긴다 (붙기 직전에 적었다). Mac 이름이 없는 원격 화면은 자기 프로세스가
+    말하는 Mac, 없으면 다른 줄이 가리키는 Mac 이 하나뿐일 때 그것을 받는다"""
+    live = clients()
     remote = remote_names()
+    names = {n for n, _ in live}
     old_from = [l.split(" ", 1) for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines() if " " in l]
-    keep = [(c, m) for c, m in old_from if c in remote]
+    keep = [(c, m) for c, m in old_from if c in remote or c not in names]
     have = {c for c, _ in keep}
-    stale_macs = {m for c, m in old_from if c not in remote}
-    macs = stale_macs or {m for _, m in keep}      # the one Mac every line names: a screen that lost its line belongs to it
+    macs = {m for _, m in keep} or {m for c, m in old_from}
+    pids = dict(live)
     for c in sorted(remote - have):
-        if len(macs) == 1:
-            keep.append((c, next(iter(macs))))
+        m = mac_of(pids.get(c, 0)) or (next(iter(macs)) if len(macs) == 1 else "")
+        if m:
+            keep.append((c, m))
     want_clients = " " + " ".join(sorted(remote)) + " " if remote else ""
     want_from = "\n".join(f"{c} {m}" for c, m in keep)
     if tmux("show", "-gqv", "@hivemux-remote-clients").strip() != want_clients.strip():
