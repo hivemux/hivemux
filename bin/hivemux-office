@@ -1887,6 +1887,14 @@ def open_there(client, team=None):
     hivemux-paste-<Mac> 을 기다리다가 @hivemux-office-<Mac> 에서 요청을 가져간다. 이 Mac 의 세션은 거기 옆 사무실에 나온다."""
     mac = next((l.split(" ", 1)[1] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines()
                 if l.split(" ", 1)[0] == client and " " in l), "")
+    if not mac and client:          # a screen whose Mac line got lost: name it again, then ask (the office did nothing)
+        try:
+            import hivemux_clients
+            hivemux_clients.sync()
+        except Exception:
+            pass
+        mac = next((l.split(" ", 1)[1] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines()
+                    if l.split(" ", 1)[0] == client and " " in l), "")
     seen = tmux("show", "-gqv", f"@hivemux-seen-{mac}").strip() if mac else ""
     name = (tmux("show", "-gqv", f"@hivemux-name-{mac}").strip() or mac) if mac else ""
     if seen.isdigit() and time.time() - int(seen) <= 20:

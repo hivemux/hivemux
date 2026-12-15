@@ -61,8 +61,13 @@ set -g status-right "#{?@hivemux-nosave,,#(#{@hivemux-bin}/hivemux-autosave '#{@
 set -g window-status-separator ""
 # a window whose Claude only waits on background shells (@claude_bg "0 <shells>", bin/hivemux-hook Stop): ◌, not the spinner
 # Claude 가 배경 셸만 기다리는 창 (@claude_bg "0 <셸 수>"): 스피너 대신 ◌
-set -g window-status-format "#[fg=#626a78] #I #[fg=#9aa3b2]#W#{?#{==:#{@claude_state},run}, #{?#{m:0 [1-9]*,#{@claude_bg}},#[fg=#8ca4c8]◌,#[fg=#6eb6ff]#{?@claude_spin,#{@claude_spin},⋯}},}#{?#{==:#{@claude_state},wait}, #[fg=#ffb432]●,}#{?#{==:#{@claude_state},done}, #[fg=#50de96]✓,} "
-set -g window-status-current-format "#[bg=#2a2f3a,fg=#9aa3b2] #I #[fg=#e6e9ef,bold]#W#[nobold]#{?#{==:#{@claude_state},run}, #{?#{m:0 [1-9]*,#{@claude_bg}},#[fg=#8ca4c8]◌,#[fg=#6eb6ff]#{?@claude_spin,#{@claude_spin},⋯}},}#{?#{==:#{@claude_state},wait}, #[fg=#ffb432]●,}#{?#{==:#{@claude_state},done}, #[fg=#50de96]✓,} #[default]"
+# tab name: the same name the sidebar shows (role name > session name > Claude's terminal title > its own title), without the
+# project's name in front, 16 columns at most; else the window name (also when you named the window yourself)
+set -g @hivemux-tt "#{s/^[^a-zA-Z0-9가-힣]+//:#{pane_title}}"
+set -g @hivemux-tabraw "#{?@hivemux-rolename,#{@hivemux-rolename},#{?@claude_name,#{@claude_name},#{?#{||:#{==:#{E:@hivemux-tt},},#{||:#{m/ri:claude*,#{E:@hivemux-tt}},#{||:#{==:#{pane_title},hivemux-sidebar},#{||:#{==:#{E:@hivemux-tt},#h},#{m:*@*:*,#{pane_title}}}}}},#{@claude_title},#{E:@hivemux-tt}}}}"
+set -g @hivemux-tabname "#{?#{&&:#{automatic-rename},#{!=:#{E:@hivemux-tabraw},}},#{=/16/…:#{s/^#{session_name}-//:#{E:@hivemux-tabraw}}},#W}"
+set -g window-status-format "#[fg=#626a78] #I #[fg=#9aa3b2]#{E:@hivemux-tabname}#{?#{==:#{@claude_state},run}, #{?#{m:0 [1-9]*,#{@claude_bg}},#[fg=#8ca4c8]◌,#[fg=#6eb6ff]#{?@claude_spin,#{@claude_spin},⋯}},}#{?#{==:#{@claude_state},wait}, #[fg=#ffb432]●,}#{?#{==:#{@claude_state},done}, #[fg=#50de96]✓,} "
+set -g window-status-current-format "#[bg=#2a2f3a,fg=#9aa3b2] #I #[fg=#e6e9ef,bold]#{E:@hivemux-tabname}#[nobold]#{?#{==:#{@claude_state},run}, #{?#{m:0 [1-9]*,#{@claude_bg}},#[fg=#8ca4c8]◌,#[fg=#6eb6ff]#{?@claude_spin,#{@claude_spin},⋯}},}#{?#{==:#{@claude_state},wait}, #[fg=#ffb432]●,}#{?#{==:#{@claude_state},done}, #[fg=#50de96]✓,} #[default]"
 set -g pane-border-style "fg=#23262e"
 set -g pane-active-border-style "fg=#2c3039"
 set -g pane-border-lines single

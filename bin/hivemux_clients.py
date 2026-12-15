@@ -100,9 +100,10 @@ def sync():
     keep = [(c, m) for c, m in old_from if c in remote]
     have = {c for c, _ in keep}
     stale_macs = {m for c, m in old_from if c not in remote}
+    macs = stale_macs or {m for _, m in keep}      # the one Mac every line names: a screen that lost its line belongs to it
     for c in sorted(remote - have):
-        if len(stale_macs) == 1:
-            keep.append((c, next(iter(stale_macs))))
+        if len(macs) == 1:
+            keep.append((c, next(iter(macs))))
     want_clients = " " + " ".join(sorted(remote)) + " " if remote else ""
     want_from = "\n".join(f"{c} {m}" for c, m in keep)
     if tmux("show", "-gqv", "@hivemux-remote-clients").strip() != want_clients.strip():
