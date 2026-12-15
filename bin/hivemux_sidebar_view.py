@@ -173,7 +173,7 @@ FIELDS = ["pane_id", "session_name", "window_index", "window_name", "@claude_sta
           "window_active", "session_attached", "pane_title", "@claude_title", "@claude_name", "pane_current_command",
           "@hivemux-closing", "@claude_wait", "@claude_touched", "@claude_bg", "@claude_offwork", "pane_index",
           "pane_tty", "pane_width", "pane_height", "@hivemux-rest", "@claude_ctx", "@hivemux-handoff", "@hivemux-rolename", "@hivemux-team", "@hivemux-roleorder", "pane_pid", "@hivemux-quiet",
-          "@claude_bg_what", "@claude_bg_cpu", "@claude_restart_pending"]
+          "@claude_bg_what", "@claude_bg_cpu", "@claude_restart_pending", "@hivemux-note"]
 # a shell in front means Claude has quit there (its SessionEnd hook comes a second or two later, or never)
 # 칸 앞에 셸이 있으면 그 Claude 는 끝났다 (SessionEnd 훅은 1~2초 늦게 오거나 안 온다)
 SHELLS = {"zsh", "bash", "fish", "sh", "dash", "tcsh", "ksh", "login"}
@@ -700,6 +700,10 @@ def view(panes, me_id):
     work = [p for p in panes if p["pane_title"] != "hivemux-sidebar" and p["window_name"] != "·"]
     names = list(dict.fromkeys(p["session_name"] for p in panes))
     names.sort(key=lambda s: rank.get(s, len(rank)))
+    # a Claude waiting for the person to trust its folder has no state yet: its project says so instead of "no Claude"
+    # (bin/hivemux-resume marks the pane) / 폴더를 믿을지 사람의 답을 기다리는 Claude 는 아직 상태가 없다: 그 프로젝트는 "Claude 없음" 대신 그렇다고 말한다
+    global TRUST_WAIT
+    TRUST_WAIT = {p["session_name"] for p in work if p.get("@hivemux-note") == "trust"}
     sessions = [(s, len({p["window_id"] for p in work if p["session_name"] == s}),
                  next((p["pane_id"] for p in work if p["session_name"] == s and p["pane_active"] == "1"), "")
                  or next((p["pane_id"] for p in work if p["session_name"] == s), "")) for s in names]
@@ -787,6 +791,7 @@ def pick(spans, row, x):
 NOTES = {}
 TIP = {}            # {"sess", "y", "at"}: the project name under the pointer, for its notice's text / 포인터 아래 프로젝트 이름: 공지 글을 보이려고
 TIP_LIFE = 3.0      # seconds after the last pointer move (no event comes when it leaves the pane) / 마지막 움직임 뒤 초 (칸을 떠날 때는 이벤트가 없다)
+TRUST_WAIT = set()
 _NOTICE_FOLDERS = {}
 
 
@@ -958,8 +963,12 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
         rows += head
         if not members:
             n = info.get(sess, (0, ""))[0]
-            rows.append(S().put(" ").put(tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else "")),
-                                         C["text3"], limit=cw - 1).fill(cw))
+            if sess in TRUST_WAIT:
+                rows.append(S().put(" ").put(tr(f"폴더 신뢰 확인 필요 · 창 {n}개", f"trust the folder to start · {n} window" + ("s" if n != 1 else "")),
+                                             C["wait"], limit=cw - 1).fill(cw))
+            else:
+                rows.append(S().put(" ").put(tr(f"Claude 없음 · 창 {n}개", f"no Claude · {n} window" + ("s" if n != 1 else "")),
+                                             C["text3"], limit=cw - 1).fill(cw))
         for mi, (i, p) in enumerate(members):
             role = bool(p.get("@hivemux-rolename"))
             if role and mi == 0:
