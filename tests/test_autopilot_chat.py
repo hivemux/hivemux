@@ -14,10 +14,13 @@ class AutopilotChat(unittest.TestCase):
         m = load()
         self.assertIsNone(m.parse("", "a"))
         self.assertIsNone(m.parse("not json", "a"))
-        self.assertIsNone(m.parse(json.dumps({"text": "x", "project": "b"}), "a"))
         self.assertIsNone(m.parse(json.dumps({"text": "  "}), "a"))
         self.assertEqual(m.parse(json.dumps({"text": "hi  there", "project": "a"}), "a")[0::2], ("ap", "hi there"))
         self.assertEqual(m.parse(json.dumps({"text": "q?", "code": "asking"}), "a")[0], "ask")
+        # "asked" echoes the person's own question: never shown as Autopilot's
+        self.assertEqual(m.parse(json.dumps({"kind": "asked", "text": "q", "code": "asking"}), "a")[0], "me")
+        self.assertEqual(m.parse(json.dumps({"kind": "answer", "text": "a"}), "a")[0], "ap")
+        self.assertEqual(m.parse(json.dumps({"kind": "now", "code": "waiting_person", "text": "w"}), "a")[0], "ask")
 
     def test_wrap_keeps_wide_letters_inside(self):
         m = load()
@@ -35,7 +38,7 @@ class AutopilotChat(unittest.TestCase):
         m.BIN = fake
         self.assertEqual(m.say(d, "hello"), "")
         self.assertEqual(m.say(d, "/do fix it"), "")
-        self.assertEqual(open(log).read().splitlines(), ["say --ask hello", "say --do fix it"])
+        self.assertEqual(open(log).read().splitlines(), ["say --project %s --ask hello" % d, "say --project %s --do fix it" % d])
         m.BIN = os.path.join(d, "missing")
         self.assertNotEqual(m.say(d, "x"), "")
 

@@ -17,7 +17,8 @@ from hivemux_popup import (tr, TEXT, T2, T3, ACC, OK, SEL_BG, BG, RST, BOLD, fg,
 
 BIN = os.environ.get("HIVEMUX_AUTOPILOT") or shutil.which("hivemux-autopilot") or "hivemux-autopilot"
 ASK_KINDS = {"ask", "asking", "question"}
-ME_KINDS = {"said", "user", "me"}
+ASK_CODES = ASK_KINDS | {"waiting_person"}
+ME_KINDS = {"said", "user", "me", "asked"}      # "asked" echoes what the person sent
 KEEP = 400          # lines kept / 남기는 줄
 
 
@@ -33,10 +34,8 @@ def parse(raw, project):
         return None
     if not isinstance(o, dict) or not isinstance(o.get("text"), str) or not o["text"].strip():
         return None
-    if o.get("project") and project and o["project"] != project:
-        return None
     k = o.get("kind") or ""
-    kind = "ask" if (k in ASK_KINDS or o.get("code") in ASK_KINDS) else "me" if k in ME_KINDS else "ap"
+    kind = "ask" if (k in ASK_KINDS or (k != "asked" and o.get("code") in ASK_CODES)) else "me" if k in ME_KINDS else "ap"
     at = o.get("at")
     hm = time.strftime("%H:%M", time.localtime(at / 1000)) if isinstance(at, (int, float)) else "     "
     return kind, hm, " ".join(o["text"].split())
@@ -72,8 +71,10 @@ def say(folder, text):
     if not body:
         return ""
     try:
-        r = subprocess.run([BIN, "say", mode, body], cwd=folder or None, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        r = subprocess.run([BIN, "say", "--project", folder, mode, body] if folder else [BIN, "say", mode, body], cwd=folder or None, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
         o = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except subprocess.TimeoutExpired:
+        return ""       # --ask waits for the answer (up to 3 minutes); it was handed over, the answer comes in the feed
     except (OSError, ValueError, subprocess.SubprocessError):
         return tr("보내지 못했습니다", "Could not send")
     return "" if o.get("ok") else tr("보내지 못했습니다", "Could not send")
@@ -85,7 +86,7 @@ def main():
     items, typed, note = [], "", ""
     rd, wr = os.pipe()
     stop = threading.Event()
-    proc = subprocess.Popen([BIN, "feed", "--follow", "--tail", "40"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    proc = subprocess.Popen([BIN, "feed", "--follow", "--tail", "40", "--project", folder], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             stdin=subprocess.DEVNULL, text=True, start_new_session=True)
 
     def pump():
@@ -139,8 +140,12 @@ def main():
                         return
                     if k in ("\r", "\n"):
                         if typed.strip():
-                            note = say(folder, typed) or tr("보냈습니다", "Sent")
-                            typed = ""
+                            line, typed, note = typed, "", tr("보내는 중…", "Sending…")
+                            def send(line=line):
+                                nonlocal note
+                                note = say(folder, line) or tr("보냈습니다", "Sent")
+                                os.write(wr, b"x")
+                            threading.Thread(target=send, daemon=True).start()
                     elif k in ("\x7f", "\b"):
                         typed = typed[:-1]
                     elif len(k) == 1 and k.isprintable():
