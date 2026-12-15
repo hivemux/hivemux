@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.1.121 — 2026-12-16
+
+- Extensions can tell hivemux something about a project when it happens: `hivemux notice <extension> <folder> [--ask]
+  [--text T] [--mark X] [--label NAME]` shows the extension's mark before a `?` (it waits for the person) or `◆` by the
+  project's name, with its text in a tip on the name row; options a hivemux does not know are ignored. The Autopilot
+  chat (project menu) shows what it waits for on top. A menu item `url:<command>` opens the address the command prints in
+  the browser of the screen that asked, with the port as that Mac reaches it (`hivemux open` does the same for
+  `127.0.0.1` addresses); `@hivemux-menu-url` says this hivemux knows it.
+- Tabs show the same name as the sidebar (role name, name set in the sidebar, Claude's title) without the project's name in front.
+- The bee office from a screen attached from another Mac: a screen that lost its Mac's line (the attach's line was dropped
+  before the screen existed) is named again by its own process, so the button opens the window there; it runs with the plain PATH
+  hivemux connect's window gives (lsof was not found and it stopped without a word); an open window is brought forward and
+  keeps the page it shows (a team page stayed a team page only by luck). `open.log` in the office folder says where a press stops.
+- The sidebar: the right-click menu is closed when focus leaves and no longer painted into other sidebars' frames;
+  a sidebar that crashes again and again waits and starts again instead of ending its pane; one whose code does not load
+  does the same (every window's sidebar ended at once, and closing and opening windows choked the server); a project whose Claude
+  waits for the folder to be trusted says so. The office's "shell" state no longer stretches a dot.
+- Panes: what a closed pane left running (dev servers, browsers, old sessions) and unused worktrees are ended
+  (`hivemux reap`); a save reads one `ps` for all panes (231 panes took 150 s of system time per save); a snapshot much smaller than
+  the one before never becomes the restore's start; panes that failed to come back are kept; a pane the restart put in the
+  home folder goes to its project's folder. Scrollback is 5000 lines (100000 lines filled the tmux server to 4 GB).
+
 ## 0.1.120 — 2026-12-14
 
 - The team page, Docs and the extensions' pages share one new look and one frame: a thin rail at the left with a single
