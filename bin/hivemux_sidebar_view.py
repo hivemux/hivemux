@@ -2890,7 +2890,17 @@ def restart():
     quick = time.time() - STARTED < 60
     n = int(os.environ.get("HIVEMUX_SIDEBAR_CRASHES", "0") or 0) + 1 if quick else 1
     if n >= 5:
-        sys.exit(1)
+        # never end the pane over an error: every sidebar ending at once (a broken edit) made the windows close and open
+        # again, and the server choked. Say so, wait, and start again: a fixed file is picked up by itself
+        # 오류 때문에 칸을 끝내지 않는다: 모든 사이드바가 한꺼번에 끝나면 (잘못 고친 파일) 창이 닫히고 다시 열리고,
+        # 서버가 막혔다. 그렇다고 알리고, 기다렸다가 다시 시작한다: 고친 파일은 저절로 받아 쓴다
+        try:
+            sys.stdout.write("\x1b[2J\x1b[H hivemux sidebar: " + tr("오류, 잠시 뒤 다시 시도합니다", "error, trying again soon") + "\r\n")
+            sys.stdout.flush()
+        except OSError:
+            pass
+        time.sleep(15)
+        n = 1
     os.environ["HIVEMUX_SIDEBAR_CRASHES"] = str(n)
     os.environ["HIVEMUX_SIDEBAR_RESUMED"] = "1"          # the last frame is still up / 마지막 화면이 남아 있다
     time.sleep(0.5)
