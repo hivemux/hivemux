@@ -2558,6 +2558,13 @@ def main():
                 # NOTE: keep this separate from the input buffer `buf` (mixing them made the
                 # sidebar parse its own output as keys and jump around)
                 # 주의: 입력 버퍼 `buf` 와 다른 변수를 쓴다 (섞이면 자기 출력을 키로 읽어 마구 이동한다)
+                # grown by a lot at once: the console beside it ended and this is all that is left of the window. It closes
+                # the window itself, now, not when the hook's script gets there (a lone sidebar stood across the window)
+                # 한꺼번에 많이 커졌다: 옆의 콘솔이 끝나 이것만 창에 남았다. 훅의 스크립트가 오기를 기다리지 않고 지금 스스로 창을 닫는다
+                # (사이드바만 창 전체에 펼쳐져 있었다)
+                if prev is not None and prev_size and w > prev_size[0] + 20 and tmux("display", "-p", "-t", ME, "#{window_panes}").strip() == "1":
+                    tmux("kill-window", "-t", ME)
+                    break
                 if prev is None or prev_size != (w, h) or resized[0]:
                     frame = "\x1b[H" + "\r\n".join(lines)
                     resized[0] = False

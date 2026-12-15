@@ -99,8 +99,8 @@ set-hook -g after-new-window       'run-shell -b "{ #{@hivemux-bin}/hivemux-side
 set-hook -g after-new-session      'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g client-session-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g session-window-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
-set-hook -g pane-exited            'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar reap; #{@hivemux-bin}/hivemux-sidebar ensure; } >/dev/null 2>&1; true"'
-set-hook -g after-kill-pane        'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar reap; } >/dev/null 2>&1; true"'
+set-hook -g pane-exited            'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar reap #{hook_window}; #{@hivemux-bin}/hivemux-sidebar reap; #{@hivemux-bin}/hivemux-sidebar ensure; } >/dev/null 2>&1; true"'
+set-hook -g after-kill-pane        'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar reap #{hook_window}; #{@hivemux-bin}/hivemux-sidebar reap; } >/dev/null 2>&1; true"'
 # a project or window closed: every sidebar redraws now (hidden ones would show it for a few seconds)
 # 프로젝트나 창이 닫힘: 모든 사이드바를 바로 다시 그린다 (숨은 사이드바는 몇 초 동안 남겨 보인다)
 set-hook -g session-closed         'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar wake; } >/dev/null 2>&1; true"'
