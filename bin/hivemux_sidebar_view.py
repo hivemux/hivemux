@@ -934,9 +934,9 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
         if sess == cur_sess:            # the project you are in: hivemux's hexagon before it / 지금 프로젝트: 이름 앞에 육각형
             hd.put("⬢ ", LOGO_BARS[0], band)
         note = notice_of(sess, NOTES)
-        hd.put(sess, C["text"], band, bold=True, limit=cw - 1 - (width(right) + 2 if right else 0) - (2 if note else 0))
+        hd.put(sess, C["text"], band, bold=True, limit=cw - 1 - (width(right) + 2 if right else 0) - (width(" " + note.get("mark", "") + ("?" if note["ask"] else "◆")) if note else 0))
         if note:        # an extension has something to say about this project; ? when it waits for the person / 확장이 이 프로젝트에 할 말이 있다. 사람을 기다리면 ?
-            hd.put(" ?" if note["ask"] else " ◆", C["wait"] if note["ask"] else C["text2"], band, bold=True)
+            hd.put(" " + note.get("mark", "") + ("?" if note["ask"] else "◆"), C["wait"] if note["ask"] else C["text2"], band, bold=True)
         if n_wait or n_run or n_shell:
             hd.fill(cw - 1 - width(right), band)
             if n_wait:

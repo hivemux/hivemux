@@ -40,6 +40,16 @@ class Notice(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertNotIn(self.proj, self.m.load())
 
+    def test_mark_is_short_and_unknown_options_are_ignored(self):
+        env = dict(os.environ, XDG_DATA_HOME=self.d, TMUX="", PATH="/usr/bin:/bin")
+        cli = os.path.join(ROOT, "bin", "hivemux-notice")
+        r = subprocess.run([cli, "autopilot", self.proj, "--ask", "--future", "--mark", "한국", "--text", "hi"], env=env, capture_output=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        o = self.m.load()[self.proj]
+        self.assertEqual((o["mark"], o["ask"], o["text"]), ("한", True, "hi"))      # a Korean letter is 2 columns wide: nothing after it
+        self.m.put("autopilot", self.proj, "x", True)
+        self.assertEqual(self.m.load()[self.proj]["mark"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

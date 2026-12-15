@@ -26,6 +26,8 @@ class NoticeMark(unittest.TestCase):
         self.assertIn("proj ?", text_of(sv.render(items, "", 40, 30)[0]))
         sv.hivemux_notice.load = lambda: {folder: {"ask": False, "text": "", "from": ["autopilot"]}}
         self.assertIn("proj ◆", text_of(sv.render(items, "", 40, 30)[0]))
+        sv.hivemux_notice.load = lambda: {folder: {"ask": True, "text": "", "mark": "✈", "from": ["autopilot"]}}
+        self.assertIn("proj ✈?", text_of(sv.render(items, "", 40, 30)[0]))
 
 
 if __name__ == "__main__":
