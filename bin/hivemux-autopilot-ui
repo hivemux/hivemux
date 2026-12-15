@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Autopilot conversation popup (runs inside a tmux popup, see the project's right-click menu).
+오토파일럿 대화 팝업 (tmux 팝업 안에서 실행, 프로젝트 오른쪽 클릭 메뉴 참고).
+
+  hivemux-autopilot-ui <client> <project-folder>
+
+Top: what Autopilot says and does, line by line (`hivemux-autopilot feed --follow`). Bottom: one input line.
+  Enter        send: a plain line is a question or an answer (say --ask), "/do <text>" hands it work (say --do)
+  Esc Ctrl+C   close / 닫기
+위: 오토파일럿이 하는 말과 일 (`hivemux-autopilot feed --follow`). 아래: 입력 한 줄.
+  Enter        보내기: 그냥 쓰면 질문이나 답 (say --ask), "/do <내용>" 은 일 맡기기 (say --do)
+Text from Autopilot is shown as it is, never translated. / 오토파일럿의 글은 번역하지 않고 그대로 보인다.
+"""
+import json, os, select, shutil, subprocess, sys, threading, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from hivemux_popup import (tr, TEXT, T2, T3, ACC, OK, SEL_BG, BG, RST, BOLD, fg, width, cut, frame, read_keys, Screen)
+
+BIN = os.environ.get("HIVEMUX_AUTOPILOT") or shutil.which("hivemux-autopilot") or "hivemux-autopilot"
+ASK_KINDS = {"ask", "asking", "question"}
+ME_KINDS = {"said", "user", "me"}
+KEEP = 400          # lines kept / 남기는 줄
+
+
+def parse(raw, project):
+    """One feed line → (kind, hh:mm, text) or None (blank, not JSON, or another project's). kind: ap / ask / me
+    feed 한 줄 → (종류, 시각, 글) 또는 None (빈 줄, JSON 아님, 다른 프로젝트)"""
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        o = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(o, dict) or not isinstance(o.get("text"), str) or not o["text"].strip():
+        return None
+    if o.get("project") and project and o["project"] != project:
+        return None
+    k = o.get("kind") or ""
+    kind = "ask" if (k in ASK_KINDS or o.get("code") in ASK_KINDS) else "me" if k in ME_KINDS else "ap"
+    at = o.get("at")
+    hm = time.strftime("%H:%M", time.localtime(at / 1000)) if isinstance(at, (int, float)) else "     "
+    return kind, hm, " ".join(o["text"].split())
+
+
+def wrap(text, w):
+    """text cut into rows of at most w columns / 글을 폭 w 칸 이하의 줄로"""
+    rows, cur = [], ""
+    for ch in text:
+        if width(cur + ch) > w:
+            rows.append(cur)
+            cur = ""
+        cur += ch
+    return rows + [cur]
+
+
+def lines_for(item, w):
+    """The screen rows (already coloured) of one line / 한 줄의 화면 줄 (색 포함)"""
+    kind, hm, text = item
+    mark, col = {"ap": ("● ", OK), "ask": ("? ", ACC), "me": ("› ", T2)}[kind]
+    out = []
+    for i, r in enumerate(wrap(text, max(10, w - 9))):
+        head = fg(T3) + hm + " " + RST + fg(col) + (mark if i == 0 else "  ") + RST if i == 0 else " " * 8 + "  "
+        out.append(head + (BOLD if kind == "ask" else "") + fg(ACC if kind == "ask" else TEXT if kind != "me" else T2) + r + RST)
+    return out
+
+
+def say(folder, text):
+    """Send the typed line; "" when it went, else what to show / 친 줄을 보낸다. 갔으면 "", 아니면 보일 말"""
+    mode, body = "--ask", text.strip()
+    if body.startswith("/do ") or body == "/do":
+        mode, body = "--do", body[3:].strip()
+    if not body:
+        return ""
+    try:
+        r = subprocess.run([BIN, "say", mode, body], cwd=folder or None, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        o = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return tr("보내지 못했습니다", "Could not send")
+    return "" if o.get("ok") else tr("보내지 못했습니다", "Could not send")
+
+
+def main():
+    folder = sys.argv[2] if len(sys.argv) > 2 else os.getcwd()
+    project = os.path.basename(folder.rstrip("/"))
+    items, typed, note = [], "", ""
+    rd, wr = os.pipe()
+    stop = threading.Event()
+    proc = subprocess.Popen([BIN, "feed", "--follow", "--tail", "40"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+
+    def pump():
+        for ln in proc.stdout:
+            it = parse(ln, project)
+            if it:
+                items.append(it)
+                del items[:-KEEP]
+                try:
+                    os.write(wr, b"x")
+                except OSError:
+                    return
+        # it ended at once with nothing: an Autopilot without `feed --follow`; say so instead of an empty screen
+        # 아무것도 없이 바로 끝남: `feed --follow` 가 없는 오토파일럿. 빈 화면 대신 말해 준다
+        if proc.wait() != 0 and not items:
+            items.append(("ap", "     ", tr("이 버전의 오토파일럿은 대화를 지원하지 않습니다", "This version of Autopilot has no chat")))
+            try:
+                os.write(wr, b"x")
+            except OSError:
+                pass
+    threading.Thread(target=pump, daemon=True).start()
+    scr = Screen().start()
+    try:
+        while True:
+            try:
+                cols, rows = os.get_terminal_size(sys.stdout.fileno())
+            except OSError:
+                cols, rows = shutil.get_terminal_size()
+            body = []
+            for it in items:
+                body += lines_for(it, cols - 2)
+            room = max(1, rows - 3)
+            shown = body[-room:]
+            s = "\x1b[H" + " " + fg(ACC) + BOLD + "Autopilot" + RST + fg(T3) + " · " + cut(project, cols - 20) + "   Esc " + tr("닫기", "close") + RST + "\r\n"
+            for i in range(room):
+                s += (" " + shown[i - (room - len(shown))] if i >= room - len(shown) else "") + "\r\n"
+            hint = note or tr("그냥 쓰면 질문, /do 로 시작하면 일 맡기기", "Plain text asks; start with /do to hand over work")
+            s += " " + fg(T3) + cut(hint, cols - 2) + RST + "\r\n"
+            tail = typed
+            while width(tail) > cols - 5:
+                tail = tail[1:]
+            s += " " + fg(ACC) + "› " + RST + fg(TEXT) + tail + RST + fg(T2) + "▏" + RST
+            sys.stdout.write(frame(s))
+            sys.stdout.flush()
+            r = select.select([sys.stdin.fileno(), rd], [], [], 5)[0]
+            if rd in r:
+                os.read(rd, 4096)
+            if sys.stdin.fileno() in r:
+                for k in read_keys(sys.stdin.fileno()):
+                    if k in ("\x1b", "\x03"):
+                        return
+                    if k in ("\r", "\n"):
+                        if typed.strip():
+                            note = say(folder, typed) or tr("보냈습니다", "Sent")
+                            typed = ""
+                    elif k in ("\x7f", "\b"):
+                        typed = typed[:-1]
+                    elif len(k) == 1 and k.isprintable():
+                        typed += k
+                        note = ""
+    finally:
+        stop.set()
+        scr.end()
+        try:
+            os.killpg(proc.pid, 15)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

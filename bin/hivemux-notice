@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""hivemux notice <name> <folder> [--ask] [--text TEXT | --clear]  (see bin/hivemux_notice.py)"""
+import os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import hivemux_notice
+
+
+def main(a):
+    flags = {"--ask", "--clear", "--text"}
+    pos = [x for i, x in enumerate(a) if x not in flags and not (i and a[i - 1] == "--text")]
+    if len(pos) != 2:
+        print(__doc__.strip().splitlines()[0], file=sys.stderr)
+        return 2
+    name, folder = pos
+    if "--clear" in a:
+        ok = hivemux_notice.clear(name, folder)
+    else:
+        text = a[a.index("--text") + 1] if "--text" in a and a.index("--text") + 1 < len(a) else ""
+        ok = hivemux_notice.put(name, folder, text, "--ask" in a)
+    if ok:      # the sidebars redraw now / 사이드바가 바로 다시 그린다
+        try:
+            subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-sidebar"), "wake"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return 0 if ok else 1
+
+
+sys.exit(main(sys.argv[1:]))

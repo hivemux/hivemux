@@ -14,7 +14,7 @@
   const tr = (ko, en) => (globalThis.hmTr ? globalThis.hmTr(L(), ko, en) : L() === 'ko' ? ko : en);
   function build() {
     const head = document.querySelector('header.top');
-    if (!head || document.querySelector('.shell')) return show();
+    if (!head || document.querySelector('.hm-frame')) return show();
     const nav = head.querySelector('nav.seg.nav'), picker = head.querySelector('.picker'), brand = head.querySelector('.brand');
     const strip = document.createElement('div'); strip.className = 'strip';
     for (const sel of ['#chips', '#topact']) { const el = head.querySelector(sel); if (el) strip.append(el); }
@@ -67,7 +67,7 @@
     addEventListener('scroll', onScroll, { passive: true });
     new ResizeObserver(follow).observe(hdr);
     setTimeout(follow, 0); onScroll();
-    const shell = document.createElement('div'); shell.className = 'shell'; shell.append(rail, content);
+    const shell = document.createElement('div'); shell.className = 'hm-frame'; shell.append(rail, content);
     document.body.prepend(shell);
     head.hidden = true;        // stays in the page: its script measures it / 페이지 안에 남는다: 스크립트가 잰다
     if (picker) hmProject.enhance(picker.querySelector('select'));

@@ -1,0 +1,44 @@
+import importlib.machinery, importlib.util, json, os, stat, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "bin"))
+
+
+def load():
+    p = os.path.join(ROOT, "bin", "hivemux-autopilot-ui")
+    return importlib.machinery.SourceFileLoader("ap_ui", p).load_module()
+
+
+class AutopilotChat(unittest.TestCase):
+    def test_parse_skips_blank_other_projects_and_bad_lines(self):
+        m = load()
+        self.assertIsNone(m.parse("", "a"))
+        self.assertIsNone(m.parse("not json", "a"))
+        self.assertIsNone(m.parse(json.dumps({"text": "x", "project": "b"}), "a"))
+        self.assertIsNone(m.parse(json.dumps({"text": "  "}), "a"))
+        self.assertEqual(m.parse(json.dumps({"text": "hi  there", "project": "a"}), "a")[0::2], ("ap", "hi there"))
+        self.assertEqual(m.parse(json.dumps({"text": "q?", "code": "asking"}), "a")[0], "ask")
+
+    def test_wrap_keeps_wide_letters_inside(self):
+        m = load()
+        for r in m.wrap("가나다라마바사아자차", 7):
+            self.assertLessEqual(m.width(r), 7)
+
+    def test_say_modes(self):
+        m = load()
+        d = tempfile.mkdtemp()
+        fake = os.path.join(d, "ap")
+        log = os.path.join(d, "log")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> %s\necho \'{"ok":true,"code":"asked"}\'\n' % log)
+        os.chmod(fake, 0o755)
+        m.BIN = fake
+        self.assertEqual(m.say(d, "hello"), "")
+        self.assertEqual(m.say(d, "/do fix it"), "")
+        self.assertEqual(open(log).read().splitlines(), ["say --ask hello", "say --do fix it"])
+        m.BIN = os.path.join(d, "missing")
+        self.assertNotEqual(m.say(d, "x"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

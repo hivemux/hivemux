@@ -12,6 +12,7 @@ bin/hivemux-sidebar 가 각 창 왼쪽 칸에서 실행한다.
 """
 import errno, functools, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
 import hivemux_ext          # pages installed extensions give for a project (also the team page's tabs) / 확장이 프로젝트에 주는 페이지
+import hivemux_notice       # what extensions tell about a project, when it happens / 확장이 일이 생길 때 프로젝트에 대해 알려 주는 것
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 
 # Ignore the redraw signal (SIGUSR1) first, so it cannot kill us before the handler is installed
@@ -783,9 +784,28 @@ def pick(spans, row, x):
     return next((v for x0, x1, v in spans.get(row, ()) if x0 <= x - 1 < x1), None)
 
 
+NOTES = {}
+_NOTICE_FOLDERS = {}
+
+
+def notice_of(sess, notes):
+    """The notice an extension left for project sess ({} when none): its folder is looked up once a minute, not per frame
+    확장이 프로젝트 sess 에 남긴 공지 ({} 이면 없음). 그 폴더는 그릴 때마다가 아니라 1분에 한 번 찾는다"""
+    if not notes:
+        return {}
+    at, folder = _NOTICE_FOLDERS.get(sess, (0, ""))
+    if time.time() - at > 60:
+        folder = project_folder(sess)
+        _NOTICE_FOLDERS[sess] = (time.time(), os.path.realpath(folder) if folder else "")
+        folder = _NOTICE_FOLDERS[sess][1]
+    return notes.get(folder, {})
+
+
 def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
     now = int(time.time())
     BG = C["bg"]
+    global NOTES
+    NOTES = hivemux_notice.load()
     # a pane 2 columns wide or less (a window squeezed for a moment) has no room for a box: cards came out
     # with no cells and drawing them crashed (sidebar-errors.log) / 2칸 이하인 칸 (잠깐 좁아진 창) 에는 상자가
     # 들어가지 않는다: 칸이 하나도 없는 카드가 나와 그리다가 오류가 났다 (sidebar-errors.log)
@@ -913,7 +933,10 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=()):
         hd = S(band).put(" ")
         if sess == cur_sess:            # the project you are in: hivemux's hexagon before it / 지금 프로젝트: 이름 앞에 육각형
             hd.put("⬢ ", LOGO_BARS[0], band)
-        hd.put(sess, C["text"], band, bold=True, limit=cw - 1 - (width(right) + 2 if right else 0))
+        note = notice_of(sess, NOTES)
+        hd.put(sess, C["text"], band, bold=True, limit=cw - 1 - (width(right) + 2 if right else 0) - (2 if note else 0))
+        if note:        # an extension has something to say about this project; ? when it waits for the person / 확장이 이 프로젝트에 할 말이 있다. 사람을 기다리면 ?
+            hd.put(" ?" if note["ask"] else " ◆", C["wait"] if note["ask"] else C["text2"], band, bold=True)
         if n_wait or n_run or n_shell:
             hd.fill(cw - 1 - width(right), band)
             if n_wait:
@@ -1494,6 +1517,18 @@ def ext_merge():
                 MENU[k] += len(ext)
 
 
+def autopilot_rows(here, sess, d, client):
+    """The conversation with Autopilot, when it is installed: a popup with its feed and one input line
+    오토파일럿이 설치돼 있으면 그와의 대화: 피드와 입력 한 줄이 있는 팝업"""
+    if not shutil.which("hivemux-autopilot"):
+        return []
+    folder = project_folder(sess) or d
+    ui = os.path.join(here, "hivemux-autopilot-ui")
+    return [(tr("오토파일럿 대화…", "Autopilot chat…"), "l",
+             lambda: bg_run(os.path.join(here, "hivemux-modal"), client, "-E", "-w", "90", "-h", "30", "-b", "rounded",
+                            "-T", "#[fg=#e6e9ef,bold] Autopilot ", "-S", "fg=#5aa9ff", "-s", "bg=#1e2128", shlex.join([ui, client, folder])))]
+
+
 def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
     """Open the right-click menu under row y. pid: a card, sess: a project header.
     It is drawn by the sidebar itself, not tmux display-menu: tmux 3.7 draws a pane's Korean (wide)
@@ -1546,6 +1581,7 @@ def menu(y, pid=None, sess=None, items=(), homes=(), x=1):
         rows += [head(tr("이 프로젝트", "This project")),
                  # the team page of the bee office window (bin/hivemux-team) / 벌 사무실 창의 팀 화면 (bin/hivemux-team)
                  (tr("팀…", "Team…"), "m", lambda: bg_run(os.path.join(here, "hivemux-office"), "--team", sess, "--client", client)),
+                 *autopilot_rows(here, sess, d, client),
                  (tr("새 Claude…", "New Claude…"), "n", lambda: bg_run(os.path.join(here, "hivemux-new-claude"), d, sess, client)),
                  (tr("이름 바꾸기…", "Rename…"), "r", lambda: bg_run(os.path.join(here, "hivemux-rename-project"), "prompt", sess, client)),
                  # this project on its own Claude account (bin/hivemux-account) / 이 프로젝트만 다른 Claude 계정으로 (bin/hivemux-account)

@@ -89,6 +89,12 @@ def pages(folder, wait=WAIT):
 # {type: "hivemux-result", id, result} back; the office then asks for fresh data at once
 #   annexes  small offices in the wood behind the building: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     Claudes whose work runs in one of them: [{pane (tmux pane id), annex (its id), what, since (seconds)}]
+# An extension tells hivemux something about a project when it happens, never asked: `hivemux notice <name> <folder>
+# [--ask] [--text T]` puts a small mark by the project in the sidebar (? with --ask: it waits for the person), `--clear`
+# takes it away (bin/hivemux_notice.py). A hivemux without the command, or a failing call, changes nothing: ignore the result.
+# 확장은 일이 생겼을 때 프로젝트에 대해 hivemux 에 알린다 (묻는 쪽은 없다): `hivemux notice <이름> <폴더> [--ask] [--text T]`
+# 는 사이드바의 그 프로젝트 옆에 작은 기호를 달고 (--ask 면 ?: 사람을 기다림), `--clear` 는 뗀다. 이 명령이 없는 hivemux 나
+# 실패한 호출은 아무것도 바꾸지 않는다: 결과는 무시한다.
 # Every call to an extension has HIVEMUX_LANG (en, ko, ...) in its environment: answer in that language.
 # An extension that is slow, missing, failing or answers something else shows nothing.
 # 각 hivemux-<이름> 에 사무실 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
