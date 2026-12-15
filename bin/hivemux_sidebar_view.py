@@ -2494,10 +2494,14 @@ def main():
                 # 쉬다 깨어남: 쉬는 동안의 화면이 첫 화면 뒤에 왔을 수도 있어서 한 번 더 모두 그린다
                 if resumed and nowf - t0 >= 0.5:
                     resized[0], resumed = True, ""
-                # focus moved elsewhere (clicked another pane): close the menu / 다른 칸을 눌러 초점이 떠났으면 메뉴를 닫는다
-                if MENU and tmux("display", "-p", "-t", ME, "#{pane_active}#{window_active}").strip() != "11":
-                    menu_close()
             items, current, visible, cur_sess, sessions, homes = snap
+            # focus moved elsewhere (another pane, another session): close the menu at once and draw the whole screen again.
+            # Checked only at a poll it stayed open on a sidebar that went out of view, and showed again, then went, when
+            # the person came back / 초점이 떠났으면 (다른 칸, 다른 세션) 메뉴를 바로 닫고 화면 전체를 다시 그린다.
+            # 읽을 때만 보면 안 보이게 된 사이드바에 열린 채 남아, 돌아왔을 때 다시 나타났다 사라졌다
+            if MENU and (polled or woke or not visible) and tmux("display", "-p", "-t", ME, "#{pane_active}#{window_active}").strip() != "11":
+                menu_close()
+                prev, woke = None, True
             # a popup is open: do not draw (but always draw the first frame)
             # 팝업이 열려 있음: 그리지 않는다 (첫 화면은 그린다)
             if prev is not None and paused():
