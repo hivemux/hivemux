@@ -5,8 +5,8 @@
 class Hivemux < Formula
   desc "See and switch between every Claude Code session from one tmux sidebar"
   homepage "https://hivemux.dev"
-  url "https://github.com/hivemux/hivemux/archive/refs/tags/v0.1.121.tar.gz"
-  sha256 "2635db9f96487fd27f2681be5a13d0bade63ac6465f9a988c81ec41120db21f4"
+  url "https://github.com/hivemux/hivemux/archive/refs/tags/v0.1.122.tar.gz"
+  sha256 "5b63b227d21d2828238b93d3746af9163ad5081d008e125f55d208b0d2b8b66a"
   license "MIT"
   head "https://github.com/hivemux/hivemux.git", branch: "main"
 
