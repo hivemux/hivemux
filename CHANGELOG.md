@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.123 — 2026-12-16
+
+- The other Mac's extension entries in the office menu: a Mac named `user@host.domain` (the usual `hivemux connect` form) drew no entry because
+  its name was refused; entries and annexes show the short name; the commands the other Mac's office runs over ssh find extensions installed
+  in `~/.local/bin` (they saw none); the first ask for the list waits for the answer instead of showing an empty menu.
+
 ## 0.1.122 — 2026-12-16
 
 - The office of a Mac you connected to shows that Mac's extensions: the annexes (Autopilot, Swarm) beside the building with the
