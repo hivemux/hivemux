@@ -16,7 +16,7 @@
   const show = pages => {
     const nav = document.querySelector('nav.seg.nav');
     if (!nav) return;
-    const want = new Set(pages.map(p => p.name));
+    const want = new Set(pages.map(p => p.mac ? p.name + '@' + p.mac : p.name));
     for (const a of nav.querySelectorAll('[data-ext]')) if (!want.has(a.dataset.ext)) a.remove();
     // a small label before the extensions' entries: they are not part of hivemux itself / 확장의 항목 앞에 작은 이름표: hivemux 자체가 아니다
     let lab = nav.querySelector('.navlabel');
@@ -24,11 +24,12 @@
     if (!pages.length && lab) lab.remove();
     if (lab) { const L = document.documentElement.lang || 'ko'; lab.textContent = globalThis.hmTr ? globalThis.hmTr(L, '확장', 'Extensions') : L === 'ko' ? '확장' : 'Extensions'; }
     for (const p of pages) {
-      if (!/^[a-z][a-z0-9-]*$/.test(p.name)) continue;
-      let a = nav.querySelector(`[data-ext="${p.name}"]`);
-      if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name; a.dataset.ext = p.name; nav.append(a); }
+      if (!/^[a-z][a-z0-9-]*$/.test(p.name) || (p.mac && !/^[A-Za-z0-9._-]+$/.test(p.mac))) continue;
+      const id = p.mac ? p.name + '@' + p.mac : p.name;      // a connected Mac's page has its own entry / 붙어 있는 Mac 의 페이지는 자기 항목
+      let a = [...nav.querySelectorAll('[data-ext]')].find(x => x.dataset.ext === id);
+      if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name + (p.mac ? '?mac=' + encodeURIComponent(p.mac) : ''); a.dataset.ext = id; nav.append(a); }
       if (a.textContent !== p.label) a.textContent = p.label;
-      if (p.name === here) a.setAttribute('aria-current', 'page');
+      if (p.name === here && (new URLSearchParams(location.search).get('mac') || '') === (p.mac || '')) a.setAttribute('aria-current', 'page');
     }
   };
   try { show(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) { /* none yet / 아직 없다 */ }

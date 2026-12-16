@@ -40,6 +40,25 @@ class RemoteAnnexesTest(unittest.TestCase):
             run.assert_called_once()
         self.assertEqual(r.annexes(), {"studio": {"annexes": [], "away": []}})
 
+    def test_other_macs_pages_get_their_own_menu_entries(self):
+        r = self.remotes({"studio": {"annexes": [], "away": [], "pages": [{"name": "autopilot", "label": "Autopilot"}, {"bad": 1}]}})
+        self.assertEqual(r.pages(), [{"name": "autopilot", "label": "Autopilot (studio)", "mac": "studio"}])
+
+    def test_a_page_is_fetched_from_that_mac_and_its_html_kept_for_the_frame(self):
+        r = self.remotes({})
+        with mock.patch.object(office, "connections", return_value=[("studio", "/sock")]), mock.patch.object(office, "remote_run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout='{"ok": true, "label": "A", "data": {"x": 1}, "html": "PGI+"}')
+            got = r.page("studio", "autopilot")
+            self.assertEqual(got["data"], {"x": 1})
+            self.assertEqual(run.call_args[0][2], ["--ext-page", "autopilot"])
+            self.assertEqual(r.html[("studio", "autopilot")], "PGI+")
+            run.return_value = mock.Mock(returncode=0, stdout='{"ok": true}')
+            self.assertEqual(r.act("studio", "autopilot", {"a": 1}), {"ok": True})
+            self.assertEqual(run.call_args[0][2][:2], ["--ext-act", "autopilot"])
+        with mock.patch.object(office, "connections", return_value=[]):
+            self.assertIsNone(r.page("gone", "autopilot"))
+            self.assertEqual(r.act("gone", "autopilot", {}), {"ok": False})
+
 
 if __name__ == "__main__":
     unittest.main()

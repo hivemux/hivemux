@@ -745,7 +745,7 @@ class Remotes(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.offices, self.lock, self.fresh = {}, threading.Lock(), {}
-        self.ext, self.ext_at, self.ext_want = {}, {}, 0.0
+        self.ext, self.ext_at, self.ext_want, self.html = {}, {}, 0.0, {}
 
     def run(self):
         while True:
@@ -796,6 +796,40 @@ class Remotes(threading.Thread):
 
     def want_ext(self):
         self.ext_want = time.time()
+
+    def pages(self):
+        """[{name, label, mac}] the other Macs' extension pages / 상대 Mac 의 확장 페이지"""
+        with self.lock:
+            return [{"name": p["name"], "label": f"{p['label']} ({h})", "mac": h} for h, o in sorted(self.ext.items())
+                    for p in o.get("pages", []) if isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("label"), str)]
+
+    def sock(self, host):
+        return next((s for h, s in connections() if h == host), None)
+
+    def page(self, host, name):
+        """That Mac's extension page: {ok, label, data, html} or None / 그 Mac 의 확장 페이지"""
+        sock = self.sock(host)
+        if not sock:
+            return None
+        r = remote_run(sock, host, ["--ext-page", name], timeout=10)
+        try:
+            o = json.loads(r.stdout) if r and r.returncode == 0 else None
+        except ValueError:
+            return None
+        if isinstance(o, dict) and o.get("ok"):
+            with self.lock:
+                self.html[(host, name)] = o.get("html", "")
+            return o
+        return None
+
+    def act(self, host, name, req):
+        sock = self.sock(host)
+        r = remote_run(sock, host, ["--ext-act", name, json.dumps(req)], timeout=30) if sock else None
+        try:
+            o = json.loads(r.stdout) if r and r.returncode == 0 else None
+        except ValueError:
+            o = None
+        return o if isinstance(o, dict) else {"ok": False}
 
     def annexes(self):
         """{host: {"annexes": [...], "away": [...]}}"""
@@ -1030,27 +1064,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # 그리고 틀 안의 자기 파일. 샌드박스
         if path == "/ext/list":
             Handler.exts.want(wait=2.5)
-            return self.send(200, json.dumps({"pages": Handler.exts.pages()}, ensure_ascii=False))
+            Handler.remotes.want_ext()
+            return self.send(200, json.dumps({"pages": Handler.exts.pages() + Handler.remotes.pages()}, ensure_ascii=False))
         m = EXT_DATA.fullmatch(path)
         if m:
             self.page_asked()
+            q = query(self.path)
+            if q.get("mac"):        # a connected Mac's extension page / 붙어 있는 Mac 의 확장 페이지
+                o = Handler.remotes.page(q["mac"], m.group(1))
+                return self.send(200, json.dumps({"lang": lang(), "ok": bool(o), "label": o["label"] if o else "", "data": o["data"] if o else None,
+                                                  "project": {"name": q.get("project", ""), "folder": ""}}, ensure_ascii=False))
             Handler.exts.want(wait=2.5)
             o = Handler.exts.page(m.group(1))
-            q = query(self.path)
             proj = q.get("project", "")      # the project picked in the office, and where it is on this computer / 사무실에서 고른 프로젝트와 이 컴퓨터에서의 자리
             folder = "" if (q.get("ssh") or not proj) else teams.folders().get(proj, "")
             return self.send(200, json.dumps({"lang": lang(), "ok": bool(o and o["page"]), "label": o["label"] if o else "",
                                               "data": o["data"] if o else None, "project": {"name": proj, "folder": folder}}, ensure_ascii=False))
         m = EXT_FRAME.fullmatch(path)
         if m:
-            o = Handler.exts.page(m.group(1))
-            if not o or not o["page"]:
+            mac = query(self.path).get("mac")
+            o = None if mac else Handler.exts.page(m.group(1))
+            if not mac and (not o or not o["page"]):
                 return self.send(404, "{}")
             port = self.server.server_port
             try:
-                with open(o["page"], "rb") as f:
-                    body = f.read(4 * 1024 * 1024)
-            except OSError:
+                if mac:
+                    import base64
+                    with Handler.remotes.lock:
+                        html = Handler.remotes.html.get((mac, m.group(1)), "")
+                    body = base64.b64decode(html) if html else b""
+                    if not body:
+                        return self.send(404, "{}")
+                else:
+                    with open(o["page"], "rb") as f:
+                        body = f.read(4 * 1024 * 1024)
+            except (OSError, ValueError):
                 return self.send(404, "{}")
             body = with_design(body)
             # no origin of its own, nothing fetched from anywhere, framed only by the office
@@ -1179,7 +1227,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # only the office's own pages and this script may ask (trusted()) / 사무실 자신의 페이지와 이 스크립트만 (trusted())
         if not self.local() or not self.trusted():
             return self.send(403, "{}")
-        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path):
+        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path.partition("?")[0]):
             return self.send(404, "{}")
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -1191,8 +1239,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/bye":     # a page is closing: nothing is open until another asks / 페이지가 닫힌다: 다른 페이지가 물을 때까지 열린 것이 없다
             Handler.pages.pop(str(req.get("p", "?")), None)
             return self.send(200, "{}")
-        m = EXT_ACT.fullmatch(self.path)
+        m = EXT_ACT.fullmatch(self.path.partition("?")[0])
         if m:           # an extension's page calls its extension (bin/hivemux_ext.py: act) / 확장의 페이지가 자기 확장을 부른다
+            mac = query(self.path).get("mac")
+            if mac:     # a connected Mac's extension: it runs there / 붙어 있는 Mac 의 확장: 거기서 돈다
+                return self.send(200, json.dumps(Handler.remotes.act(mac, m.group(1), req), ensure_ascii=False))
             path = next((p for n, p in Handler.exts.exts if n == m.group(1)), None)
             if not path:
                 return self.send(404, "{}")
@@ -2018,7 +2069,26 @@ def main(argv):
     elif argv[:1] == ["--ext"]:     # what this computer's extensions show in the office; the other computer asks over ssh
         ex = Extensions()
         ex.got = {n: o for n, o in hivemux_ext.offices(hivemux_ext.installed()).items() if o}
-        print(json.dumps(ex.state(), ensure_ascii=False))
+        print(json.dumps(dict(ex.state(), pages=ex.pages()), ensure_ascii=False))
+    elif argv[:1] == ["--ext-page"] and len(argv) == 2:     # one extension's page and data, for the other computer's office
+        import base64
+        ex = Extensions()
+        ex.got = {n: o for n, o in hivemux_ext.offices([(n, p) for n, p in hivemux_ext.installed() if n == argv[1]]).items() if o}
+        o = ex.page(argv[1])
+        html = ""
+        try:
+            with open(o["page"], "rb") as f:
+                html = base64.b64encode(f.read(4 * 1024 * 1024)).decode()
+        except (OSError, TypeError, KeyError):
+            pass
+        print(json.dumps({"ok": bool(o and o["page"] and html), "label": o["label"] if o else "", "data": o["data"] if o else None, "html": html}, ensure_ascii=False))
+    elif argv[:1] == ["--ext-act"] and len(argv) == 3:      # a page of this computer's extension, called from the other computer's office
+        try:
+            req = json.loads(argv[2])
+        except ValueError:
+            req = None
+        path = next((p for n, p in hivemux_ext.installed() if n == argv[1]), None)
+        print(json.dumps(hivemux_ext.act(path, req) if path and isinstance(req, dict) else {"ok": False}, ensure_ascii=False))
     elif argv[:1] == ["--goto"] and len(argv) >= 2:
         frm = argv[3] if argv[2:3] == ["--from"] and len(argv) >= 4 else None
         sys.exit(0 if goto(argv[1], frm) else 1)

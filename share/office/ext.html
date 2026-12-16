@@ -73,7 +73,7 @@ select.project:hover { border-color: var(--muted); }
 const HM_PAGE = Math.random().toString(36).slice(2);
 { const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
-const NAME = location.pathname.split('/')[2] || '', $ = s => document.querySelector(s);
+const NAME = location.pathname.split('/')[2] || '', MAC = new URLSearchParams(location.search).get('mac') || '', MQ = MAC ? '&mac=' + encodeURIComponent(MAC) : '', $ = s => document.querySelector(s);
 const frame = $('#frame');
 let L = 'ko', last = null, loaded = false;
 const tr = (ko, en) => hmTr(L, ko, en);
@@ -91,7 +91,7 @@ const tokens = () => { const cs = getComputedStyle(document.documentElement), o 
 const hand = () => { if (loaded && last) frame.contentWindow.postMessage({ type: 'hivemux', data: last.data, lang: L, dark: hmTheme.dark(), project: last.project, tokens: tokens() }, '*'); };
 async function load() {
   let d;
-  try { d = await (await fetch(`/x/${NAME}/data?project=${encodeURIComponent(hmProject.get().name)}${hmProject.get().ssh ? '&ssh=' + encodeURIComponent(hmProject.get().ssh) : ''}`, { cache: 'no-store' })).json(); } catch (e) { return; }
+  try { d = await (await fetch(`/x/${NAME}/data?project=${encodeURIComponent(hmProject.get().name)}${hmProject.get().ssh ? '&ssh=' + encodeURIComponent(hmProject.get().ssh) : ''}${MQ}`, { cache: 'no-store' })).json(); } catch (e) { return; }
   if (d.lang && d.lang !== L) { L = d.lang; words(); }
   if (!d.ok) {
     frame.hidden = true; $('#none').hidden = false;
@@ -100,7 +100,7 @@ async function load() {
     return;
   }
   document.title = `${d.label} · hivemux`; frame.title = d.label;
-  if (!frame.getAttribute('src')) frame.src = `/x/${NAME}/frame`;
+  if (!frame.getAttribute('src')) frame.src = `/x/${NAME}/frame${MAC ? '?mac=' + encodeURIComponent(MAC) : ''}`;
   frame.hidden = false; $('#none').hidden = true;
   last = d; hand();
 }
@@ -111,7 +111,7 @@ addEventListener('message', async e => {
   const m = e.data;
   if (e.source !== frame.contentWindow || !m || m.type !== 'hivemux-act' || typeof m.req !== 'object' || !m.req) return;
   let result = { ok: false };
-  try { result = await (await fetch(`/x/${NAME}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m.req) })).json(); } catch (x) {}
+  try { result = await (await fetch(`/x/${NAME}/act${MAC ? '?mac=' + encodeURIComponent(MAC) : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m.req) })).json(); } catch (x) {}
   frame.contentWindow.postMessage({ type: 'hivemux-result', id: m.id, result }, '*');
   setTimeout(load, 600);
 });
