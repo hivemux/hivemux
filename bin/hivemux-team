@@ -1045,11 +1045,9 @@ def build_prompt(session, folder, team, role):
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's Board tab (with the heading); never point them to a file.")
-    lines.append("Answers to the user's own questions: when the user asks you something in your window, after you answer run "
-                 "`hivemux team reply '<what they asked, in a few words>' '<your answer, short: the conclusion and the file path for more>'`, so the Board tab keeps it until "
-                 "the user marks it read (your window's text scrolls away as other work comes in). Do it for a question that wants an answer, not for a command to do something. "
-                 "A message that starts with `[reply <id>]` is the user's follow-up on that answer from the Board tab: answer in your window, and run "
-                 "`hivemux team reply --to <id> '<your answer>'` so it joins the same thread.")
+    lines.append("hivemux keeps your answer to what the user types in your window on the Board tab until they mark it read (your window's text scrolls away as other work comes in); you need not do anything for that. "
+                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the Board tab: answer in your window, and run "
+                 "`hivemux team reply --to <id> '<your answer, short: the conclusion and the file path for more>'` so it joins the same thread.")
     if role["readonly"]:
         lines.append(f"You are a read-only role: do not change the project's files; hand what needs fixing to the role that owns it. "
                      f"You may write only your notes, the questions file and, for reports and check scripts, {work_dir(folder, role)}/ (and what you own).")
@@ -2691,6 +2689,11 @@ def on_stop(pane, transcript):
     # every turn, so the mark follows what is open (new_questions) / 턴마다: 표시가 열린 것을 따라간다 (new_questions)
     asked = new_questions(pane, folder, team, role)
     st = tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip()
+    if st not in ("notes", "compacting", "clear", "after"):
+        try:
+            keep_answer(pane, folder, role, transcript)
+        except Exception:       # a hook never fails for this / 이것 때문에 훅이 실패하지 않는다
+            pass
     wait_free(pane, 4)                  # the prompt comes back after the turn / 응답이 끝나고 입력창이 돌아온다
     state = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
     if state not in ("done", "idle"):
@@ -3184,6 +3187,31 @@ def reply_cmd(session, args):
     print(tr("답을 상황판에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on the Board (until marked read)"))
 
 
+def keep_answer(pane, folder, role, transcript):
+    """Stop in the lead's window: the answer to what the user just typed is kept on the Board without anyone being told to
+    (the lead's window scrolls on as other work comes in). A turn the lead already kept with `hivemux team reply` is not kept twice
+    리더 창의 Stop: 사용자가 방금 친 말의 답을 아무에게도 시키지 않고 상황판에 남긴다. 리더가 `hivemux team reply` 로 남긴 턴은 두 번 남기지 않는다"""
+    if not role.get("lead"):
+        return
+    q = tmux("show", "-pqv", "-t", pane, "@hivemux-lastq").strip()
+    since = tmux("show", "-pqv", "-t", pane, "@hivemux-lastq-at").strip()
+    if not q:
+        return
+    tmux("set", "-pu", "-t", pane, "@hivemux-lastq")
+    ans = last_answer(transcript).strip()
+    if not ans:
+        return
+    now = int(time.time())
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        if any(x.get("role") == role["id"] and x.get("at", 0) >= int(since or 0) for x in d["items"]):
+            return              # kept by the lead itself this turn / 리더가 이 턴에 직접 남겼다
+        d["items"].append({"id": f"r{now}{len(d['items']) % 100:02d}", "role": role["id"], "at": now, "state": "open", "auto": True,
+                           "thread": [{"who": "user", "text": q[:600], "at": int(since or now)}, {"who": "role", "text": ans[:REPLY_TEXT], "at": now}]})
+        _replies_put(folder, d)
+
+
 def reply_done(session, rid):
     """The team page's Mark read / 팀 화면의 확인 완료"""
     session, folder = project(session)
@@ -3386,6 +3414,11 @@ def on_prompt(pane, text=""):
     # hivemux 가 친 것 (위), 아니면 Claude Code 의 정해진 꼴. 사용자가 붙여 넣은 것은 감싸개 안을 본다
     if was_typed(pane, text) or NOT_USER_RE.match(PASTED_RE.sub("", text)):
         return
+    if role_of(pane):
+        said = " ".join(PASTED_RE.sub("", text).split())
+        if said:
+            tmux("set", "-p", "-t", pane, "@hivemux-lastq", said[:600])
+            tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
     # the user spoke while the notes were being written: the /clear after them would cut that talk off (on_stop)
     # 노트를 쓰는 동안 사용자가 말했다: 그 뒤의 /clear 가 이 대화를 끊는다 (on_stop)
     if role_of(pane) and tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() in ("notes", "compacting"):

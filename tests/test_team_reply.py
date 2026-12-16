@@ -12,7 +12,7 @@ class Reply(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         os.makedirs(os.path.join(self.d, ".hivemux"))
-        names = ("project", "load", "tmux", "lang", "panes", "prompt_free", "type_in")
+        names = ("project", "load", "tmux", "lang", "panes", "prompt_free", "type_in", "last_answer")
         saved = {n: getattr(T, n) for n in names}
         self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
         self.typed = []
@@ -55,6 +55,38 @@ class Reply(unittest.TestCase):
         for args in ([], ["only one"], ["--to", "x", "a", "b"]):
             with self.assertRaises(SystemExit):
                 self.say(T.reply_cmd, None, args)
+
+    def keep(self, opts, lead=True, answer="네, 12시에 나갔습니다"):
+        opts = dict(opts)
+
+        def fake_tmux(*a):
+            if a[0] == "show":
+                return opts.get(a[-1], "") + "\n"
+            if a[0] == "set" and "-pu" in a:
+                opts.pop(a[-1], None)
+            return ""
+        T.tmux = fake_tmux
+        T.last_answer = lambda t: answer
+        T.keep_answer("%1", self.d, {"id": "lead", "lead": lead}, "/x")
+        return opts
+
+    def test_the_leads_answer_is_kept_without_being_told_to(self):
+        opts = self.keep({"@hivemux-lastq": "배포 됐어?", "@hivemux-lastq-at": "100"})
+        got = T.open_replies(self.d)
+        self.assertEqual([m["text"] for m in got[0]["thread"]], ["배포 됐어?", "네, 12시에 나갔습니다"])
+        self.assertTrue(got[0]["auto"])
+        self.assertNotIn("@hivemux-lastq", opts)           # one prompt, one answer
+
+    def test_nothing_is_kept_for_other_roles_empty_answers_or_no_prompt(self):
+        self.keep({"@hivemux-lastq": "q", "@hivemux-lastq-at": "100"}, lead=False)
+        self.keep({"@hivemux-lastq": "q", "@hivemux-lastq-at": "100"}, answer="")
+        self.keep({})
+        self.assertEqual(T.open_replies(self.d), [])
+
+    def test_a_turn_the_lead_kept_itself_is_not_kept_twice(self):
+        self.say(T.reply_cmd, None, ["배포 됐어?", "네"])
+        self.keep({"@hivemux-lastq": "배포 됐어?", "@hivemux-lastq-at": "0"})
+        self.assertEqual(len(T.open_replies(self.d)), 1)
 
 
 if __name__ == "__main__":
