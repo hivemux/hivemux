@@ -745,6 +745,7 @@ class Remotes(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.offices, self.lock, self.fresh = {}, threading.Lock(), {}
+        self.ext, self.ext_at, self.ext_want = {}, {}, 0.0
 
     def run(self):
         while True:
@@ -771,12 +772,55 @@ class Remotes(threading.Thread):
             if o is not None:
                 o["ssh"] = host
                 got[host] = o
+                self.poll_ext(host, sock)
         with self.lock:
             self.offices = got
+
+    def poll_ext(self, host, sock):
+        """The annexes and who works in them on that Mac, asked every 4 s while a page wants them (a closed office costs nothing)"""
+        now = time.time()
+        if now - self.ext_want > 12 or now - self.ext_at.get(host, 0) < 4:
+            return
+        self.ext_at[host] = now
+        r = remote_run(sock, host, ["--ext"], timeout=10)
+        try:
+            o = json.loads(r.stdout) if r and r.returncode == 0 else None
+        except ValueError:
+            o = None
+        with self.lock:
+            if isinstance(o, dict) and isinstance(o.get("annexes"), list):
+                self.ext[host] = o
+                self.fresh[host + "|ext"] = now
+            elif now - self.fresh.get(host + "|ext", 0) > 30:
+                self.ext.pop(host, None)
+
+    def want_ext(self):
+        self.ext_want = time.time()
+
+    def annexes(self):
+        """{host: {"annexes": [...], "away": [...]}}"""
+        with self.lock:
+            return {h: dict(o) for h, o in self.ext.items()}
 
     def list(self):
         with self.lock:
             return list(self.offices.values())
+
+
+def merged_ext(local, remotes):
+    """This Mac's annexes, then each other Mac's (named by the Mac, its panes marked with it), as many as the clearing holds"""
+    remotes.want_ext()
+    annexes, away = list(local["annexes"]), list(local["away"])
+    for host, o in sorted(remotes.annexes().items()):
+        ids = set()
+        for a in o.get("annexes", []):
+            if isinstance(a, dict) and isinstance(a.get("id"), str):
+                ids.add(a["id"])
+                annexes.append(dict(a, id=f"{host}:{a['id']}", name=f"{a.get('name') or a['id']} ({host})"))
+        for w in o.get("away", []):
+            if isinstance(w, dict) and w.get("annex") in ids:
+                away.append(dict(w, annex=f"{host}:{w['annex']}", ssh=host))
+    return {"annexes": annexes[:hivemux_ext.ANNEXES], "away": away}
 
 
 class Extensions(threading.Thread):
@@ -976,7 +1020,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             local = snapshot()
             # what extensions show beside the building, for this Mac's office only
             # 확장이 건물 옆에 보이는 것. 이 Mac 의 사무실에만
-            local["ext"] = Handler.exts.state()
+            local["ext"] = merged_ext(Handler.exts.state(), Handler.remotes)
             return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), "nav": take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
@@ -1967,6 +2011,10 @@ def running_window():
 def main(argv):
     if argv[:1] == ["--json"]:
         print(json.dumps(snapshot()))
+    elif argv[:1] == ["--ext"]:     # what this computer's extensions show in the office; the other computer asks over ssh
+        ex = Extensions()
+        ex.got = {n: o for n, o in hivemux_ext.offices(hivemux_ext.installed()).items() if o}
+        print(json.dumps(ex.state(), ensure_ascii=False))
     elif argv[:1] == ["--goto"] and len(argv) >= 2:
         frm = argv[3] if argv[2:3] == ["--from"] and len(argv) >= 4 else None
         sys.exit(0 if goto(argv[1], frm) else 1)

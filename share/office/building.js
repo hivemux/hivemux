@@ -1619,10 +1619,10 @@ function annexLook(A, a) {
 // 별관의 벌: 누가 어디 가 있는지, 사무실의 답에서. 짧은 일에는 아무도 움직이지 않는다
 function takeAway(ext) {
   const now = Date.now();
-  for (const w of ext.away || []) if (w.since >= ANX.after || AWAY.has(w.pane)) AWAY.set(w.pane, { ...w, until: now + ANX.keep });
+  for (const w of ext.away || []) { const k = (w.ssh || '') + '|' + w.pane; if (w.since >= ANX.after || AWAY.has(k)) AWAY.set(k, { ...w, until: now + ANX.keep }); }
   for (const [p, w] of AWAY) if (w.until < now || !W.annex || !W.annex.has(w.annex)) AWAY.delete(p);
 }
-const awayOf = s => !FLAT && !s.ssh && s.state === 'run' ? AWAY.get(s.pane) : null;
+const awayOf = s => !FLAT && s.state === 'run' ? AWAY.get((s.ssh || '') + '|' + s.pane) : null;
 function annexGoal(b) {
   const a = awayOf(b.s), A = a && W.annex && W.annex.get(a.annex);
   if (!A) return null;
