@@ -2560,7 +2560,7 @@ def start_note(session, folder, team, role):
 
 def diet_reset(pane):
     """Forget a diet that was cut off / 끊긴 다이어트를 잊는다"""
-    for o in ("@hivemux-diet", "@hivemux-diet-before", "@hivemux-diet-trim", "@hivemux-diet-wrap"):
+    for o in ("@hivemux-diet", "@hivemux-diet-before", "@hivemux-diet-trim", "@hivemux-diet-wrap", "@hivemux-diet-user"):
         tmux("set", "-pu", "-t", pane, o)
 
 
@@ -2571,6 +2571,7 @@ def diet_begin(pane, folder, role, n):
         return False
     tmux("set", "-pu", "-t", pane, "@hivemux-diet-wrap")
     tmux("set", "-pu", "-t", pane, "@hivemux-diet-nudge")
+    tmux("set", "-pu", "-t", pane, "@hivemux-diet-user")
     tmux("set", "-p", "-t", pane, "@hivemux-diet-before", str(n))
     if role["diet"]["how"] == "compact":
         tmux("set", "-p", "-t", pane, "@hivemux-diet", "compacting")
@@ -2700,6 +2701,18 @@ def on_stop(pane, transcript):
             wrap_up(pane, folder, role, n, st, asked)
         return
     if st == "notes":                   # notes written: clear / 노트를 썼다: 비운다
+        # the user is talking with it (spoke after the notes were asked, or typed in this window a moment ago): a /clear now
+        # cuts their conversation off, so the diet waits for them as any held diet (the notes stay written)
+        # 사용자가 이야기하는 중 (노트를 시킨 뒤 말했거나 방금 이 창에 입력했다): 지금 /clear 하면 대화가 끊긴다.
+        # 미룬 다이어트처럼 기다린다 (노트는 이미 썼다)
+        forced_now = n >= diet_line(folder, role) * 1.5
+        if (tmux("show", "-pqv", "-t", pane, "@hivemux-diet-user").strip() or typing(pane)) and not forced_now:
+            tmux("set", "-pu", "-t", pane, "@hivemux-diet-user")
+            tmux("set", "-p", "-t", pane, "@hivemux-asked", "1")
+            tmux("set", "-p", "-t", pane, "@hivemux-diet", "pending")
+            subprocess.Popen([os.path.abspath(__file__), "seen", pane], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return
         if prompt_free(pane):
             # far past their size they are cut once more, while what they leave out is still known
             # 크기를 훨씬 넘으면 한 번 더 줄인다. 빼는 것이 무엇인지 아직 알 때
@@ -2808,6 +2821,21 @@ def watched(pane):
     for l in tmux("list-clients", "-F", "#{window_id} #{client_flags} #{client_activity}").splitlines():
         w, flags, act = (l.split(" ") + ["", "", ""])[:3]
         if w == win and "focused" in flags and (not act.isdigit() or now - int(act) < IDLE_LOOK):
+            return True
+    return False
+
+
+TYPING = 90                             # seconds: a key or the mouse this recently in the window's screen / 이 안에 키나 마우스가 있었다
+
+
+def typing(pane):
+    """The window is on a screen with the keyboard focus that had a key or the mouse in the last TYPING seconds: the user is at it
+    키보드 초점이 있는 화면에 그 창이 떠 있고, 그 화면에 TYPING 초 안에 키나 마우스가 있었다: 사용자가 하는 중"""
+    win = tmux("display", "-p", "-t", pane, "#{window_id}").strip()
+    now = time.time()
+    for l in tmux("list-clients", "-F", "#{window_id} #{client_flags} #{client_activity}").splitlines():
+        w, flags, act = (l.split(" ") + ["", "", ""])[:3]
+        if w == win and "focused" in flags and act.isdigit() and now - int(act) < TYPING:
             return True
     return False
 
@@ -3358,6 +3386,10 @@ def on_prompt(pane, text=""):
     # hivemux 가 친 것 (위), 아니면 Claude Code 의 정해진 꼴. 사용자가 붙여 넣은 것은 감싸개 안을 본다
     if was_typed(pane, text) or NOT_USER_RE.match(PASTED_RE.sub("", text)):
         return
+    # the user spoke while the notes were being written: the /clear after them would cut that talk off (on_stop)
+    # 노트를 쓰는 동안 사용자가 말했다: 그 뒤의 /clear 가 이 대화를 끊는다 (on_stop)
+    if role_of(pane) and tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() in ("notes", "compacting"):
+        tmux("set", "-p", "-t", pane, "@hivemux-diet-user", "1")
     # the user's own turn, not a diet's typed step / 다이어트가 친 단계가 아닌 사용자의 턴
     if role_of(pane) and tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip() not in ("notes", "compacting", "clear", "after"):
         tmux("set", "-p", "-t", pane, "@hivemux-asked", "1")
