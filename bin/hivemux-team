@@ -2477,8 +2477,7 @@ def role_of(pane):
 
 
 def diet_log(folder, rid, how, before, after):
-    with open(os.path.join(team_dir(folder), "diet.log"), "a") as f:
-        f.write(f"{int(time.time())}\t{rid}\t{how}\t{before}\t{after}\n")
+    hivemux_logs.log(os.path.join(team_dir(folder), "diet.log"), f"{int(time.time())}\t{rid}\t{how}\t{before}\t{after}\n")
 
 
 def notes_ask(path, most, ref, questions=""):
@@ -3865,7 +3864,8 @@ def watch_runner(folder):
     # 실행기는 도는 동안 runner.lock 을 잡는다 (watch_loop): 둘이 함께 떠도 하나만 남는다
     if not runner_lock(folder, test=True):
         return
-    log = open(os.path.join(watch_dir(folder), "runner.log"), "a")
+    os.makedirs(watch_dir(folder), exist_ok=True)
+    log = hivemux_logs.open_log(os.path.join(watch_dir(folder), "runner.log"))
     subprocess.Popen([sys.executable, os.path.realpath(__file__), "watch-loop", folder], stdin=subprocess.DEVNULL,
                      stdout=log, stderr=log, start_new_session=True, cwd=folder, env=quiet_env())
 

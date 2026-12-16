@@ -14,6 +14,8 @@ done is for the Claude that did the work: it knows the purpose is met, this chec
 done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이것은 잃을 것이 없는지만 확인한다.
 """
 import json, os, shutil, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import hivemux_logs          # logs turned over past a size
 
 HOME = os.path.expanduser("~")
 
@@ -153,9 +155,7 @@ def remove(d):
 
 def log(folder, line):
     try:
-        os.makedirs(os.path.join(folder, ".hivemux"), exist_ok=True)
-        with open(os.path.join(folder, ".hivemux", "cleanup.log"), "a") as f:
-            f.write(f"{int(time.time())}\t{line}\n")
+        hivemux_logs.log(os.path.join(folder, ".hivemux", "cleanup.log"), f"{int(time.time())}\t{line}\n")
     except OSError:
         pass
 

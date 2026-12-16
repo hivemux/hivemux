@@ -40,6 +40,12 @@ def log(path, text):
         pass
 
 
+def open_log(path):
+    """A log file open for a child's output, turned over first if past LOG_MOST / 자식의 출력용으로 연 기록 파일. 넘었으면 먼저 돌린다"""
+    rotate(path)
+    return open(path, "a")
+
+
 # ── ledgers / 장부 ──
 
 def _epoch(line):
