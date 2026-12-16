@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.1.122 — 2026-12-16
+
+- The office of a Mac you connected to shows that Mac's extensions: the annexes (Autopilot, Swarm) beside the building with the
+  Claudes working in them, and each extension's page as a menu entry "Name (Mac)" (page, data and buttons run on that Mac over ssh,
+  nothing to install on the Mac you sit at but this version).
+- The Board tab keeps the answer to what you asked a role until you mark it read (`hivemux team reply`, the roles are told to
+  use it): a thread each, older messages folded, Ask more (typed to the role that answered; its reply joins the same thread),
+  Mark read and Mark all read; they are listed on the Progress tab too. Ask more is sent with ⌘Enter or its button, never Enter alone.
+- A diet no longer ends in a `/clear` while you are talking with the role: if you spoke after the notes were asked, or typed in that
+  window in the last 90 seconds, it waits like any held diet (unless the conversation is 1.5 times past its line).
+
 ## 0.1.121 — 2026-12-16
 
 - Extensions can tell hivemux something about a project when it happens: `hivemux notice <extension> <folder> [--ask]
