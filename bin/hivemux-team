@@ -1045,6 +1045,11 @@ def build_prompt(session, folder, team, role):
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's Board tab (with the heading); never point them to a file.")
+    lines.append("Answers to the user's own questions: when the user asks you something in your window, after you answer run "
+                 "`hivemux team reply '<what they asked, in a few words>' '<your answer, short: the conclusion and the file path for more>'`, so the Board tab keeps it until "
+                 "the user marks it read (your window's text scrolls away as other work comes in). Do it for a question that wants an answer, not for a command to do something. "
+                 "A message that starts with `[reply <id>]` is the user's follow-up on that answer from the Board tab: answer in your window, and run "
+                 "`hivemux team reply --to <id> '<your answer>'` so it joins the same thread.")
     if role["readonly"]:
         lines.append(f"You are a read-only role: do not change the project's files; hand what needs fixing to the role that owns it. "
                      f"You may write only your notes, the questions file and, for reports and check scripts, {work_dir(folder, role)}/ (and what you own).")
@@ -1318,7 +1323,7 @@ def status(session):
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
-                     "questions": open_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
+                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
 
@@ -3082,6 +3087,111 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
     return tr(f"배포 기록 · {lane} {rel}" + (f" {stage} {st}" if stage else ""), f"Deploy recorded · {lane} {rel}" + (f" {stage} {st}" if stage else ""))
 
 
+# ── answers kept for the user (.hivemux/replies.json) / 사용자에게 남겨 두는 답 ────────────────────────────────
+# The user mostly talks with the lead, whose window scrolls as other work comes in; the answer to what they asked is written
+# here too (hivemux team reply), shown on the Board tab until the user marks it read, and a follow-up from there joins the same thread.
+# 사용자는 주로 리드와 이야기하고, 그 창은 다른 일이 오가며 흘러간다. 물은 것의 답을 여기에도 적어 (hivemux team reply),
+# 사용자가 확인 완료를 누를 때까지 상황판에 둔다. 거기서 더 물으면 같은 대화에 쌓인다.
+REPLY_KEEP, REPLY_TEXT = 60, 3000
+
+
+def replies_path(folder):
+    return os.path.join(team_dir(folder), "replies.json")
+
+
+def _replies(folder):
+    try:
+        d = json.loads(_read(replies_path(folder)))
+        return d if isinstance(d, dict) and isinstance(d.get("items"), list) else {"items": []}
+    except ValueError:
+        return {"items": []}
+
+
+def _replies_put(folder, d):
+    d["items"] = d["items"][-REPLY_KEEP:]
+    _put(replies_path(folder), json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def open_replies(folder, team=None):
+    """The answers waiting to be marked read, for the team page / 확인 완료를 기다리는 답 (팀 화면용)"""
+    return [i for i in _replies(folder)["items"] if i.get("state") == "open"]
+
+
+def reply_cmd(session, args):
+    """hivemux team reply <what was asked> <the answer> [--role R]  |  hivemux team reply --to <id> <the answer> [--role R]"""
+    to, role_id, text, i = None, None, [], 0
+    while i < len(args):
+        if args[i] in ("--to", "--role") and i + 1 < len(args):
+            if args[i] == "--to":
+                to = args[i + 1]
+            else:
+                role_id = args[i + 1]
+            i += 2
+        else:
+            text.append(args[i])
+            i += 1
+    clean = lambda t: " ".join(str(t).split())[:REPLY_TEXT]
+    if (to and len(text) != 1) or (not to and len(text) != 2) or not all(clean(t) for t in text):
+        die(tr("쓰는 법: reply <물은 것> <답>  또는  reply --to <id> <답>", "Usage: reply <what was asked> <the answer>  or  reply --to <id> <the answer>"))
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    pane = os.environ.get("TMUX_PANE", "")
+    rid = role_id or (tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip() if pane else "")
+    role = next((r for r in team["role"] if r["id"] == rid), None) or next((r for r in team["role"] if r["lead"]), None)
+    now = int(time.time())
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        if to:
+            it = next((x for x in d["items"] if x.get("id") == to), None)
+            if not it:
+                die(tr("그 대화를 찾을 수 없습니다", "No such thread"))
+            it["thread"].append({"who": "role", "text": clean(text[0]), "at": now})
+            it["state"], it["at"] = "open", now
+        else:
+            it = {"id": f"r{now}{len(d['items']) % 100:02d}", "role": (role or {}).get("id", ""), "at": now, "state": "open",
+                  "thread": [{"who": "user", "text": clean(text[0]), "at": now}, {"who": "role", "text": clean(text[1]), "at": now}]}
+            d["items"].append(it)
+        _replies_put(folder, d)
+    print(tr("답을 상황판에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on the Board (until marked read)"))
+
+
+def reply_done(session, rid):
+    """The team page's Mark read / 팀 화면의 확인 완료"""
+    session, folder = project(session)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        it = next((x for x in d["items"] if x.get("id") == rid and x.get("state") == "open"), None)
+        if not it:
+            die(tr("그 답을 찾을 수 없습니다 (이미 확인했습니다)", "That answer was not found (already marked read)"))
+        it["state"] = "done"
+        _replies_put(folder, d)
+
+
+def reply_ask(session, rid, text):
+    """The team page's Ask more: the follow-up joins the thread and is typed to the role that answered
+    팀 화면의 더 물어보기: 덧붙인 질문이 대화에 쌓이고, 답한 역할에게 입력된다"""
+    text = " ".join(str(text or "").split())[:REPLY_TEXT]
+    if not text:
+        die(tr("물을 말을 적으십시오", "Write what to ask"))
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        it = next((x for x in d["items"] if x.get("id") == rid and x.get("state") == "open"), None)
+        if not it:
+            die(tr("그 답을 찾을 수 없습니다 (이미 확인했습니다)", "That answer was not found (already marked read)"))
+        who = next((r for r in team["role"] if r["id"] == it.get("role")), None) or next((r for r in team["role"] if r["lead"]), None)
+        pane = next((p["pane"] for p in panes(session) if who and p["role"] == who["id"] and not SHELLS.match(p["cmd"])), "")
+        if not pane or not prompt_free(pane):
+            die(tr(f"{label(who) if who else '?'}: 돌고 있지 않거나 입력창에 쓰던 글이 있어 보내지 못했습니다",
+                   f"{label(who) if who else '?'}: not running or has text in its prompt; not sent"))
+        it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
+        _replies_put(folder, d)
+    type_in(pane, ai(f"[reply {rid}] 사용자가 상황판에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Board tab: ") + text)
+    print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
+
+
 def ask_cmd(session, args):
     """hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]
     Puts one question to the user in .hivemux/questions.md the one way the Board tab reads it: the heading, the question, the choices
@@ -4285,6 +4395,8 @@ def main(argv):
         print(board_done_line(*project(session)))
     elif cmd == "ask":
         ask_cmd(session, args)
+    elif cmd == "reply":
+        reply_cmd(session, args)
     elif cmd == "close-orphans":
         close_orphans(session)
     elif cmd == "deploy":
