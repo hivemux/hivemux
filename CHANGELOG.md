@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.124 — 2026-12-16
+
+- The Board tab's "answers to your questions" fills on its own: what you type in the lead's window and the lead's answer are kept
+  until you mark them read, with no command for the lead to remember (a `[reply <id>]` follow-up from the Board is still answered
+  with `hivemux team reply --to <id>`).
+
 ## 0.1.123 — 2026-12-16
 
 - The other Mac's extension entries in the office menu: a Mac named `user@host.domain` (the usual `hivemux connect` form) drew no entry because
