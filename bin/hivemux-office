@@ -745,7 +745,7 @@ class Remotes(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.offices, self.lock, self.fresh = {}, threading.Lock(), {}
-        self.ext, self.ext_at, self.ext_want, self.html = {}, {}, 0.0, {}
+        self.ext, self.ext_at, self.ext_want, self.html, self.ext_done = {}, {}, 0.0, {}, False
 
     def run(self):
         while True:
@@ -787,6 +787,7 @@ class Remotes(threading.Thread):
             o = json.loads(r.stdout) if r and r.returncode == 0 else None
         except ValueError:
             o = None
+        self.ext_done = True       # answered or failed: the first ask need not wait again
         with self.lock:
             if isinstance(o, dict) and isinstance(o.get("annexes"), list):
                 self.ext[host] = o
@@ -794,13 +795,19 @@ class Remotes(threading.Thread):
             elif now - self.fresh.get(host + "|ext", 0) > 30:
                 self.ext.pop(host, None)
 
-    def want_ext(self):
+    def want_ext(self, wait=0.0):
+        """A page wants the other Macs' extensions; with `wait`, up to that many seconds for the first answer, so the first
+        ask is not an empty list (the answer comes from the poll thread, a few seconds after it is wanted)
+        페이지가 다른 Mac 의 확장을 원한다. `wait` 이면 첫 답을 그 초만큼 기다린다: 첫 물음이 빈 목록이 아니게"""
         self.ext_want = time.time()
+        end = time.time() + wait
+        while time.time() < end and not self.ext_done and connections():
+            time.sleep(0.25)
 
     def pages(self):
         """[{name, label, mac}] the other Macs' extension pages / 상대 Mac 의 확장 페이지"""
         with self.lock:
-            return [{"name": p["name"], "label": f"{p['label']} ({h})", "mac": h} for h, o in sorted(self.ext.items())
+            return [{"name": p["name"], "label": f"{p['label']} ({short_host(h)})", "mac": h} for h, o in sorted(self.ext.items())
                     for p in o.get("pages", []) if isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("label"), str)]
 
     def sock(self, host):
@@ -841,6 +848,11 @@ class Remotes(threading.Thread):
             return list(self.offices.values())
 
 
+def short_host(host):
+    """The Mac's name for a label: user@name.domain -> name / 이름표용 Mac 이름"""
+    return host.rpartition("@")[2].partition(".")[0] or host
+
+
 def merged_ext(local, remotes):
     """This Mac's annexes, then each other Mac's (named by the Mac, its panes marked with it), as many as the clearing holds"""
     remotes.want_ext()
@@ -850,7 +862,7 @@ def merged_ext(local, remotes):
         for a in o.get("annexes", []):
             if isinstance(a, dict) and isinstance(a.get("id"), str):
                 ids.add(a["id"])
-                annexes.append(dict(a, id=f"{host}:{a['id']}", name=f"{a.get('name') or a['id']} ({host})"))
+                annexes.append(dict(a, id=f"{host}:{a['id']}", name=f"{a.get('name') or a['id']} ({short_host(host)})"))
         for w in o.get("away", []):
             if isinstance(w, dict) and w.get("annex") in ids:
                 away.append(dict(w, annex=f"{host}:{w['annex']}", ssh=host))
@@ -1064,7 +1076,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # 그리고 틀 안의 자기 파일. 샌드박스
         if path == "/ext/list":
             Handler.exts.want(wait=2.5)
-            Handler.remotes.want_ext()
+            Handler.remotes.want_ext(wait=8.0)
             return self.send(200, json.dumps({"pages": Handler.exts.pages() + Handler.remotes.pages()}, ensure_ascii=False))
         m = EXT_DATA.fullmatch(path)
         if m:
@@ -2063,7 +2075,18 @@ def running_window():
     return APP_NAME in subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout
 
 
+def ext_path():
+    """The PATH of an ssh command has no ~/.local/bin, where extensions are installed (hivemux finds them on PATH): the
+    commands the other Mac's office runs over ssh (--ext, --ext-page, --ext-act) add the usual places
+    ssh 로 부른 명령의 PATH 에는 확장이 설치되는 ~/.local/bin 이 없다: 다른 Mac 의 사무실이 ssh 로 부르는 명령은 흔한 자리를 더한다"""
+    have = os.environ.get("PATH", "").split(":")
+    add = [d for d in (os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.cargo/bin")) if d not in have]
+    os.environ["PATH"] = ":".join(have + add)
+
+
 def main(argv):
+    if argv[:1] in (["--ext"], ["--ext-page"], ["--ext-act"]):
+        ext_path()
     if argv[:1] == ["--json"]:
         print(json.dumps(snapshot()))
     elif argv[:1] == ["--ext"]:     # what this computer's extensions show in the office; the other computer asks over ssh

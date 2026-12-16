@@ -27,6 +27,7 @@ class RemoteAnnexesTest(unittest.TestCase):
         got = office.merged_ext(local, r)
         self.assertEqual([a["id"] for a in got["annexes"]], ["own", "studio:ap"])
         self.assertEqual(got["annexes"][1]["name"], "Autopilot (studio)")
+        self.assertEqual(office.short_host("esteban@eungons-mac-studio.tail51657b.ts.net"), "eungons-mac-studio")
         self.assertEqual(got["away"], [{"pane": "%3", "annex": "studio:ap", "what": "x", "since": 9, "ssh": "studio"}])
 
     def test_asking_is_on_only_while_a_page_wants_it(self):
@@ -58,6 +59,13 @@ class RemoteAnnexesTest(unittest.TestCase):
         with mock.patch.object(office, "connections", return_value=[]):
             self.assertIsNone(r.page("gone", "autopilot"))
             self.assertEqual(r.act("gone", "autopilot", {}), {"ok": False})
+
+    def test_the_ssh_commands_find_extensions_installed_in_local_bin(self):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            office.ext_path()
+            path = os.environ["PATH"].split(":")
+        self.assertEqual(path[:2], ["/usr/bin", "/bin"])
+        self.assertIn(os.path.expanduser("~/.local/bin"), path)
 
 
 if __name__ == "__main__":

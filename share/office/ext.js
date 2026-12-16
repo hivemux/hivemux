@@ -24,7 +24,7 @@
     if (!pages.length && lab) lab.remove();
     if (lab) { const L = document.documentElement.lang || 'ko'; lab.textContent = globalThis.hmTr ? globalThis.hmTr(L, '확장', 'Extensions') : L === 'ko' ? '확장' : 'Extensions'; }
     for (const p of pages) {
-      if (!/^[a-z][a-z0-9-]*$/.test(p.name) || (p.mac && !/^[A-Za-z0-9._-]+$/.test(p.mac))) continue;
+      if (!/^[a-z][a-z0-9-]*$/.test(p.name) || (p.mac && !/^[^\s\/\\?#&]+$/.test(p.mac))) continue;
       const id = p.mac ? p.name + '@' + p.mac : p.name;      // a connected Mac's page has its own entry / 붙어 있는 Mac 의 페이지는 자기 항목
       let a = [...nav.querySelectorAll('[data-ext]')].find(x => x.dataset.ext === id);
       if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name + (p.mac ? '?mac=' + encodeURIComponent(p.mac) : ''); a.dataset.ext = id; nav.append(a); }
