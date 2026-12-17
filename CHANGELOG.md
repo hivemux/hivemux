@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Worktrees are made in `~/.local/share/hivemux/worktrees.noindex` (a `.noindex` name keeps Spotlight from indexing them); `hivemux worktree noindex` moves idle older ones there (a link stays at the old path; a team role's own stay) and each project's `.hivemux/work` to `work.noindex`, which `hivemux team up` also does.
+
 ## 0.1.126 — 2026-12-17
 
 - Team queue (`[queue]` in `team.toml`, `hivemux team queue`): roles run only the tests related to their change and submit; hivemux stacks pieces, runs the full suite once at the tip, ships a batch, runs each piece's checks when the build is live, and tells only the role a result is about.

@@ -29,7 +29,7 @@ class OnePlace(unittest.TestCase):
     def test_add_puts_it_in_the_one_place_and_status_shows_it(self):
         r = self.run_wt("add", "feat")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        dest = os.path.join(self.data, "hivemux", "worktrees", "myproj", "feat")
+        dest = os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj", "feat")
         self.assertEqual(os.path.realpath(r.stdout.strip()), os.path.realpath(dest))
         self.assertTrue(os.path.isfile(os.path.join(dest, ".git")))
         st = json.loads(self.run_wt("status", "--json").stdout)
@@ -45,7 +45,40 @@ class OnePlace(unittest.TestCase):
         r = self.run_wt("adopt")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(stray))
-        self.assertTrue(os.path.isdir(os.path.join(self.data, "hivemux", "worktrees", "myproj", "elsewhere")))
+        self.assertTrue(os.path.isdir(os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj", "elsewhere")))
+
+    def test_noindex_moves_idle_old_worktrees_and_work_and_leaves_links(self):
+        old = os.path.join(self.data, "hivemux", "worktrees", "myproj", "a")
+        role = os.path.join(self.data, "hivemux", "worktrees", "myproj", "team-dev")
+        os.makedirs(os.path.dirname(old))
+        sh("git", "worktree", "add", "-q", "-b", "wt/a", old, cwd=self.repo)
+        sh("git", "worktree", "add", "-q", "-b", "team/dev", role, cwd=self.repo)
+        os.makedirs(os.path.join(self.repo, ".hivemux", "work", "dev"))
+        open(os.path.join(self.repo, ".hivemux", "work", "dev", "n.md"), "w").write("x")
+        st = json.loads(self.run_wt("status", "--json").stdout)
+        self.assertNotIn("stray", next(x for x in st["worktrees"] if os.path.realpath(x["path"]) == os.path.realpath(old))["flags"])
+        r = self.run_wt("noindex")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        new = os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj", "a")
+        self.assertTrue(os.path.isfile(os.path.join(new, ".git")))
+        self.assertTrue(os.path.islink(old) and os.path.realpath(old) == os.path.realpath(new))
+        self.assertTrue(os.path.isdir(role) and not os.path.islink(role), r.stdout)      # a role's own stays
+        self.assertTrue(os.path.islink(os.path.join(self.repo, ".hivemux", "work")))
+        self.assertEqual(open(os.path.join(self.repo, ".hivemux", "work", "dev", "n.md")).read(), "x")
+        self.assertTrue(os.path.isdir(os.path.join(self.repo, ".hivemux", "work.noindex", "dev")))
+        self.assertEqual(self.run_wt("noindex").returncode, 0)                            # again: nothing breaks
+
+    def test_noindex_leaves_one_something_runs_in(self):
+        old = os.path.join(self.data, "hivemux", "worktrees", "myproj", "busy")
+        os.makedirs(os.path.dirname(old))
+        sh("git", "worktree", "add", "-q", "-b", "wt/busy", old, cwd=self.repo)
+        p = subprocess.Popen(["sleep", "30"], cwd=old)
+        try:
+            time.sleep(0.5)
+            r = self.run_wt("noindex")
+            self.assertTrue(os.path.isfile(os.path.join(old, ".git")) and not os.path.islink(old), r.stdout)
+        finally:
+            p.kill()
 
     def test_a_team_role_worktree_is_never_swept(self):
         old = os.path.join(self.repo, ".hivemux", "worktrees", "dev")
