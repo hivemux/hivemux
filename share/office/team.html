@@ -436,6 +436,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .tlist .lt { display: flex; flex-direction: column; min-width: 0; } .tlist .lt b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tlist .bempty, .tlist .tkeys { padding: 14px 16px; } .tkeys { border-top: 1px solid var(--edge); display: flex; gap: 12px; }
 .tfilter { align-self: flex-start; } .tfilter > * { min-width: 84px; }
+.qmain { font-size: 18px; line-height: 1.5; }
 .qtitle { margin: 0; font-size: 20px; line-height: 1.4; }
 .iacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bq textarea, .rp textarea { min-height: 76px; }
@@ -1452,7 +1453,7 @@ function turnItems(t) {
   const out = [], trust = t.roles.filter(r => r.trust);
   if (trust.length) out.push({ id: 'trust', kind: 'approve', title: tr('이 폴더를 신뢰할지 확인', 'Trust this folder'), who: trust.map(r => r.name).join(', '), trust });
   t.roles.filter(r => kOf(r) === 'wait' && !r.trust).forEach(r => out.push({ id: 'w:' + r.id, kind: 'approve', title: tr(`${r.name}의 응답 대기`, `${r.name} is waiting`), who: r.name, since: r.since, r }));
-  (t.questions || []).forEach(q => { const r = qRole(t, q); out.push({ id: 'q:' + q.i, kind: 'q', title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: (r ? r.name : '?') + ' · ' + String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r }); });
+  (t.questions || []).forEach(q => { const r = qRole(t, q); out.push({ id: 'q:' + q.i, kind: 'q', title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r }); });
   (t.replies || []).forEach(rp => { const last = rp.thread[rp.thread.length - 1]; out.push({ id: 'r:' + rp.id, kind: 'reply', title: String(last.text).replace(/\s+/g, ' ').slice(0, 60), who: (flowOf(t).find(x => x.id === rp.role) || {}).name || '', at: rp.at, rp }); });
   return out;
 }
@@ -1466,8 +1467,7 @@ function turnStep(d) {
 function qDetail(t, x) {
   const q = x.q, pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t);
   return `<div class="card bq"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')}</span></div>
-    <h3 class="qtitle">${esc(x.title)}</h3>
-    <div class="qt md">${mdLite(qShort(pq.text))}</div>
+    <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
     ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${q.i}" data-v="${o.k}" aria-pressed="${S.picks[q.i] === o.k}"><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
