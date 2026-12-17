@@ -16,6 +16,13 @@ def sh(*a, cwd=None):
     return subprocess.run(a, cwd=cwd, env=ENV, capture_output=True, text=True)
 
 
+def probe(pid=None):
+    """what lsof says about listeners, for a failure message (a CI runner's lsof differs from a Mac's)"""
+    a = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], capture_output=True, text=True)
+    b = subprocess.run(["lsof", "-nP", "-p", str(pid)], capture_output=True, text=True) if pid else None
+    return "\nlisteners rc=%s: %s %s\nby pid: %s" % (a.returncode, a.stdout[-600:], a.stderr[-200:], (b.stdout[-600:] + b.stderr[-200:]) if b else "")
+
+
 def done(path):
     return sh(sys.executable, BIN, "done", path, cwd="/")
 
@@ -98,7 +105,7 @@ class WorktreeDone(unittest.TestCase):
             r = done(self.wt)
             self.assertEqual(r.returncode, 1)
             self.assertIn(f"pid {p.pid}", r.stdout)
-            self.assertIn(f"port {port}", r.stdout)
+            self.assertIn(f"port {port}", r.stdout, probe(p.pid))
             self.assertIn("the session that started it is gone", r.stdout)
         finally:
             p.kill()
@@ -117,7 +124,7 @@ class WorktreeDone(unittest.TestCase):
             r = done(self.wt)
             self.assertEqual(r.returncode, 1)
             self.assertIn(f"pid {p.pid} (", r.stdout)               # the top one, once
-            self.assertIn(f"port {port}", r.stdout)
+            self.assertIn(f"port {port}", r.stdout, probe(p.pid))
             self.assertIn("http.server", r.stdout)
             self.assertEqual(r.stdout.count("pid "), 1, r.stdout)
         finally:
