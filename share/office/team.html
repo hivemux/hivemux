@@ -253,7 +253,8 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
 .orgwrap .sheet3 { position: sticky; top: 8px; max-height: min(calc(100vh - 16px), 720px); overflow: auto; }
-.orgwrap .sheet3 .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
+.orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
 .sheet3 { display: flex; flex-direction: column; }
 .sheet3 > div { padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sheet3 > div + div { border-top: 1px solid var(--line); }
@@ -1795,11 +1796,11 @@ function drawDetail() {
   const seg = (key, list, cur, label) => `<div class="seg wrap" role="group" aria-label="${esc(label)}">${list.map(([v, ko, en]) => `<button type="button" data-${key}="${v}" aria-pressed="${v === cur}">${en === undefined ? ko : tr(ko, en)}</button>`).join('')}</div>`;
   const k = kOf(r);
   // three columns: the role and how it works, its model, its prompt / 세 칸: 역할과 일하는 방식, 모델, 지시문
-  box.innerHTML = `<div>
-    <h3>${tr('기본', 'Basics')}</h3>
-    <div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span>
+  box.innerHTML = `<div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span>
       ${r.pane ? `<button class="btn small" type="button" id="rgo">${tr('창으로 이동', 'Go to window')}</button>` : ''}
       ${r.running ? `<button class="btn small" type="button" id="rstop">${tr('끄기', 'Stop')}</button>` : `<button class="btn small primary" type="button" id="rstart">▶ ${tr('시작', 'Start')}</button>`}</div>
+  <div>
+    <h3>${tr('기본', 'Basics')}</h3>
     <div class="subline"><span title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}">${tr('세션 이름', 'Session name')} <code>${esc(r.session)}</code></span><span class="grow"></span>
       <span class="mv">${tr(`순서 ${at + 1} / ${flow.length}`, `${at + 1} of ${flow.length}`)}<button class="btn small sq" type="button" data-act="move" data-d="-1" ${at > 0 ? '' : 'disabled'} aria-label="${tr('앞으로', 'Earlier')}">←</button><button class="btn small sq" type="button" data-act="move" data-d="1" ${at < flow.length - 1 ? '' : 'disabled'} aria-label="${tr('뒤로', 'Later')}">→</button></span></div>
     ${r.running && S.edited[r.id] ? `<div class="note">${tr('이 역할은 현재 실행 중입니다. 변경한 설정은 다시 시작할 때 적용됩니다.', 'This role is running; changes take effect when it restarts.')}</div>` : ''}
