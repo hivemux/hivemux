@@ -1436,7 +1436,7 @@ function qPreview(path) {
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
-const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals']];
+const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals'], ['past', '지난 것 7일', 'Past 7 days']];
 function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
@@ -1455,6 +1455,9 @@ function renderTurn(m) {
 }
 // what waits on the person, oldest first: approvals (a role is blocked), then questions in file order, then answers by time
 // 사람을 기다리는 것, 오래된 순: 승인(역할이 막힘), 질문(파일 순서), 답변(시간 순)
+function pastItems(t) {
+  return (t.past || []).map(rp => { const last = rp.thread[rp.thread.length - 1] || { text: '' }; return { id: 'p:' + rp.id, kind: 'past', title: String(last.text).replace(/\s+/g, ' ').slice(0, 60), who: (flowOf(t).find(x => x.id === rp.role) || {}).name || '', at: rp.at, rp }; });
+}
 function turnItems(t) {
   const out = [], trust = t.roles.filter(r => r.trust);
   if (trust.length) out.push({ id: 'trust', kind: 'approve', title: tr('이 폴더를 신뢰할지 확인', 'Trust this folder'), who: trust.map(r => r.name).join(', '), trust });
@@ -1463,10 +1466,10 @@ function turnItems(t) {
   (t.replies || []).forEach(rp => { const last = rp.thread[rp.thread.length - 1]; out.push({ id: 'r:' + rp.id, kind: 'reply', title: String(last.text).replace(/\s+/g, ' ').slice(0, 60), who: (flowOf(t).find(x => x.id === rp.role) || {}).name || '', at: rp.at, rp }); });
   return out;
 }
-const TCHIP = { approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'], reply: ['run', '답변', 'Answer'] };
+const TCHIP = { past: ['done', '확인함', 'Read'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'], reply: ['run', '답변', 'Answer'] };
 function turnStep(d) {
   const t = team(); if (!t) return;
-  const its = turnItems(t).filter(x => S.tkind === 'all' || x.kind === S.tkind); if (!its.length) return;
+  const its = (S.tkind === 'past' ? pastItems(t) : turnItems(t)).filter(x => S.tkind === 'all' || x.kind === S.tkind); if (!its.length) return;
   const i = Math.max(0, its.findIndex(x => x.id === S.tsel)), n = its[Math.min(its.length - 1, Math.max(0, i + d))];
   S.tsel = n.id; S.bqKey = null; turnLive(t);
 }
@@ -1489,6 +1492,9 @@ function rpDetail(t, x) {
     <div class="ans"><label class="sr" for="rp${r.id}">${tr('더 물어보기', 'Ask more')}</label><textarea id="rp${r.id}" data-r="${r.id}" rows="2" placeholder="${tr('더 물어볼 것 (⌘Enter 로 보내기)', 'Ask more (⌘Enter sends)')}">${esc(S.rdrafts[r.id] || '')}</textarea></div>
     <div class="iacts"><button class="btn primary" type="button" data-act="rdone" data-r="${r.id}">${tr('확인 완료', 'Mark read')}</button><button class="btn" type="button" data-act="rask" data-r="${r.id}">${tr('더 물어보기', 'Ask more')}</button></div></div>`;
 }
+function pastDetail(t, x) {
+  return `<div class="card rp"><div class="qh"><span class="chip c-done">${tr('확인함', 'Read')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div><div class="th">${x.rp.thread.map(msgHtml).join('')}</div></div>`;
+}
 function apDetail(t, x) {
   if (x.trust) return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span></div><h3 class="qtitle">${x.title}</h3>
     <p>${tr(`${esc(x.who)}이(가) 이 폴더를 신뢰할지 확인을 요청하고 있습니다. 처음 여는 폴더이기 때문입니다.`, `${esc(x.who)} ask whether to trust this folder, as it is opened for the first time.`)}</p>
@@ -1498,7 +1504,7 @@ function apDetail(t, x) {
     <div class="iacts">${x.r.pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc(x.r.pane)}">${tr('창으로 이동', 'Go to window')}</button>` : ''}</div></div>`;
 }
 function turnLive(t) {
-  const all = turnItems(t), cnt = k => k === 'all' ? all.length : all.filter(x => x.kind === k).length;
+  const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
@@ -1515,7 +1521,7 @@ function turnLive(t) {
     Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
     const rids = new Set((t.replies || []).map(r => r.id));
     Object.keys(S.rdrafts).forEach(k => { if (!rids.has(k)) delete S.rdrafts[k]; });
-    put('#t-detail', !sel ? '' : sel.kind === 'q' ? qDetail(t, sel) : sel.kind === 'reply' ? rpDetail(t, sel) : apDetail(t, sel));
+    put('#t-detail', !sel ? '' : sel.kind === 'q' ? qDetail(t, sel) : sel.kind === 'reply' ? rpDetail(t, sel) : sel.kind === 'past' ? pastDetail(t, sel) : apDetail(t, sel));
   }
   if ($('#b-rall')) $('#b-rall').hidden = (t.replies || []).length < 2;
   boardBar(t);
