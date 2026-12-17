@@ -881,7 +881,7 @@ function render() {
 function drawTop() {
   const t = team();
   if (!t) { put('#chips', ''); put('#topact', ''); return; }
-  const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => r.running && kOf(r) !== 'run' && kOf(r) !== 'wait').length;
+  const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => PGROUP[kOf(r)] === 'idle').length;
   put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
@@ -2125,7 +2125,6 @@ const ACT = {
   qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
   rask: b => askMore(b.dataset.r),
   dpclose: async b => { const r = await post('/team/deploy/close', { ...P(), lane: b.dataset.lane, id: b.dataset.id }); toast(r.say || (r.ok ? tr('닫았습니다', 'Closed.') : tr('닫지 못했습니다', 'Could not close.'))); S.sig = ''; load(); },
-  rmore: b => { setTab('turn'); setTimeout(() => { const ta = document.getElementById('rp' + b.dataset.r); if (ta) { ta.scrollIntoView({ block: 'center' }); ta.focus(); } }, 150); },
   rdoneall: async () => { const ids = ((team() || {}).replies || []).map(r => r.id); const rs = await Promise.all(ids.map(id => post('/team/reply/done', { ...P(), id }))); if (rs.some(r => !r.ok)) toast(tr('일부는 표시하지 못했습니다', 'Some could not be marked.')); S.rpKey = null; S.sig = ''; load(); },
   rdone: async b => { b.disabled = true; const r = await post('/team/reply/done', { ...P(), id: b.dataset.r }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.rpKey = null; S.sig = ''; load(); },
   qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },
