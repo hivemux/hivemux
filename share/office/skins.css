@@ -43,3 +43,5 @@ html[data-skin="g"][data-mode="dark"] { --bg: #141414; --panel: #1E1E1E; --soft:
   html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav > * { padding: 0 8px; gap: 6px; }
   html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .navlabel { display: none; }
 }
+html[data-skin="g"] { --on-wait: #FFFFFF; }
+html[data-skin="g"][data-mode="dark"] { --on-wait: #111111; }

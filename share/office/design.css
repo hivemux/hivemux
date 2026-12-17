@@ -237,9 +237,9 @@ select.hm-dd-src { display: none !important; }
 .hm-dd-btn:hover, .hm-dd-btn[aria-expanded="true"] { border-color: var(--edge); background: var(--panel); }
 .hm-dd-btn svg { width: 14px; height: 14px; margin-left: auto; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hm-dd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hm-turn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--wait); color: #1b1b18; font-size: 11px; font-weight: 700; }
+.hm-turn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--wait); color: var(--on-wait, #1b1b18); font-size: 11px; font-weight: 700; }
 .hm-turnbtn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 34px; margin: 0 0 8px; padding: 0 10px; border: 0; border-radius: var(--r1); background: var(--wait-bg); color: var(--wait-fg); font: 650 13px var(--f-body); cursor: pointer; }
-.hm-turnbtn b { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--wait); color: #1b1b18; font-size: 12px; line-height: 20px; text-align: center; }
+.hm-turnbtn b { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--wait); color: var(--on-wait, #1b1b18); font-size: 12px; line-height: 20px; text-align: center; }
 .hm-turnbtn:hover { filter: brightness(1.06); }
 .hm-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 650; letter-spacing: 0; }
 .hm-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .9; }
