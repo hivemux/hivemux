@@ -252,7 +252,8 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap > .orgr { min-width: 0; align-self: stretch; }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
-.orgwrap .sheet3 { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+.orgwrap .sheet3 { position: sticky; top: 8px; max-height: min(calc(100vh - 16px), 720px); overflow: auto; }
+.orgwrap .sheet3 .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .sheet3 { display: flex; flex-direction: column; }
 .sheet3 > div { padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sheet3 > div + div { border-top: 1px solid var(--line); }
@@ -1714,9 +1715,6 @@ function renderSetup(m) {
             <label class="addsess" title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}"><span class="pre">${esc(S.project)}-</span><input id="addid" placeholder="${nextId(t)}" autocomplete="off" spellcheck="false" aria-label="${tr('세션 이름', 'Session name')}"></label></div>
           <div><span class="hint" id="addhint">${tr('세션 이름: 다른 역할이 이 이름으로 메시지를 보냅니다', 'Session name: other roles message it by this name')}</span><button class="btn" type="button" data-act="airole" title="${tr('맡길 일을 말하면 설정과 지시문을 함께 정합니다', 'Say what it should do; its settings and prompt are settled with you')}">${tr('AI 와 함께 만들기', 'Make it with AI')}</button><button class="btn" type="button" data-act="addcancel">${tr('취소', 'Cancel')}</button><button class="btn primary">${tr('추가', 'Add')}</button></div>
         </form>` : ''}
-      </div>
-      <div class="orgr"><aside class="card sheet3" id="detail" aria-label="${tr('역할 설정', 'Role settings')}"></aside></div></div>
-    </section>
     <div class="setfoot">
       <div class="acts">
           <button class="btn" type="button" data-act="ai">${tr('AI 와 팀 구성', 'Build the team with AI')}</button>
@@ -1726,7 +1724,10 @@ function renderSetup(m) {
       <div class="tips" id="tips"></div>
       <details class="dangerz"><summary>${tr('위험 구역', 'Danger zone')}</summary><button class="btn danger" type="button" data-act="disband">${tr('팀 해체…', 'Disband team…')}</button></details>
       <p class="foot"><code>${esc(D.project.folder)}/.hivemux/team.toml</code> · ${tr('변경 사항은 자동으로 저장됩니다', 'Changes are saved automatically.')}</p>
-    </div>`;
+    </div>
+      </div>
+      <div class="orgr"><aside class="card sheet3" id="detail" aria-label="${tr('역할 설정', 'Role settings')}"></aside></div></div>
+    </section>`;
   bindAdd(t); bindDrag(t);
   drawDetail(); drawTips();
 }
