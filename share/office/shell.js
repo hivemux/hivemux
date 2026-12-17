@@ -134,12 +134,21 @@
       + `<div class="hm-fsh">${tr('테마', 'Theme')}</div>` + hmTheme.SKINS.map(k => `<button type="button" role="menuitemradio" aria-checked="${hmTheme.skin() === k}" data-k="${k}"><span>${tr(...skins[k])}</span><i>${k.toUpperCase()}</i></button>`).join(''); };
     draw(); document.body.append(m); hmScale.dress(m);
     const r = btn.getBoundingClientRect(), z = hmScale.get();
-    m.style.left = Math.max(8, r.left / z) + 'px'; m.style.bottom = Math.max(8, (innerHeight - r.top) / z + 6) + 'px';
+    // below the button when it sits in a top bar, above it in a bottom one; kept inside the window / 위 막대의 단추면 아래로, 아래 막대면 위로. 창 안에 둔다
+    const w = m.offsetWidth || 190;
+    m.style.left = Math.max(8, Math.min(r.left / z, innerWidth / z - w - 8)) + 'px';
+    if (r.top < innerHeight / 2) m.style.top = (r.bottom / z + 6) + 'px'; else m.style.bottom = Math.max(8, (innerHeight - r.top) / z + 6) + 'px';
     m.onclick = e => { const b = e.target.closest('[data-v]'), k = e.target.closest('[data-k]'); if (b) { hmScale.set(+b.dataset.v); m.remove(); } else if (k) { hmTheme.setSkin(k.dataset.k); draw(); } };
     const away = e => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('mousedown', away, true); } };
     document.addEventListener('mousedown', away, true);
     addEventListener('keydown', e => { if (e.key === 'Escape') m.remove(); }, { once: true });
   }
+
+  // --hdrh: the height of the sticky header, so sticky things beside the page sit under it / 붙어 있는 머리글 높이. 옆에 붙는 것들이 그 밑에 놓이게
+  addEventListener('DOMContentLoaded', () => {
+    const h = document.querySelector('.hdr'); if (!h || !globalThis.ResizeObserver) return;
+    new ResizeObserver(() => document.documentElement.style.setProperty('--hdrh', h.offsetHeight + 'px')).observe(h);
+  });
 
   // ── the palette: ⌘K / Ctrl+K / "/" outside a field / 팔레트 ──
   let box = null, items = [], cur = 0, projects = [];

@@ -253,7 +253,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap.closed > .orgr { display: none; } .orgwrap.closed { grid-template-columns: minmax(0, 1fr); }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
-.orgwrap .sheet3 { position: sticky; top: 8px; max-height: min(calc(100vh - 16px), 720px); overflow: auto; }
+.orgwrap .sheet3 { position: sticky; top: calc(var(--topbar, 0px) + var(--hdrh, 0px) + 8px); max-height: min(calc(100vh - var(--topbar, 0px) - var(--hdrh, 0px) - 16px), 720px); overflow: auto; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
 .sheet3 { display: flex; flex-direction: column; }
@@ -588,7 +588,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 .coins { display: flex; gap: 3px; } .coins i { width: 18px; height: 6px; border-radius: 3px; background: var(--soft2); } .coins i.on { background: var(--honey); }
 .result { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .result > div { display: flex; gap: 14px; padding: 14px 18px; border-top: 1px solid var(--line2); } .result > div:first-child { border-top: 0; }
-.aipanel { position: fixed; right: 16px; top: 16px; bottom: 16px; width: min(460px, calc(100vw - 32px)); z-index: 31; display: flex; flex-direction: column;
+.aipanel { position: fixed; right: 16px; top: calc(var(--topbar, 0px) + 16px); bottom: 16px; width: min(460px, calc(100vw - 32px)); z-index: 31; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 16px 48px rgba(0,0,0,.18); overflow: hidden; }
 .aipanel header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line2); }
 .aipanel header b { font-size: 15px; }

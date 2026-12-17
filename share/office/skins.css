@@ -64,3 +64,12 @@ html[data-mode="light"] .steps li.run .sr { color: #fff; }
 html[data-mode="dark"] .steps li.run, html[data-mode="dark"] .dp .dhb.run { background: var(--run-solid); }
 html[data-skin="c"][data-mode="light"], html[data-skin="c"] { --muted: #4D5574; }
 html[data-skin="g"][data-mode="light"] .dpill.fail { color: #B3261E; }
+/* top-bar themes: narrow windows drop the ⌘K hint; an extension's frame is the window minus the bar / 위 막대 테마: 좁으면 ⌘K 표시를 뺀다. 확장 틀은 창에서 막대를 뺀 높이 */
+@media (min-width: 768px) and (max-width: 999px) {
+  html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot kbd { display: none; }
+}
+@media (min-width: 768px) {
+  html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .hm-frame { min-height: 0; }
+  html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) #frame { height: calc((100vh - var(--topbar)) / var(--zoom, 1)); }
+  html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .content { height: calc(100vh - var(--topbar)); }
+}
