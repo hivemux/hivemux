@@ -998,6 +998,12 @@ a { color: var(--accent); }
     return text.encode("utf-8")
 
 
+class OfficeServer(http.server.ThreadingHTTPServer):
+    # the default listen backlog is 5: a page loading many files at once got connection resets
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     remotes = weather = exts = None
     last = time.monotonic()      # not the wall clock: that jumps over a sleep / 벽시계가 아니다: 잠든 동안을 건너뛴다
@@ -1724,7 +1730,7 @@ def serve():
     srv = None
     for port in range(PORT, PORT + 20):
         try:
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            srv = OfficeServer(("127.0.0.1", port), Handler)
             break
         except OSError:
             state = ping(port)
@@ -1740,7 +1746,7 @@ def serve():
             if state == "old":      # left from before an upgrade: take its place / 업그레이드 전 서버: 자리를 넘겨받는다
                 stop_old(port)
                 try:
-                    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+                    srv = OfficeServer(("127.0.0.1", port), Handler)
                     break
                 except OSError:
                     pass
