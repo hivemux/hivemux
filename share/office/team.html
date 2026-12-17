@@ -175,6 +175,8 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 .goal textarea { flex: 1 1 320px; min-width: 0; font-size: 15px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--edge); background: var(--panel);
   min-height: 44px; height: 44px; resize: vertical; line-height: 1.4; }
 .starters { display: flex; flex-wrap: wrap; gap: 6px; }
+/* folded to the one-line box until it is focused or filled / 입력하기 전에는 한 줄만 */
+.goal:not(:focus-within) .starters { display: none; }
 .starters button { border: 1px solid var(--line); background: var(--soft); color: var(--fg2); border-radius: 999px; padding: 0 12px; font-size: 12px; font-weight: 600; min-height: 40px; text-align: left; }
 .starters button:hover { border-color: var(--edge); }
 .flowcard { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
