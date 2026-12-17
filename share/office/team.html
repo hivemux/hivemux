@@ -1626,17 +1626,28 @@ function boardBar(t) {
   all.disabled = !ready.length;
   $('#b-bar').hidden = !qs.length && !((t && t.replies) || []).length;
 }
-async function sendAnswers(ids) {
-  // the heading goes with its line number, so a question that moved is still found and another is never answered
-  // 제목도 줄 번호와 함께 보낸다: 자리가 옮겨진 질문도 찾고, 다른 질문에 답하지 않는다
+// Sending waits 5 s with an Undo; the drafts stay until it goes / 보내기는 5초 동안 되돌릴 수 있다. 가기 전까지 초안은 그대로
+function sendAnswers(ids) {
   const heads = Object.fromEntries(((team() || {}).questions || []).map(q => [q.i, q.head]));
   const answers = ids.map(i => ({ index: i, head: heads[i] || '', text: qCompose({ i }) })).filter(a => a.text);
   if (!answers.length) return toast(tr('답을 적으십시오', 'Please write an answer.'));
-  const r = await post('/team/question/answer', { ...P(), answers });
-  if (r.ok) answers.forEach(a => { delete S.picks[a.index]; delete S.drafts[a.index]; });
+  if (S.undo) flushSend();
+  const t = $('#toast'); t.innerHTML = '';
+  t.append(document.createTextNode(tr(`${answers.length}개 보냅니다 · `, `Sending ${answers.length} · `)));
+  const u = document.createElement('button'); u.type = 'button'; u.className = 'btn'; u.dataset.act = 'undosend'; u.textContent = tr('되돌리기', 'Undo'); t.append(u);
+  t.hidden = false; clearTimeout(toast.h);
+  S.undo = { answers, h: setTimeout(flushSend, 5000) };
+  turnLive(team());
+}
+async function flushSend() {
+  const u = S.undo; if (!u) return; S.undo = null; clearTimeout(u.h);
+  const r = await post('/team/question/answer', { ...P(), answers: u.answers });
+  if (r.ok) u.answers.forEach(a => { delete S.picks[a.index]; delete S.drafts[a.index]; });
   toast(r.say || (r.ok ? tr('보냈습니다', 'Sent.') : tr('보내지 못했습니다', 'Could not send.')));
   S.bqKey = null; load();
 }
+function undoSend() { const u = S.undo; if (!u) return; clearTimeout(u.h); S.undo = null; toast(tr('보내기를 취소했습니다', 'Send cancelled.')); }
+window.addEventListener('pagehide', () => { const u = S.undo; if (u) { S.undo = null; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...P(), answers: u.answers }) }); } });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
 function renderSetup(m) {
@@ -2062,6 +2073,7 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
   const c = e.target.closest && e.target.closest('.broles .card.clk'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); noteDrawer(c.dataset.id); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
+  undosend: undoSend,
   note: b => noteDrawer(b.dataset.id),
   noteclose: () => { $('#ndrawer').hidden = true; },
   open: b => { S.sel = b.dataset.id; setTab('setup'); },
