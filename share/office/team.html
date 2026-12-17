@@ -427,6 +427,13 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bq .picks button:hover { border-color: var(--honey); }
 .bbar { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
 .bbar span { flex: 1; font-size: 13px; color: var(--muted); }
+.bturn { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-color: var(--honey); background: var(--honey-bg); box-shadow: none; }
+.bturn b { flex: 1; font-size: 14px; }
+.bcols { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+.bcols .bboard, .bcols .broles { grid-template-columns: 1fr; }
+@media (max-width: 900px) { .bcols { grid-template-columns: 1fr; } }
+.dp .dpill.closed { background: var(--soft2); color: var(--muted); }
+.dp .dhb.closed { background: var(--sleep-bar); color: var(--fg2); }
 .bboard { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .bboard .card, .broles .card { padding: 14px 16px; }
 .bboard h3 { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
@@ -581,6 +588,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 <div class="titlerow" id="titlerow">
   <div class="ttl" id="ttl"><h1>&nbsp;</h1><p data-t="불러오는 중…|Loading…">불러오는 중…</p></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
+    <button class="tab" role="tab" type="button" id="tab-turn" data-tab="turn" aria-controls="main" data-t="내 차례|My turn">내 차례</button>
     <button class="tab" role="tab" type="button" id="tab-progress" data-tab="progress" aria-controls="main" data-t="진행|Progress">진행</button>
     <button class="tab" role="tab" type="button" id="tab-board" data-tab="board" aria-controls="main" data-t="상황판|Board">상황판</button>
     <button class="tab" role="tab" type="button" id="tab-setup" data-tab="setup" aria-controls="main" data-t="구성|Setup">구성</button>
@@ -623,7 +631,7 @@ const words = () => document.querySelectorAll('[data-t]').forEach(el => { const 
 words();
 addEventListener('hm-lang', () => { if (D) render(); else words(); });   // a language's table came in / 언어 표가 왔다
 const FULL = {};                     // role -> its last final preview / 역할 -> 마지막 최종 미리보기
-const TABS = ['progress', 'board', 'setup', 'report'];
+const TABS = ['turn', 'progress', 'board', 'setup', 'report'];
 const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
 // 프로젝트 없는 /team (사무실의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
@@ -819,6 +827,7 @@ function render() {
   $('#tabs').hidden = !t;
   $('#tabs').setAttribute('aria-label', tr('팀 화면', 'Team page'));
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  { const nq = t ? (t.questions || []).length + (t.replies || []).length : 0, tt = $('#tab-turn'); if (tt) tt.innerHTML = tr('내 차례', 'My turn') + (nq ? ` <span class="chip lead">${nq}</span>` : ''); }
   m.setAttribute('role', t ? 'tabpanel' : 'region'); m.setAttribute('aria-labelledby', t ? 'tab-' + S.tab : 'ttl');
   drawTop(); drawTitle();
   if (!D.projects.length) {
@@ -829,6 +838,7 @@ function render() {
   if (S.tab === 'setup') renderSetup(m);
   else if (S.tab === 'report') renderReport(m);
   else if (S.tab === 'board') renderBoard(m);
+  else if (S.tab === 'turn') renderTurn(m);
   else renderProgress(m);
   live();
 }
@@ -913,7 +923,8 @@ function live() {
     const items = forMe(t); put('#p-inbox', inbox(t, items)); put('#p-n', items.length ? String(items.length) : '');
   }
   if (S.tab === 'setup' && $('#s-chart')) { put('#s-chart', orgChart(t)); sheetLive(); }
-  if (S.tab === 'board' && $('#b-qs')) boardLive(t);
+  if (S.tab === 'turn' && $('#b-qs')) turnLive(t);
+  if (S.tab === 'board' && $('#b-dp')) boardLive(t);
 }
 
 // ── the team assistant: questions about the team, answered from the project, with changes to apply ─────────
@@ -1405,22 +1416,31 @@ function qPreview(path) {
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
-function renderBoard(m) {
+function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
     <section aria-labelledby="h-rp" id="b-rpsec" hidden><h2 class="sec" id="h-rp">${tr('내 질문의 답', 'Answers to your questions')}<em class="n" id="b-rn"></em><em>${tr('확인 완료를 누르면 사라집니다', 'Gone when you mark it read')}</em><button class="btn" type="button" data-act="rdoneall" id="b-rall" hidden>${tr('모두 확인 완료', 'Mark all read')}</button></h2>
       <div class="stack" id="b-rp"></div></section>
     <section aria-labelledby="h-bq"><h2 class="sec" id="h-bq">${tr('답을 기다리는 질문', 'Questions waiting for you')}<em class="n" id="b-n"></em><em>${tr('질문한 역할에게 바로 갑니다', 'Answers go straight to the role that asked')}</em></h2>
       <div class="stack" id="b-qs"></div>
-      <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></section>
-    <section aria-labelledby="h-dp" id="b-dpsec" hidden><h2 class="sec" id="h-dp">${tr('배포 현황', 'Deploys')}<em>${tr('리드가 단계가 바뀔 때 기록합니다 (hivemux team deploy)', 'The lead records each change (hivemux team deploy)')}</em></h2><div class="dp" id="b-dp"></div></section>
-    <section aria-labelledby="h-bb"><h2 class="sec" id="h-bb">${tr('리드의 상황판', "The lead's board")}<em id="b-at"></em></h2><div id="b-board"></div></section>
-    <section aria-labelledby="h-br"><h2 class="sec" id="h-br">${tr('역할별 진행', 'Each role')}<em>${tr('역할 노트의 지금 상태와 바로 이어 할 일', 'From each role\'s notes: now and next')}</em></h2><div class="broles" id="b-roles"></div></section></div>`;
+      <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></section></div>`;
   S.bqKey = null;
   S.rpKey = null;
   m.oninput = e => { const tr_ = e.target.closest('textarea[data-r]'); if (tr_) { S.rdrafts[tr_.dataset.r] = tr_.value; return; } const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; boardBar(team()); } };
   m.onkeydown = e => { const tr_ = e.target.closest('textarea[data-r]'); if (tr_ && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); askMore(tr_.dataset.r); return; }
     const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([+ta.dataset.q]); } };
+}
+// the board is read-only: what is shipping, what the lead wrote, what each role is on. Answers live on the My turn tab.
+// 상황판은 읽기만: 나가는 중인 것, 리드가 쓴 판, 역할별 진행. 답하는 일은 내 차례 탭에서
+function renderBoard(m) {
+  m.className = 'cols';
+  m.innerHTML = `<div class="bd" style="grid-column:1/-1">
+    <a class="card bturn" id="b-turn" href="#turn" hidden><span class="chip lead" id="b-tn"></span><b id="b-tt"></b><span class="btn primary">${tr('내 차례로', 'Go to My turn')}</span></a>
+    <section aria-labelledby="h-dp" id="b-dpsec" hidden><h2 class="sec" id="h-dp">${tr('배포 현황', 'Deploys')}<em>${tr('리드가 단계가 바뀔 때 기록합니다 (hivemux team deploy)', 'The lead records each change (hivemux team deploy)')}</em></h2><div class="dp" id="b-dp"></div></section>
+    <div class="bcols">
+      <section aria-labelledby="h-bb"><h2 class="sec" id="h-bb">${tr('리드의 상황판', "The lead's board")}<em id="b-at"></em></h2><div id="b-board"></div></section>
+      <section aria-labelledby="h-br"><h2 class="sec" id="h-br">${tr('역할별 진행', 'Each role')}<em>${tr('지금과 바로 이어 할 일', 'Now and next')}</em></h2><div class="broles" id="b-roles"></div></section>
+    </div></div>`;
 }
 // deploys: .hivemux/deploys.json through bin/hivemux-team (deploy_record). A lane is any place work goes out to; its
 // stages are the steps of that road. The default stages are named here in the screen's language, others show as written.
@@ -1436,22 +1456,24 @@ function dpStages(lane, r) {
     return { k, st, w, sub };
   });
 }
-function dpState(sts) {
-  const bad = sts.find(x => x.st === 'fail'), cur = sts.find(x => x.st !== 'done');
+function dpState(sts, r) {
+  if (r && r.closed) return ['closed', tr('닫음', 'Closed')];
+  const bad = sts.find(x => x.st === 'fail'), cur = sts.find(x => x.st === 'run') || sts.find(x => x.st !== 'done');
   if (bad) return ['fail', tr(`${dpName(bad.k)} 실패`, `${dpName(bad.k)} failed`)];
   if (!cur) return ['done', tr('끝남', 'Done')];
   return cur.st === 'run' ? ['run', tr(`${dpName(cur.k)} 진행 중`, `${dpName(cur.k)} in progress`)] : ['wait', tr(`${dpName(cur.k)} 대기`, `${dpName(cur.k)} waiting`)];
 }
+const staleDeploy = (r, state) => !['done', 'closed'].includes(state[0]) && Date.now() / 1000 - r.at > 3 * 86400;
 function deployCards(dep) {
   const laneNames = []; dep.releases.forEach(r => { if (!laneNames.includes(r.lane)) laneNames.push(r.lane); });
   return laneNames.map(name => {
     const lane = { stages: (dep.lanes[name] || {}).stages || Object.keys(DP_NAMES) };
     const rels = dep.releases.filter(r => r.lane === name).sort((a, b) => b.start - a.start)
-      .map(r => { const sts = dpStages(lane, r); return { r, sts, state: dpState(sts) }; });
-    const lastDone = rels.findIndex(x => x.state[0] === 'done');
+      .map(r => { const sts = dpStages(lane, r); return { r, sts, state: dpState(sts, r) }; });
+    const lastDone = rels.findIndex(x => x.state[0] === 'done' || x.state[0] === 'closed');
     const cards = (lastDone < 0 ? rels.slice(0, 4) : rels.slice(0, lastDone + 1)), hist = rels.filter(x => !cards.includes(x)).reverse();
     return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel">
-      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"><div class="dbar"><i style="width:${Math.round(x.w * 100)}%"></i></div><div class="dsl">${esc(dpName(x.k))}</div><div class="dss">${esc(x.sub)}</div></div>`).join('')}</div>
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
       ${hist.length ? `<div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
@@ -1488,7 +1510,7 @@ async function askMore(id) {
   toast(r.say || (r.ok ? tr('보냈습니다', 'Sent.') : tr('보내지 못했습니다', 'Could not send.')));
   S.rpKey = null; load();
 }
-function boardLive(t) {
+function turnLive(t) {
   replyCards(t);
   const qs = t.questions || [], key = KEY() + qs.map(q => q.i + q.head).join('|');
   if (S.bqKey !== key) {   // only when the questions change, so typing is not lost / 질문이 바뀔 때만: 입력이 사라지지 않게
@@ -1509,6 +1531,10 @@ function boardLive(t) {
   }
   put('#b-n', qs.length ? String(qs.length) : '');
   boardBar(t);
+}
+function boardLive(t) {
+  const nq = ((t.questions || []).length) + ((t.replies || []).length);
+  if ($('#b-turn')) { $('#b-turn').hidden = !nq; put('#b-tn', String(nq)); put('#b-tt', tr(`내 차례 ${nq}개가 기다립니다`, `${nq} waiting for your turn`)); }
   const dep = t.deploys;
   put('#b-dp', dep && dep.releases ? deployCards(dep) : '');
   if ($('#b-dpsec')) $('#b-dpsec').hidden = !(dep && dep.releases);
@@ -1983,7 +2009,8 @@ const ACT = {
   qprev: b => qPreview(b.dataset.p),
   qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
   rask: b => askMore(b.dataset.r),
-  rmore: b => { setTab('board'); setTimeout(() => { const ta = document.getElementById('rp' + b.dataset.r); if (ta) { ta.scrollIntoView({ block: 'center' }); ta.focus(); } }, 150); },
+  dpclose: async b => { const r = await post('/team/deploy/close', { ...P(), lane: b.dataset.lane, id: b.dataset.id }); toast(r.say || (r.ok ? tr('닫았습니다', 'Closed.') : tr('닫지 못했습니다', 'Could not close.'))); S.sig = ''; load(); },
+  rmore: b => { setTab('turn'); setTimeout(() => { const ta = document.getElementById('rp' + b.dataset.r); if (ta) { ta.scrollIntoView({ block: 'center' }); ta.focus(); } }, 150); },
   rdoneall: async () => { const ids = ((team() || {}).replies || []).map(r => r.id); const rs = await Promise.all(ids.map(id => post('/team/reply/done', { ...P(), id }))); if (rs.some(r => !r.ok)) toast(tr('일부는 표시하지 못했습니다', 'Some could not be marked.')); S.rpKey = null; S.sig = ''; load(); },
   rdone: async b => { b.disabled = true; const r = await post('/team/reply/done', { ...P(), id: b.dataset.r }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.rpKey = null; S.sig = ''; load(); },
   qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },

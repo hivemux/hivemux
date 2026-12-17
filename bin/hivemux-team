@@ -3484,6 +3484,25 @@ def keep_answer(pane, folder, role, transcript):
         _replies_put(folder, d)
 
 
+def deploy_close(session, lane, rel):
+    """The team page's Close record for a stale deploy: it stays in the history, marked closed
+    팀 화면의 오래 멈춘 배포 기록 닫기: 기록은 남고 닫힘으로 표시된다"""
+    session, folder = project(session)
+    with locked(deploys_path(folder)):
+        try:
+            data = json.loads(_read(deploys_path(folder)))
+        except ValueError:
+            data = {}
+        r = next((x for x in (data.get("releases") or []) if x.get("lane") == lane and x.get("id") == rel), None) if isinstance(data, dict) else None
+        if not r:
+            die(tr("그 배포 기록을 찾을 수 없습니다", "That deploy record was not found"))
+        r["closed"] = int(time.time())
+        tmp = deploys_path(folder) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, deploys_path(folder))
+
+
 def reply_done(session, rid):
     """The team page's Mark read / 팀 화면의 확인 완료"""
     session, folder = project(session)

@@ -55,5 +55,19 @@ class DeployRecordTest(unittest.TestCase):
         self.assertIn("hivemux team deploy", team.build_prompt("p", "/tmp/p", t, lead))
 
 
+class DeployCloseTest(unittest.TestCase):
+    def test_close_marks_the_record_and_keeps_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            team.deploy_record(d, "dev", "dev1", "merge", now=100)
+            old, team.project = team.project, lambda s: (s, d)
+            try:
+                team.deploy_close("x", "dev", "dev1")
+                self.assertTrue(team.deploys_of(d)["releases"][0]["closed"])
+                with self.assertRaises(SystemExit):
+                    team.deploy_close("x", "dev", "nope")
+            finally:
+                team.project = old
+
+
 if __name__ == "__main__":
     unittest.main()
