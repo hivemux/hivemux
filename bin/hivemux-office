@@ -60,7 +60,7 @@ LOGO = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-logo-512.pn
 # 독 아이콘: macOS 아이콘 격자 안의 로고 (1024 중 824, 그림자). 다른 앱과 같은 크기로 보이게
 APP_ICON = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-app-icon.png")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
-OFFICE_DIR = os.path.join(DATA, "office")
+OFFICE_DIR = os.environ.get("HIVEMUX_OFFICE_DIR") or os.path.join(DATA, "office")   # a preview copy keeps its own port and secret / 미리보기는 자기 포트와 비밀을 둔다
 PORT_FILE = os.path.join(OFFICE_DIR, "port")
 # the server's secret (0600, kept across restarts so an open page keeps working): the office's pages get it as a
 # cookie, this script's own requests send it as a header; a request without it, or from another origin, may not
@@ -1235,8 +1235,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, "{}")
             with open(full, "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
-        if path == "/design.css":         # the design of Team, Docs and the extensions' pages / 팀, 문서, 확장 페이지의 디자인
-            with open(os.path.join(SHARE, "design.css"), "rb") as f:
+        if path in ("/design.css", "/skins.css"):   # the design of Team, Docs and the extensions' pages, and its five skins / 팀, 문서, 확장 페이지의 디자인과 테마 다섯
+            with open(os.path.join(SHARE, path[1:]), "rb") as f:
                 return self.send(200, f.read(), "text/css; charset=utf-8")
         # a language's table (share/lang/XX.json, read by share/office/i18n.js) / 한 언어의 표 (share/office/i18n.js 가 읽는다)
         m = re.fullmatch(r"/lang/([a-z]{2,3})\.json", path)

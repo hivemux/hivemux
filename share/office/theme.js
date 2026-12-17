@@ -13,7 +13,11 @@
   const mq = matchMedia('(prefers-color-scheme: dark)');
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
   const get = () => (THEMES.includes(read().theme) ? read().theme : 'auto');
-  const dark = () => get() === 'dark' || (get() === 'auto' && mq.matches);
+  // the skin (A paper and ink, B control room, C dashboard, D hive, G kanban): colours, corners, type (skins.css); B is dark only
+  // 테마 (A 종이와 먹, B 관제실, C 대시보드, D 벌집, G 칸반): 색, 모서리, 글자 (skins.css). B 는 어두운 쪽만
+  const SKINS = ['a', 'b', 'c', 'd', 'g'];
+  const skin = () => (SKINS.includes(read().skin) ? read().skin : 'a');
+  const dark = () => skin() === 'b' || get() === 'dark' || (get() === 'auto' && mq.matches);
   let btn = null;
   const label = t => {
     const L = root.lang || 'ko', words = { auto: ['Mac 따라', 'Like the Mac'], light: ['밝게', 'Light'], dark: ['어둡게', 'Dark'] };
@@ -32,6 +36,7 @@
   const apply = () => {
     const t = get();
     if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
+    root.dataset.skin = skin(); root.dataset.mode = dark() ? 'dark' : 'light';
     drawBtn();
     dispatchEvent(new Event('hm-theme'));
   };
@@ -40,7 +45,13 @@
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* private window: this page only / 사생활 보호 창: 이 페이지만 */ }
     apply();
   };
-  globalThis.hmTheme = { get, set, dark };
+  const setSkin = k => {
+    const s = read(); s.skin = SKINS.includes(k) ? k : 'a';
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* this page only / 이 페이지만 */ }
+    apply();
+  };
+  globalThis.hmTheme = { get, set, dark, skin, setSkin, SKINS };
+  { const q = new URLSearchParams(location.search).get('skin'); if (SKINS.includes(q) && q !== skin()) setSkin(q); }   // ?skin=g, to look at one / 하나 보려고
   apply();
   addEventListener('storage', e => { if (e.key === KEY) apply(); });   // another office page changed it / 다른 사무실 페이지가 바꿨다
   mq.addEventListener('change', apply);

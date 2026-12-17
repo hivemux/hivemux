@@ -56,7 +56,7 @@ code, .mono { font-size: 12px; }
 /* ── the frame: a thin rail at the left, the page beside it (share/office/shell.js builds it) / 틀: 왼쪽 얇은 막대 + 페이지 ── */
 html:not(.hm-shell) body { visibility: hidden; }       /* nothing is drawn in the old frame first / 옛 틀로 먼저 그려지지 않게 */
 .hm-frame { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: calc(100vh / var(--zoom, 1)); height: 100%; }
-.rail { position: sticky; top: 0; height: calc(100vh / var(--zoom, 1)); display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--soft); border-right: 1px solid var(--line); min-width: 0; overflow: auto; }
+.rail { position: sticky; top: 0; height: calc(100vh / var(--zoom, 1)); display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--rail-bg, var(--soft)); border-right: 1px solid var(--line); min-width: 0; overflow: auto; }
 .rail .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 12px; font: 650 14px var(--f-mono); letter-spacing: -.01em; color: var(--fg); }
 .rail .brand img { width: 20px; height: 20px; }
 .rail .picker { display: block; margin: 0 0 10px; }
