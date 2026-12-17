@@ -154,9 +154,13 @@ restore() {
     # 역할 표시를 칸에 먼저 되돌린다: 다시 뜬 tmux 는 그것을 잃었고, 역할 옵션은 그것에서 나온다
     [ -n "$role" ] && "$TMUX_BIN" set -p -t "$target" @hivemux-role "$role"
     printf '%s\t%s\n' "$key" "$(date +%s)" >> "$OWED"
-    "$HM_BIN/hivemux-resume" "$target" "$sid" "$cwd" "$LOG"
+    # a few at a time: each one spent 2-5 s alone (ps, transcript and folder lookups), ~60 panes took 3 minutes in a row
+    # 몇 개씩 동시에: 하나가 혼자 2-5초 (ps, 대화 기록, 폴더 찾기), 60칸이 차례로 3분
+    while [ "$(jobs -rp | wc -l)" -ge "${HIVEMUX_RESTORE_JOBS:-6}" ]; do sleep 0.2; done
+    "$HM_BIN/hivemux-resume" "$target" "$sid" "$cwd" "$LOG" </dev/null &
     log "resume $target -> $sid ($cwd)"
   done < <(tr '\t' '\037' < "$MAP")
+  wait
 }
 
 case "$1" in
