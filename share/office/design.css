@@ -153,8 +153,6 @@ body #toast { left: auto; right: 24px; bottom: 24px; transform: none; max-width:
 #p-roles .ctxline { font-size: 11px; }
 
 /* with the rail the page has 212px less: the three columns of Progress become two earlier / 막대 때문에 페이지가 212px 좁다: 진행의 세 열이 더 일찍 둘이 된다 */
-@media (max-width: 1420px) and (min-width: 821px) { .prog { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); grid-template-areas: "roles inbox" "roles main"; } }   /* what waits for you first / 나를 기다리는 것이 먼저 */
-@media (max-width: 980px) and (min-width: 821px) { .prog { grid-template-columns: minmax(0, 1fr); grid-template-areas: "inbox" "main" "roles"; } }
 
 /* ── Docs: the filter chips are a light row of pills (the rail picks the project), the files a list with small buttons / 문서: 필터는 가벼운 알약 줄 (프로젝트는 막대가 고른다), 파일은 작은 단추의 목록 ── */
 #accs.seg { background: none; padding: 0; gap: 6px; flex-wrap: wrap; border-radius: 0; }
