@@ -837,8 +837,8 @@ function render() {
 function drawTop() {
   const t = team();
   if (!t) { put('#chips', ''); put('#topact', ''); return; }
-  const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length;
-  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span>` : '');
+  const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => r.running && kOf(r) !== 'run' && kOf(r) !== 'wait').length;
+  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
 }
