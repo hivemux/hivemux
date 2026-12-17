@@ -1645,6 +1645,17 @@ def protected_sids(team_rows=False):
                 if team_rows:
                     keep.add(p[1])
         keep |= set(last.values())
+        # the team's own hand-off notes of the last 7 days name the conversations they build on
+        # 팀 자신의 최근 7일 인수인계 글이 기대는 대화
+        ho = os.path.join(team_dir(folder), "handoff")
+        try:
+            for e in os.scandir(ho):
+                if e.name.endswith(".md") and e.is_file() and time.time() - e.stat().st_mtime < 7 * 86400 and e.stat().st_size < 1 << 20:
+                    keep |= set(SID_RE.findall(_text(e.path) or ""))
+        except FileNotFoundError:
+            pass
+        except OSError as ex:
+            return None, f"{ho}: {ex}"
     return keep, ""
 
 

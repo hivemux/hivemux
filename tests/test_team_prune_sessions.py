@@ -171,6 +171,12 @@ class Protect(Base):
         T.prune_sessions("p")
         self.assertIn(sid(11) + ".jsonl", self.left())
 
+    def test_conversation_named_in_the_teams_own_handoff_note_stays(self):
+        os.makedirs(os.path.join(self.folder, ".hivemux", "handoff"), exist_ok=True)
+        open(os.path.join(self.folder, ".hivemux", "handoff", "core.md"), "w").write(f"predecessor {sid(11)}\n")
+        T.prune_sessions("p")
+        self.assertIn(sid(11) + ".jsonl", self.left())
+
     def test_protection_lapses_and_the_next_prune_removes_it(self):
         # kept while a pane holds it or it is to be resumed; once that ends, it goes like any other
         # 칸이 잡고 있거나 이어 갈 동안은 남고, 그것이 끝나면 다른 것처럼 지워진다
