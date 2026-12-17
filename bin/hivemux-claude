@@ -52,7 +52,9 @@ chosen="${name:-default}"
 fb=""; [ -n "$sess" ] && fb="$(awk -F '\t' -v s="$sess" '$1 == s { print $2; exit }' "$DATA/account-fallback-projects" 2>/dev/null)"
 [ -n "$fb" ] || fb="$(cat "$DATA/account-fallback" 2>/dev/null)"
 [ "$fb" = off ] && fb=""
-if [ -n "$fb" ] && [ "$fb" != "${name:-default}" ] && grep -q '[^[:space:]]' "$DATA/accounts/$fb/api-key" 2>/dev/null &&
+# same rule as can_fall_back_to (bin/hivemux-account): a login account or the default one too, not only a key account;
+# it once needed an api-key, so a subscription fallback never took effect and every switch restarted those panes again
+if [ -n "$fb" ] && [ "$fb" != "${name:-default}" ] && { [ "$fb" = default ] || [ -d "$DATA/accounts/$fb" ]; } &&
   awk -F '\t' -v a="${name:-default}" -v now="$(date +%s)" '$1 == a && $2 > now { f = 1 } END { exit !f }' \
     "$DATA/account-limited" 2>/dev/null; then name="$fb"; fi
 if [ -n "$name" ] && [ "$name" != default ] && [ -d "$DATA/accounts/$name" ]; then export CLAUDE_CONFIG_DIR="$DATA/accounts/$name"

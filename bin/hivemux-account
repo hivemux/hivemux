@@ -1009,7 +1009,7 @@ def choice(name, session=None):
     return g, proj
 
 
-def restart(now=True):
+def restart(now=True, session=None):
     """Mark the Claudes on another account than their project's now and let the watcher restart them, even on a
     screen (you just chose this), also those stopped by a rate limit; returns how many. now=False: once they are
     off the screens and not working (a limit reset), also stopped by an API error
@@ -1017,6 +1017,8 @@ def restart(now=True):
     고른 것이므로), 한도에 걸려 멈춘 것도. 몇 개인지 돌려준다. now=False: 화면에 없고 일하지 않을 때 (한도가 풀림).
     API 오류로 멈춘 것도"""
     moved = movers(*chosen())
+    if session:     # a switch for one project moves that project's Claudes only, not every other one that is off its account
+        moved = [(p, s) for p, s in moved if s == session]
     # one writing down its work before it moves (early) waits for it, unless you chose the account just now
     # 옮기기 전에 일을 적는 중인 것 (early) 은 그것을 기다린다. 방금 계정을 고른 것이면 기다리지 않는다
     if now:
@@ -1046,7 +1048,7 @@ def use(name, session=None):
     with choices_lock():
         save(*choice(name, session))
     env()
-    return restart()
+    return restart(session=session)
 
 
 def remove(name):
@@ -1503,7 +1505,7 @@ def ui(session):
                 # first say how many Claudes restart: switching all projects restarted every one of them
                 # 먼저 몇 개가 다시 시작되는지 묻는다: 모든 프로젝트를 바꾸면 전부 다시 시작했다
                 moved = busy(out, fd, lines, tr("다시 시작할 Claude 를 살피는 중…", "Looking at the Claudes to restart…"),
-                             lambda: movers(*choice(key, session)))
+                             lambda: [m for m in movers(*choice(key, session)) if not session or m[1] == session])
                 if moved:
                     asking, pick = (key, len(moved), sorted({s for _, s in moved})), 0
                     continue

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.125 — 2026-12-17
+
+- Switching one project's account restarts that project's Claudes only, not every Claude that is off its account.
+- A Claude whose account is at its limit now really starts on the subscription it falls back to; before, only an API key account was
+  taken, so those Claudes stayed on the limited account and every switch restarted them again.
+
 ## 0.1.124 — 2026-12-16
 
 - The Board tab's "answers to your questions" fills on its own: what you type in the lead's window and the lead's answer are kept

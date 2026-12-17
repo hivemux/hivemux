@@ -42,3 +42,17 @@ class FallbackToSubscription(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LauncherAgreesWithEffective(unittest.TestCase):
+    """bin/hivemux-claude must start a Claude on the subscription fallback that effective() names, or the pane stays
+    'off its account' and every switch restarts it again."""
+
+    def test_launcher_accepts_a_login_account_as_fallback(self):
+        src = open(os.path.join(BIN, "hivemux-claude")).read()
+        self.assertNotIn('accounts/$fb/api-key', src)
+        self.assertIn('-d "$DATA/accounts/$fb"', src)
+
+    def test_a_switch_for_one_project_moves_only_its_claudes(self):
+        src = open(os.path.join(BIN, "hivemux-account")).read()
+        self.assertIn("return restart(session=session)", src)
