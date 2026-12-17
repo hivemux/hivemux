@@ -1993,7 +1993,7 @@ function drawReport() {
     ? `<p>${R.handoffs.slice(0, 6).map(h => `${hm(h.at)} ${esc(h.fromName)} → ${esc(h.toName)}: ${esc(h.text)}`).join('<br>')}${R.handoffs.length > 6 ? '<br>…' : ''}</p>`
     : `<p>${tr('이 날의 업무 전달 기록이 없습니다.', 'No hand-offs were recorded on this day.')}</p>`;
   $('#main').innerHTML = `
-  <div class="rrow">
+  <div class="rrow one">
     <section class="col" aria-labelledby="h-day">${sec('h-day', tr('하루 요약', 'The day'), `${esc(R.team)} · ${hm(R.start)} – ${hm(R.end)} · ${tr(`역할 ${roles.length}`, `${roles.length} roles`)}`)}
       <div class="card day">
         <div class="dayh"><div class="nav"><button class="btn sq noprint" type="button" id="prev" aria-label="${tr('이전 날', 'Previous day')}" ${R.first && R.date <= R.first ? 'disabled' : ''}>‹</button><h2>${esc(title)}${R.today ? ` <span class="tag honey">${tr('오늘', 'Today')}</span>` : ''}</h2><button class="btn sq noprint" type="button" id="next" aria-label="${tr('다음 날', 'Next day')}" ${R.today ? 'disabled' : ''}>›</button></div>
