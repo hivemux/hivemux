@@ -369,7 +369,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .dp .dst.run .dbar i { background: var(--run-solid); background-image: linear-gradient(90deg, rgba(255,255,255,.35) 0 8px, transparent 8px 16px); background-size: 16px 100%; animation: dpmv 1s linear infinite; }
 .dp .dst.fail .dbar i { background: var(--alert); }
 @keyframes dpmv { to { background-position: 16px 0; } }
-@media (prefers-reduced-motion: reduce) { .dp .dst.run .dbar i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dp .dst.run .dbar i { animation: none; background-image: none; } }
 .dp .dsl { font-size: 12px; font-weight: 700; margin-top: 5px; overflow-wrap: anywhere; } .dp .dss { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .dp .dst.wait .dsl, .dp .dst.todo .dsl { color: var(--muted); font-weight: 500; }
 .dp .dits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -1550,14 +1550,17 @@ function dpState(sts, r) {
 const staleDeploy = (r, state) => !['done', 'closed'].includes(state[0]) && Date.now() / 1000 - r.at > 3 * 86400;
 function deployCards(dep) {
   const laneNames = []; dep.releases.forEach(r => { if (!laneNames.includes(r.lane)) laneNames.push(r.lane); });
+  Object.keys(dep.lanes || {}).forEach(n => { if (!laneNames.includes(n)) laneNames.push(n); });
   return laneNames.map(name => {
     const lane = { stages: (dep.lanes[name] || {}).stages || Object.keys(DP_NAMES) };
     const rels = dep.releases.filter(r => r.lane === name).sort((a, b) => b.start - a.start)
       .map(r => { const sts = dpStages(lane, r); return { r, sts, state: dpState(sts, r) }; });
     const lastDone = rels.findIndex(x => x.state[0] === 'done' || x.state[0] === 'closed');
-    const cards = (lastDone < 0 ? rels.slice(0, 4) : rels.slice(0, lastDone + 1)), hist = rels.filter(x => !cards.includes(x)).reverse();
+    const cards = (lastDone < 0 ? rels : rels.slice(0, lastDone + 1)).slice(0, 4), hist = rels.filter(x => !cards.includes(x)).reverse();
+    if (!rels.length) return `<div class="dlane"><h3>${esc(name)}</h3><div class="muted small">${tr('아직 배포 기록이 없습니다', 'No release yet')}</div></div>`;
     return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel">
       <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+      ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"><div class="dbar"><i style="width:${Math.round(x.w * 100)}%"></i></div><div class="dsl">${esc(dpName(x.k))}</div><div class="dss">${esc(x.sub)}</div></div>`).join('')}</div>
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
       ${hist.length ? `<div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
