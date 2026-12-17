@@ -1556,9 +1556,10 @@ def local_team_state(project):
     projects, where = [], teams.folders()
     for name in tmux("list-sessions", "-F", "#{session_name}").splitlines():
         folder = where.get(name, "") if name else ""
-        if name and folder and not (name == "0" and tmux("show", "-gqv", "@hivemux-starting").strip()):
-            projects.append({"name": name, "folder": folder, "team": os.path.isfile(os.path.join(folder, ".hivemux", "team.toml"))})
-    marks = Handler.exts.marks_for([p["folder"] for p in projects]) if Handler.exts else {}
+        # a session whose folder is unknown (only home shells) still shows, with no team and no marks
+        if name and not (name == "0" and tmux("show", "-gqv", "@hivemux-starting").strip()):
+            projects.append({"name": name, "folder": folder, "team": bool(folder) and os.path.isfile(os.path.join(folder, ".hivemux", "team.toml"))})
+    marks = Handler.exts.marks_for([p["folder"] for p in projects if p["folder"]]) if Handler.exts else {}
     for p in projects:
         p["marks"] = marks.get(p["folder"], [])
     out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}

@@ -166,6 +166,11 @@ class Protect(Base):
         T.prune_sessions("p")                       # again: no second "kept" line / 다시: 두 번째 줄은 없다
         self.assertEqual(len([r for r in log_rows(os.environ["XDG_DATA_HOME"]) if r[1] == "kept"]), 5)
 
+    def test_conversation_named_in_a_recent_handoff_note_stays(self):
+        self.data("handoff/" + sid(13) + ".notes.md", f"built on {sid(11)} earlier\n")
+        T.prune_sessions("p")
+        self.assertIn(sid(11) + ".jsonl", self.left())
+
     def test_protection_lapses_and_the_next_prune_removes_it(self):
         # kept while a pane holds it or it is to be resumed; once that ends, it goes like any other
         # 칸이 잡고 있거나 이어 갈 동안은 남고, 그것이 끝나면 다른 것처럼 지워진다
