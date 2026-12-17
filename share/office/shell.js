@@ -129,11 +129,13 @@
     const old = document.querySelector('.hm-fsmenu'); if (old) { old.remove(); return; }
     const names = [[0.9, '작게', 'Small'], [1, '보통', 'Normal'], [1.12, '크게', 'Large'], [1.25, '더 크게', 'Larger'], [1.4, '가장 크게', 'Largest']];
     const m = document.createElement('div'); m.className = 'hm-fsmenu'; m.setAttribute('role', 'menu');
-    const draw = () => { m.innerHTML = names.map(([v, ko, en]) => `<button type="button" role="menuitemradio" aria-checked="${hmScale.get() === v}" data-v="${v}"><span>${tr(ko, en)}</span><i>${Math.round(v * 100)}%</i></button>`).join(''); };
+    const skins = { a: ['종이와 먹', 'Paper and ink'], b: ['관제실', 'Control room'], c: ['대시보드', 'Dashboard'], d: ['벌집', 'Hive'], g: ['칸반', 'Kanban'] };
+    const draw = () => { m.innerHTML = `<div class="hm-fsh">${tr('글자 크기', 'Text size')}</div>` + names.map(([v, ko, en]) => `<button type="button" role="menuitemradio" aria-checked="${hmScale.get() === v}" data-v="${v}"><span>${tr(ko, en)}</span><i>${Math.round(v * 100)}%</i></button>`).join('')
+      + `<div class="hm-fsh">${tr('테마', 'Theme')}</div>` + hmTheme.SKINS.map(k => `<button type="button" role="menuitemradio" aria-checked="${hmTheme.skin() === k}" data-k="${k}"><span>${tr(...skins[k])}</span><i>${k.toUpperCase()}</i></button>`).join(''); };
     draw(); document.body.append(m); hmScale.dress(m);
     const r = btn.getBoundingClientRect(), z = hmScale.get();
     m.style.left = Math.max(8, r.left / z) + 'px'; m.style.bottom = Math.max(8, (innerHeight - r.top) / z + 6) + 'px';
-    m.onclick = e => { const b = e.target.closest('[data-v]'); if (b) { hmScale.set(+b.dataset.v); m.remove(); } };
+    m.onclick = e => { const b = e.target.closest('[data-v]'), k = e.target.closest('[data-k]'); if (b) { hmScale.set(+b.dataset.v); m.remove(); } else if (k) { hmTheme.setSkin(k.dataset.k); draw(); } };
     const away = e => { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('mousedown', away, true); } };
     document.addEventListener('mousedown', away, true);
     addEventListener('keydown', e => { if (e.key === 'Escape') m.remove(); }, { once: true });
