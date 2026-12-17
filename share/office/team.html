@@ -1093,11 +1093,11 @@ function renderStart(m) {
     </article>`).join('');
   m.className = 'cols start';
   m.innerHTML = `
-    <section class="col" aria-labelledby="h-tpl"><h2 class="sec" id="h-tpl">${tr('템플릿에서 시작', 'Start from a template')}<em>${tr('이 프로젝트의 .hivemux/ 로 복사됩니다', "Copied into this project's .hivemux/")}</em></h2>
+    <section class="col" aria-labelledby="h-tpl"><h2 class="sec" id="h-tpl">${tr('템플릿에서 시작', 'Start from a template')}</h2>
       <div class="tgrid">${cards}
         <article class="card tpl empty"><div><h3>${tr('빈 팀', 'Empty team')}</h3><p>${tr('역할을 하나씩 직접 추가합니다.', 'Add roles one at a time.')}</p></div>
           <button class="btn" type="button" data-act="use" data-id="empty">${tr('빈 팀으로 시작', 'Start empty')}</button></article></div>
-      <p class="foot">${tr('템플릿을 수정해도 원래 템플릿은 그대로 유지됩니다.', 'Editing the team leaves the template as it was.')}</p>
+      <p class="foot">${tr('템플릿은 이 프로젝트의 .hivemux/ 로 복사되며, 수정해도 원래 템플릿은 그대로 유지됩니다.', "The template is copied into this project's .hivemux/; editing the team leaves the original as it was.")}</p>
     </section>
     <aside class="col" aria-labelledby="h-help"><h2 class="sec" id="h-help">${tr('추천받기', 'Get help choosing')}</h2>
       <div class="card offer">
