@@ -9,6 +9,7 @@ RESUME = os.path.join(HERE, "..", "bin", "hivemux-resume")
 # A fake tmux: typed keys are recorded, nothing else answers
 FAKE_TMUX = r'''#!/bin/bash
 case "$1" in
+  display|display-message) case "$*" in *pane_current_command*) echo zsh ;; esac ;;
   send-keys) shift; printf '%s\n' "$*" >> "$FAKE_DIR/typed" ;;
 esac
 exit 0
