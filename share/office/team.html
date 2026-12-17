@@ -461,6 +461,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .tlist .lt { display: flex; flex-direction: column; min-width: 0; } .tlist .lt b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tlist .bempty, .tlist .tkeys { padding: 14px 16px; } .tkeys { border-top: 1px solid var(--edge); display: flex; gap: 12px; }
 .tfilter { align-self: flex-start; } .tfilter > * { min-width: 84px; }
+@media (max-width: 520px) { .tfilter { max-width: 100%; flex-wrap: wrap; } .tfilter > * { min-width: 0; flex: 1 1 auto; } }
 .qmain { font-size: 18px; line-height: 1.5; }
 .qtitle { margin: 0; font-size: 20px; line-height: 1.4; }
 .iacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

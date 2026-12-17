@@ -332,3 +332,14 @@ html.hm-scrolled .hdr .tab { min-height: 30px; }
 @media (prefers-reduced-motion: reduce) { .hdr *, .hdr { transition: none !important; } }
 
 .hdrpad { height: 0; flex: none; }
+
+/* ── small screens: the header strip wraps, the AI panel and an extension's page stop above the bottom tab bar / 작은 화면: 머리글 줄은 줄바꿈, AI 패널과 확장 페이지는 아래 탭 막대 위에서 끝난다 ── */
+@media (max-width: 767px) {
+  .toprow { flex-wrap: wrap; }
+  .toprow .strip { flex: 1 1 auto; padding: 8px 12px 0; flex-wrap: wrap; justify-content: flex-start; }
+  .aipanel { bottom: 66px; }
+  html.hm-ext .hm-frame { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
+  html.hm-ext .rail { zoom: 1; height: 56px; }
+  html.hm-ext #frame { height: calc((100vh - 58px) / var(--zoom, 1)); }
+  html.hm-ext .content { height: calc(100vh - 58px); }
+}
