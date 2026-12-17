@@ -24,6 +24,14 @@ class FolderOf(unittest.TestCase):
         self.assertEqual(T.folder_of("appcon", rows), "")
         self.assertEqual(T.folder_of("other-project", [["other-project", "", other, "1", "1", "", "", "", home]]), other)
 
+    def test_unknown_folder_has_no_team_dir_in_the_cwd(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".hivemux")); open(os.path.join(d, ".hivemux", "team.toml"), "w").write("")
+        old = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, old)
+        self.assertFalse(os.path.isfile(os.path.join(T.team_dir(""), "team.toml")))
+        self.assertIsNone(T.find_team(""))   # root, not the cwd
+
 
 if __name__ == "__main__":
     unittest.main()

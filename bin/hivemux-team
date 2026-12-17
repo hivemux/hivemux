@@ -862,7 +862,8 @@ def folders():
 
 
 def team_dir(folder):
-    return os.path.join(folder, ".hivemux")
+    # an unknown folder ("") must not mean the process's own cwd: a path that never exists / 모르는 폴더는 cwd 가 아니다
+    return os.path.join(folder or "/dev/null", ".hivemux")
 
 
 # ── role files follow their template (hivemux 3-way) / 역할 파일이 템플릿을 따라간다 (3-way) ─────────────────
