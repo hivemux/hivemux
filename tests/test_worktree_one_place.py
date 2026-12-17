@@ -80,6 +80,28 @@ class OnePlace(unittest.TestCase):
         finally:
             p.kill()
 
+    def test_done_through_the_old_link_removes_the_link_too(self):
+        old = os.path.join(self.data, "hivemux", "worktrees", "myproj", "gone")
+        os.makedirs(os.path.dirname(old))
+        sh("git", "worktree", "add", "-q", "-b", "wt/gone", old, cwd=self.repo)
+        self.assertEqual(self.run_wt("noindex").returncode, 0)
+        self.assertTrue(os.path.islink(old))
+        r = self.run_wt("done", old)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.lexists(old), "dangling link left")
+        self.assertFalse(os.path.exists(os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj", "gone")))
+
+    def test_noindex_work_exit_code_tells_a_failed_move(self):
+        hm = os.path.join(self.repo, ".hivemux")
+        os.makedirs(os.path.join(hm, "work"))
+        os.chmod(hm, 0o500)                         # cannot rename inside it
+        try:
+            self.assertEqual(self.run_wt("noindex-work", self.repo).returncode, 1)
+        finally:
+            os.chmod(hm, 0o700)
+        self.assertEqual(self.run_wt("noindex-work", self.repo).returncode, 0)
+        self.assertEqual(self.run_wt("noindex-work", self.repo).returncode, 0)          # already a link: nothing to do
+
     def test_a_team_role_worktree_is_never_swept(self):
         old = os.path.join(self.repo, ".hivemux", "worktrees", "dev")
         sh("git", "worktree", "add", "-q", "-b", "team/dev", old, cwd=self.repo)

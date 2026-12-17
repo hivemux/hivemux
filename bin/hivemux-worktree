@@ -582,8 +582,8 @@ def cmd_scratch(args, js):
 
 def noindex_work(folder):
     """<folder>/.hivemux/work -> work.noindex with a link left at the old name (Spotlight skips *.noindex; paths in notes keep
-    working). A rename: files already open stay valid. Nothing when it is a link already, or work.noindex is in the way.
-    True when it moved / 옛 이름에 링크를 남겨 work.noindex 로 (Spotlight 가 *.noindex 를 건너뜀)"""
+    working). A rename: files already open stay valid. True when it moved, False when there was nothing to do (a link
+    already, no work folder, work.noindex in the way), None when the move failed / 옛 이름에 링크를 남겨 work.noindex 로"""
     old = os.path.join(folder, ".hivemux", "work")
     new = old + ".noindex"
     if os.path.islink(old) or not os.path.isdir(old) or os.path.exists(new):
@@ -591,12 +591,12 @@ def noindex_work(folder):
     try:
         os.rename(old, new)
     except OSError:
-        return False
+        return None
     try:
         os.symlink("work.noindex", old)
     except OSError:
         os.rename(new, old)                     # no link, no move / 링크를 못 걸면 되돌린다
-        return False
+        return None
     return True
 
 
@@ -647,7 +647,7 @@ def cmd_noindex(args):
             print(tr("옮김: ", "moved: ") + f"{path} -> {dest}")
     works = 0
     for main in mains:
-        works += noindex_work(main)
+        works += noindex_work(main) is True
     print(tr(f"워크트리 {moved}개, 작업 폴더 {works}개 옮겼습니다 (두었음 {kept})", f"{moved} worktrees and {works} work folders moved ({kept} left)"))
     return 0
 
@@ -682,7 +682,17 @@ def main(argv):
             print(tr("지우지 않았습니다: ", "Not removed: ") + "; ".join(st["why"]))
             return 1
         os.chdir(HOME)
+        links = [os.path.join(r, x, y) for r in ROOTS if os.path.isdir(r) for x in os.listdir(r) if os.path.isdir(os.path.join(r, x))
+                 for y in os.listdir(os.path.join(r, x))]
+        links = [l for l in links if os.path.islink(l) and os.path.realpath(l) == d]
+        if args and os.path.islink(args[0]) and os.path.realpath(args[0]) == d:
+            links.append(args[0])
         ok, what = remove(d)
+        for l in links if ok else []:
+            try:
+                os.remove(l)                    # the link `noindex` left at the old path would dangle / noindex 가 옛 경로에 둔 링크
+            except OSError:
+                pass
         print((tr("지웠습니다: ", "Removed: ") + d) if ok else (tr("지우지 못했습니다: ", "Could not remove: ") + what))
         if ok:
             log(os.path.dirname(os.path.dirname(d)) if "/worktrees/" in d else HOME, f"removed\t{d}\t{what}")
