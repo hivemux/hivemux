@@ -218,8 +218,9 @@ the work out, and the roles pass what they finish down the flow.
   (pid, command, port, the role that started it, how long). A server a Claude
   started and left, with no Claude in its pane and idle an hour, is stopped
   (`hivemux reap servers` lists them); one whose role is still there gets one
-  message instead. A lead's servers and any whose port or pid a role's notes name
-  are left alone.
+  message instead. A lead's servers, any whose pid any team's current notes (or a hand-off
+  note under 7 days old) name, and any whose port its own project's notes name are
+  left alone; hivemux's own programs are never stopped.
 - **The day's report.** The **Report** tab of the team page (or `hivemux team
   report`): time worked, hand-offs, tasks done, tokens and diets; a timeline of
   who worked and waited when, with the hand-offs as arrows between roles; where
@@ -796,7 +797,7 @@ the item is picked, or `window:<command>` to open it in a new window of the proj
 Extensions are asked all at once and get half a second; one that is slower, missing, failing or prints anything
 else adds nothing, and the menu opens as it would without it.
 The office's project picker has the same menu: right-click a project (in the list, or the current one) and the same items
-appear, asked when it opens; a `url:<command>` item prints an address that the office opens in a new tab.
+appear, asked when it opens (there an extension gets one second); a `url:<command>` item prints an address that the office opens in a new tab.
 
 A mark an extension puts beside a project in the office (`marks`: `{folder, label}`) may also carry the project's repository
 `id`: then it goes to the project whose repository has that id, wherever its folder is (a renamed or moved folder is the same
