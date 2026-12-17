@@ -123,7 +123,7 @@ restore() {
   if [ "$("$TMUX_BIN" show -gqv @hivemux-ready 2>/dev/null)" = 1 ] && [ -z "$HIVEMUX_FORCE_RESTORE" ]; then
     log "restore skipped (server already running)"; exit 0
   fi
-  local target sid cwd via role cmd win p key
+  local target sid cwd via role cmd win p key pid claimed=" "
   [ -f "$OWED" ] || : > "$OWED"
   # a tab is whitespace to read, so two in a row (an empty cwd) were one and the launcher went into cwd: read by
   # a separator that is not / 탭은 read 에게 공백이라 둘이 이어지면 (빈 cwd) 하나가 되어 실행기가 cwd 로 갔다:
@@ -139,12 +139,15 @@ restore() {
       win="${target%.*}"
       p="$("$TMUX_BIN" list-panes -t "$win" -F '#{pane_id} #{pane_title} #{pane_current_command}' 2>/dev/null |
            awk '$2 != "hivemux-sidebar" && $NF ~ /^-?(zsh|bash|fish|sh|dash)$/ { print $1 }')"
-      if [ "$(printf '%s\n' "$p" | grep -c .)" = 1 ]; then target="$p"; cmd=zsh
+      # one a resume already took this run is not idle any more, though it still shows a shell (resumes run in the background)
+      # 이번 복원에서 이미 이력서가 가져간 칸은 아직 셸로 보여도 놀지 않는다 (복원은 뒤에서 돈다)
+      if [ "$(printf '%s\n' "$p" | grep -c .)" = 1 ] && [[ "$claimed" != *" $p "* ]]; then target="$p"; cmd=zsh
       else log "skip $target: pane missing"; continue; fi; }
     case "$cmd" in
       zsh|bash|fish|sh|dash|tcsh|ksh|login|-zsh|-bash|-fish|-sh|-dash|-tcsh|-ksh|cat) ;;   # the shells the other scripts know (SHELLS), and cat / 다른 스크립트가 아는 셸 (SHELLS) 과 cat
       *) log "skip $target: busy ($cmd)"; continue ;;
     esac
+    pid="$("$TMUX_BIN" display-message -p -t "$target" '#{pane_id}' 2>/dev/null)"; [ -n "$pid" ] && claimed="$claimed$pid "
     [ -d "$cwd" ] || cwd=""
     # started through a wrapper: bin/hivemux-claude runs it again / 래퍼로 시작함: bin/hivemux-claude 가 그것을 다시 실행한다
     [ -n "$via" ] && "$TMUX_BIN" set -p -t "$target" @claude_launch "$via"

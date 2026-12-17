@@ -15,8 +15,8 @@ case "$1" in
     esac ;;
   display-message|display)
     case "$*" in
-      *pane_current_command*) [ -e "$d/missing" ] && case "$*" in *"main:0.5"*) exit 1 ;; esac; cat "$d/cmd" 2>/dev/null || echo zsh ;;
-      *pane_id*) [ -e "$d/gone" ] && exit 1; echo %9 ;;
+      *pane_current_command*) [ -e "$d/missing" ] && case "$*" in *"main:0.5"*|*"main:0.6"*) exit 1 ;; esac; cat "$d/cmd" 2>/dev/null || echo zsh ;;
+      *pane_id*) [ -e "$d/gone" ] && exit 1; case "$*" in *"-t %"*) a="$*"; echo "${a##*-t }" | cut -d' ' -f1 ;; *) echo %9 ;; esac ;;
       *) echo 4242 ;;
     esac ;;
   send-keys) shift; printf '%s\n' "$*" >> "$d/typed" ;;
@@ -106,6 +106,14 @@ class Restore(unittest.TestCase):
         e.w("missing", ""); e.w("window", "%7 hivemux-sidebar dash\n%8 esteban@host:~ zsh\n")
         e.run("restore")
         self.assertIn("-t %8", e.read("typed"))
+
+    def test_two_moved_entries_do_not_share_the_windows_one_idle_shell(self):
+        e = Env(self)
+        e.w("live", "main:0.5\tsidA\t/work\t\t\nmain:0.6\tsidB\t/work\t\t\n")
+        e.run("save"); e.w("live", "")
+        e.w("missing", ""); e.w("window", "%7 hivemux-sidebar dash\n%8 esteban@host:~ zsh\n")
+        e.run("restore")
+        self.assertEqual(e.read("typed").count("-t %8"), 1)
 
     def test_a_tiny_snapshot_does_not_replace_the_last_good_one(self):
         e = Env(self)
