@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.126 — 2026-12-17
 
 - Team queue (`[queue]` in `team.toml`, `hivemux team queue`): roles run only the tests related to their change and submit; hivemux stacks pieces, runs the full suite once at the tip, ships a batch, runs each piece's checks when the build is live, and tells only the role a result is about.
 - Messages between roles are files first (`hivemux team send <role> <text> [--fyi]`): typed when the role rests, again only after it rested without taking one. Claude Code's own messages to another session are checked the same way and retyped if not delivered.
