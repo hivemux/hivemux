@@ -714,7 +714,7 @@ const fill = r => { const at = r.diet.at * 1000, f = r.ctx / Math.max(1, at); re
 function toast(msg) {
   if (!msg) return;
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 3200);
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 3000);
 }
 async function post(path, body) {
   try {
