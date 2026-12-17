@@ -1434,7 +1434,7 @@ def note_brief(path):
     if not now and not nxt:
         now, nxt = (secs + [None, None])[:2]
     body = lambda s: "\n".join(s[2]).strip()[:1500] if s else ""
-    return {"now": body(now), "next": body(nxt), "at": at}
+    return {"now": body(now), "next": body(nxt), "at": at, "full": _read(path).strip()[:8000]}
 
 
 def board_of(folder):

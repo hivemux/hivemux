@@ -460,6 +460,12 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .broles .lbl { font-size: 12px; color: var(--muted); margin-top: 6px; font-weight: 700; }
 .broles .md { max-height: 220px; overflow: auto; }
 .broles .card.stale { opacity: .6; }
+.broles .card.clk { cursor: pointer; } .broles .card.clk:hover { border-color: var(--accent); }
+.ndrawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.18); z-index: 60; display: flex; flex-direction: column; }
+.ndrawer[hidden] { display: none; }
+.ndrawer header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.ndrawer header time { margin-left: auto; font-size: 12px; color: var(--muted); }
+.ndrawer .nb { padding: 14px 16px; overflow: auto; flex: 1; }
 .bempty { padding: 14px 16px; color: var(--muted); font-size: 14px; }
 
 /* ── the report tab / 리포트 탭 ── */
@@ -1590,7 +1596,7 @@ function boardLive(t) {
     : `<div class="card bempty">${tr('리드가 아직 상황판을 쓰지 않았습니다. 리드가 새로 시작하면 .hivemux/board.md 에 상황판을 씁니다.', 'The lead has not written its board yet. After its next fresh start it keeps one in .hivemux/board.md.')}</div>`);
   put('#b-roles', flowOf(t).map(r => {
     const n = r.notes, k = kOf(r), old = n && Date.now() / 1000 - n.at > 3 * 3600;
-    return `<div class="card${old && k !== 'run' ? ' stale' : ''}"><div class="rh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}${stateTag(r)}
+    return `<div class="card${old && k !== 'run' ? ' stale' : ''}${n ? ' clk' : ''}"${n ? ` tabindex="0" role="button" data-act="note" data-id="${esc(r.id)}"` : ''}><div class="rh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}${stateTag(r)}
       ${n ? `<time title="${tr('노트를 고친 시각', 'Notes changed')}">${when(n.at)}</time>` : ''}</div>
       ${n ? `<div class="lbl">${tr('지금 상태', 'Now')}</div><div class="md">${mdLite(n.now) || '—'}</div><div class="lbl">${tr('바로 이어 할 일', 'Next')}</div><div class="md">${mdLite(n.next) || '—'}</div>`
         : `<p class="muted small">${tr('노트가 아직 없습니다.', 'No notes yet.')}</p>`}</div>`;
@@ -2043,7 +2049,21 @@ function copyMd() {
 }
 
 // ── buttons drawn again on every poll answer here, by what they are (data-act) / 읽을 때마다 다시 그리는 버튼은 여기서 받는다 ──
+function noteDrawer(id) {
+  let d = $('#ndrawer');
+  if (!d) { d = document.createElement('aside'); d.id = 'ndrawer'; d.className = 'ndrawer'; d.setAttribute('role', 'dialog'); document.body.appendChild(d); }
+  const t = team(), r = t && flowOf(t).find(x => x.id === id);
+  if (!r || !r.notes) { d.hidden = true; return; }
+  d.setAttribute('aria-label', r.name);
+  d.innerHTML = `<header><b>${esc(r.name)}</b><time>${tr('노트를 고친 시각 ', 'Notes changed ')}${when(r.notes.at)}</time><button class="btn" type="button" data-act="noteclose" aria-label="${tr('닫기', 'Close')}">✕</button></header><div class="nb md">${mdLite(r.notes.full || '')}</div>`;
+  d.hidden = false; d.querySelector('button').focus();
+}
+document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d.hidden && e.key === 'Escape') d.hidden = true;
+  const c = e.target.closest && e.target.closest('.broles .card.clk'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); noteDrawer(c.dataset.id); } });
+document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
+  note: b => noteDrawer(b.dataset.id),
+  noteclose: () => { $('#ndrawer').hidden = true; },
   open: b => { S.sel = b.dataset.id; setTab('setup'); },
   node: b => { if (S.sel === b.dataset.id) return; S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${S.sel}"]`)?.focus(); },
   move: b => { const ids = flowOf(team()).map(r => r.id), i = ids.indexOf(S.sel), j = i + +b.dataset.d; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); },
