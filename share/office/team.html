@@ -1656,18 +1656,18 @@ function sendAnswers(ids) {
   t.append(document.createTextNode(tr(`${answers.length}개 보냅니다 · `, `Sending ${answers.length} · `)));
   const u = document.createElement('button'); u.type = 'button'; u.className = 'btn'; u.dataset.act = 'undosend'; u.textContent = tr('되돌리기', 'Undo'); t.append(u);
   t.hidden = false; clearTimeout(toast.h);
-  S.undo = { answers, h: setTimeout(flushSend, 5000) };
+  S.undo = { answers, p: P(), h: setTimeout(flushSend, 5000) };
   turnLive(team());
 }
 async function flushSend() {
   const u = S.undo; if (!u) return; S.undo = null; clearTimeout(u.h);
-  const r = await post('/team/question/answer', { ...P(), answers: u.answers });
+  const r = await post('/team/question/answer', { ...u.p, answers: u.answers });
   if (r.ok) u.answers.forEach(a => { delete S.picks[a.index]; delete S.drafts[a.index]; });
   toast(r.say || (r.ok ? tr('보냈습니다', 'Sent.') : tr('보내지 못했습니다', 'Could not send.')));
   S.bqKey = null; load();
 }
 function undoSend() { const u = S.undo; if (!u) return; clearTimeout(u.h); S.undo = null; toast(tr('보내기를 취소했습니다', 'Send cancelled.')); }
-window.addEventListener('pagehide', () => { const u = S.undo; if (u) { S.undo = null; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...P(), answers: u.answers }) }); } });
+window.addEventListener('pagehide', () => { const u = S.undo; if (u) { S.undo = null; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...u.p, answers: u.answers }) }); } });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
 function renderSetup(m) {
