@@ -60,6 +60,9 @@ done
 case "$sid" in none-*) ;; *)
   # one that is just ending (a restart ends the old one first) gets a few seconds; one in a pane (this one's own old Claude) is
   # not a holder at all / 막 끝나는 것 (다시 시작은 옛것을 먼저 끝낸다) 은 몇 초 준다. 칸 안의 것 (이 칸의 옛 Claude) 은 쥐고 있는 것이 아니다
+  # a hivemux-sdk a dead tmux left behind (parent init) never ends on its own: end it so the role comes back
+  # 죽은 tmux 가 남긴 hivemux-sdk (부모 init) 는 스스로 끝나지 않는다: 끝내서 역할이 돌아오게 한다
+  gone="$(python3 "$HM_BIN/hivemux_procs.py" end-orphans "$sid" 2>/dev/null)" && log "ended orphan hivemux-sdk $gone holding $sid"
   for _ in 1 2 3 4 5 6; do
     holder="$(python3 "$HM_BIN/hivemux_procs.py" holder "$sid" 2>/dev/null)"
     [ -n "$holder" ] || break
@@ -104,6 +107,16 @@ else
   [ -n "$name" ] || { r_="$(t show -pqv -t "$pane" @hivemux-role)"; [ -n "$r_" ] && name="$(t display -p -t "$pane" '#{session_name}')-$r_"; }
   run="$claude_cmd${name:+ -n $(printf '%q' "$name")}"; fresh=3
   log "fresh $pane: $sid has no messages$([ -n "$tr_" ] || echo " (no transcript)")"
+fi
+# only type into a shell: a pane whose Claude is still running would take the command as a message (a Claude just ending gets a few seconds)
+# 셸에만 친다: Claude 가 아직 도는 칸은 명령을 메시지로 받는다 (막 끝나는 Claude 는 몇 초 준다)
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]] && break
+  sleep 0.5
+done
+if ! [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]]; then
+  log "not typed $pane: it is not at a shell ($(t display -p -t "$pane" '#{pane_current_command}'))"
+  exit 5
 fi
 # a leading space keeps it out of the shell history (zsh hist_ignore_space, bash ignorespace)
 # 앞의 공백은 셸 기록에서 뺀다 (zsh hist_ignore_space, bash ignorespace)

@@ -58,6 +58,13 @@ def holders(sid, table=None, panes=None):
             if p not in me and re.search(r"(^|\s)--resume[= ]%s(\s|$)" % re.escape(sid), cmd) and not owner(p, table, panes)]
 
 
+def orphans(sid, table=None, panes=None):
+    """The holders that are a hivemux-sdk left behind by a dead tmux (parent is init): nothing will ever end them
+    죽은 tmux 가 남긴 hivemux-sdk (부모가 init): 아무도 끝내 주지 않는다"""
+    table = table if table is not None else procs()
+    return [p for p in holders(sid, table, panes) if table[p][0] == 1 and "hivemux-sdk" in table[p][4]]
+
+
 def decode_folder(name):
     """The folder an encoded project folder name stands for (Claude Code writes every character that is not a letter or a
     digit as "-"): found by walking the disk, since "-" could be a slash, a dot or a dash / 인코딩된 프로젝트 폴더 이름이 가리키는 폴더.
@@ -97,6 +104,15 @@ if __name__ == "__main__":
         h = holders(a[1])
         print(h[0] if h else "")
         sys.exit(0 if h else 1)
+    if len(a) == 2 and a[0] == "end-orphans":
+        gone = orphans(a[1])
+        for p in gone:
+            try:
+                os.kill(p, 15)
+            except OSError:
+                pass
+        print(" ".join(map(str, gone)))
+        sys.exit(0 if gone else 1)
     if len(a) == 2 and a[0] == "folder":
         f = transcript_folder(a[1])
         print(f)
