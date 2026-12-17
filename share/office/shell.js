@@ -184,10 +184,17 @@
     if (!items.length) { const e = document.createElement('div'); e.textContent = tr('찾는 것이 없습니다', 'Nothing found'); e.setAttribute('style', 'padding:14px 10px;color:var(--muted)'); list.append(e); }
     mark();
   }
+  let gAt = 0; const GO = { t: '/team', d: '/artifacts', o: '/' };
   addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) || e.target.isContentEditable;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(!box); }
     else if (e.key === '/' && !typing && !box) { e.preventDefault(); palette(true); }
+    else if (!typing && !box && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) {
+      // "G" then T / D / O within 1.5 s: go to Team / Docs / Office / "G" 다음 T / D / O (1.5초 안): 팀 / 문서 / 사무실
+      const k = e.key.toLowerCase();
+      if (gAt && Date.now() - gAt < 1500 && GO[k]) { gAt = 0; e.preventDefault(); location.href = GO[k]; }
+      else gAt = k === 'g' ? Date.now() : 0;
+    }
   });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
