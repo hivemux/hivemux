@@ -238,6 +238,43 @@ def sweep(apply=False, grace=GRACE, only_pane=None):
     return 0
 
 
+TMUX_SEEN = os.path.join(DATA, "reap-tmux.json")
+
+
+def watch_tmux():
+    """Records the tmux server (pid + start time). When it changed, or the old one is gone, logs the old pid, the load and
+    whether the old pid is alive: to find out why tmux dies. / tmux 서버 (pid + 시작 시각) 를 기록한다. 바뀌었거나 이전 것이
+    없어졌으면 이전 pid, 부하, 이전 pid 가 살아 있는지를 로그에 남긴다: tmux 가 왜 죽는지 찾기 위해"""
+    try:
+        a = subprocess.run(["tmux", "display-message", "-p", "#{pid}"], capture_output=True, text=True, timeout=10)
+        pid = a.stdout.strip() if not a.returncode else ""
+        start = subprocess.run(["ps", "-p", pid, "-o", "lstart="], capture_output=True, text=True).stdout.strip() if pid else ""
+    except (OSError, subprocess.SubprocessError):
+        pid = start = ""
+    try:
+        with open(TMUX_SEEN) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    now = {"pid": pid, "start": start} if pid and start else old
+    if old.get("pid") and (not pid or (pid, start) != (old.get("pid"), old.get("start"))):
+        up = alive(int(old["pid"]))
+        if pid or not up:
+            la = os.getloadavg()
+            log("tmux server %s (started %s) %s; now %s; load %.1f %.1f %.1f; old pid alive: %s"
+                % (old["pid"], old.get("start"), "replaced" if pid else "gone", pid or "none", la[0], la[1], la[2], up))
+            if not pid:
+                now = {}                                # logged once; the next server starts a new record / 한 번만 남긴다
+    if now != old:
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(TMUX_SEEN + ".tmp", "w") as f:
+                json.dump(now, f)
+            os.replace(TMUX_SEEN + ".tmp", TMUX_SEEN)
+        except OSError:
+            pass
+
+
 SERVERS = os.path.join(DATA, "reap-servers.json")
 SERVER_IDLE = int(os.environ.get("HIVEMUX_SERVER_IDLE") or 3600)
 CPU_REST = 0.3      # cpu seconds between two looks that still count as resting (a resting vite or http.server: ~0.01/min)
@@ -497,6 +534,8 @@ def main(a):
     if cmd == "servers":
         return servers(apply)
     if cmd == "auto":           # what the five-minute save runs: the sweep, and now and then the worktrees / 5분마다 저장이 돌리는 것
+        if not os.environ.get("HIVEMUX_REAP_FAKE"):
+            watch_tmux()
         sweep(True, grace)
         servers(True)
         # messages to other sessions not yet seen taken: typed again into a resting receiver (bin/hivemux_native.py)
