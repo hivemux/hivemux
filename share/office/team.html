@@ -250,6 +250,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap .strip .node, .orgwrap .strip .node.lead { flex: 1 1 200px; width: auto; }
 .orgwrap .strip .sep { display: none; }
 .orgwrap > .orgr { min-width: 0; align-self: stretch; }
+.orgwrap.closed > .orgr { display: none; } .orgwrap.closed { grid-template-columns: minmax(0, 1fr); }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
 .orgwrap .sheet3 { position: sticky; top: 8px; max-height: min(calc(100vh - 16px), 720px); overflow: auto; }
@@ -1187,7 +1188,8 @@ function drawWizard() {
 }
 $('#wizard').addEventListener('click', e => { if (e.target.id === 'wizard') $('#wizard').hidden = true; });
 $('#ask').addEventListener('click', e => { if (e.target.id === 'ask') $('#ask').hidden = true; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#wizard').hidden = true; $('#ask').hidden = true; } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.tab === 'setup' && S.sel && $('#ask').hidden && $('#wizard').hidden && !AI.open) { S.sel = ''; redraw(); }
+  if (e.key === 'Escape') { $('#wizard').hidden = true; $('#ask').hidden = true; } });
 
 // ── progress: the roles, the goal and the flow, and what waits on you / 진행: 역할, 목표와 흐름, 나를 기다리는 것 ──
 const CONTENT_STARTERS = [['○○ 주제로 검색 노출이 잘 되는 블로그 글 3편을 기획하고 첫 편을 작성해 주십시오.', 'Please plan three search-friendly posts on [topic] and write the first one.'],
@@ -1695,7 +1697,7 @@ window.addEventListener('pagehide', () => { const u = S.undo; if (u) { S.undo = 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
 function renderSetup(m) {
   const t = team();
-  if (!t.roles.some(r => r.id === S.sel)) S.sel = ((t.roles.find(r => r.lead) || t.roles[0]) || {}).id || '';
+  if (!t.roles.some(r => r.id === S.sel)) S.sel = '';
   const running = t.roles.filter(r => r.running).length, off = t.roles.length - running;
   m.className = 'setup';
   m.innerHTML = `
@@ -1709,7 +1711,7 @@ function renderSetup(m) {
           <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${k}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
     <section aria-labelledby="h-org"><h2 class="sec" id="h-org">${tr('역할', 'Roles')}<em>${tr('끌어서 순서 바꾸기 · 사이드바와 리포트에 이 순서로 보입니다', 'Drag to reorder · the sidebar and the report list them so')}</em></h2>
-      <div class="orgwrap"><div class="orgl">
+      <div class="orgwrap${S.sel ? '' : ' closed'}"><div class="orgl">
       <div class="strip" id="s-chart">${orgChart(t)}</div>
       ${S.adding ? `<form class="card addform" id="addform" style="padding:14px 16px">
           <div><input class="text name" id="addname" style="min-height:44px;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--panel);min-width:0" placeholder="${tr('새 역할 이름', 'New role name')}" aria-label="${tr('새 역할 이름', 'New role name')}">
@@ -1789,16 +1791,16 @@ function bindAdd(t) {
 
 function drawDetail() {
   const r = role(S.sel), box = $('#detail');
-  if (!r) { box.innerHTML = `<div><b>${tr('역할을 추가하십시오', 'Please add a role.')}</b><p class="muted" style="margin:0">${tr('위의 역할 추가를 누르십시오.', 'Press Add a role above.')}</p></div>`; return; }
+  if (!r) { box.innerHTML = ''; return; }
   const pre = PRE() && PRE()[r.kind], t = team(), flow = flowOf(t), at = flow.indexOf(r);
   const prov = PROV(), unused = tr(`${prov.name} 에서는 쓰지 않습니다. 설정은 남아 있어 지원하는 서비스에서 다시 쓰입니다`, `Not used on ${prov.name}. The setting is kept for a service that supports it.`);
   if (!r.uses) r.uses = { advisor: r.advisor, subagents: r.subagents };
   const seg = (key, list, cur, label) => `<div class="seg wrap" role="group" aria-label="${esc(label)}">${list.map(([v, ko, en]) => `<button type="button" data-${key}="${v}" aria-pressed="${v === cur}">${en === undefined ? ko : tr(ko, en)}</button>`).join('')}</div>`;
   const k = kOf(r);
   // three columns: the role and how it works, its model, its prompt / 세 칸: 역할과 일하는 방식, 모델, 지시문
-  box.innerHTML = `<div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span>
+  box.innerHTML = `<div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span><span class="saved" id="saved" aria-live="polite"></span>
       ${r.pane ? `<button class="btn small" type="button" id="rgo">${tr('창으로 이동', 'Go to window')}</button>` : ''}
-      ${r.running ? `<button class="btn small" type="button" id="rstop">${tr('끄기', 'Stop')}</button>` : `<button class="btn small primary" type="button" id="rstart">▶ ${tr('시작', 'Start')}</button>`}</div>
+      ${r.running ? `<button class="btn small" type="button" id="rstop">${tr('끄기', 'Stop')}</button>` : `<button class="btn small primary" type="button" id="rstart">▶ ${tr('시작', 'Start')}</button>`}<button class="btn small sq" type="button" data-act="dclose" aria-label="${tr('서랍 닫기', 'Close the drawer')}">✕</button></div>
   <div>
     <h3>${tr('기본', 'Basics')}</h3>
     <div class="subline"><span title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}">${tr('세션 이름', 'Session name')} <code>${esc(r.session)}</code></span><span class="grow"></span>
@@ -1835,7 +1837,7 @@ function drawDetail() {
         <div class="field${prov.subagents.length ? '' : ' off'}">${tr('서브에이전트 모델', 'Subagent model')}${seg('subagents', [['', '역할과 같게', 'Same as role'], ...[...new Set([...prov.subagents, ...(r.subagents ? [r.subagents] : [])])].map(x => [x, x])], r.subagents, tr('서브에이전트 모델', 'Subagent model'))}<span>${
           r.subagents && !r.uses.subagents ? unused : tr('조사·검색을 맡기는 서브에이전트. haiku 로 두면 자료 읽기가 저렴해집니다', 'Subagents it sends to research and search; haiku makes the reading cheaper.')}</span></div>
       </div>
-    <div class="acts" style="margin-top:auto"><span class="saved" id="saved" aria-live="polite"></span><button class="btn danger" type="button" id="rdel">${tr('역할 삭제', 'Delete role')}</button></div>
+    <div class="acts" style="margin-top:auto"><button class="btn danger" type="button" id="rdel">${tr('역할 삭제', 'Delete role')}</button></div>
   </div>
   <div>
     <div class="grp">
@@ -2127,7 +2129,8 @@ const ACT = {
   note: b => noteDrawer(b.dataset.id),
   noteclose: () => { $('#ndrawer').hidden = true; },
   open: b => { S.sel = b.dataset.id; setTab('setup'); },
-  node: b => { if (S.sel === b.dataset.id) return; S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${S.sel}"]`)?.focus(); },
+  dclose: () => { S.sel = ''; redraw(); },
+  node: b => { if (S.sel === b.dataset.id) { S.sel = ''; redraw(); return; } S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${S.sel}"]`)?.focus(); },
   move: b => { const ids = flowOf(team()).map(r => r.id), i = ids.indexOf(S.sel), j = i + +b.dataset.d; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); },
   goto: b => post('/goto', S.ssh ? { pane: b.dataset.pane, ssh: S.ssh } : { pane: b.dataset.pane }),
   tkind: b => { S.tkind = b.dataset.k; S.bqKey = null; turnLive(team()); },
