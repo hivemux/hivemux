@@ -122,14 +122,25 @@ def env_of(pid):
 
 
 def ports_of(pids):
-    r = run(["lsof", "-a", "-p", ",".join(map(str, pids)), "-iTCP", "-sTCP:LISTEN", "-P", "-n", "-Fpn"]) if pids else None
-    out, pid = {}, 0
-    for l in (r.stdout.splitlines() if r and r.returncode in (0, 1) else []):
-        if l.startswith("p"):
-            pid = int(l[1:] or 0)
-        elif l.startswith("n"):
-            out.setdefault(pid, set()).add(l.rsplit(":", 1)[-1])
-    return out
+    """{pid: {listening ports}}. Asks for the pids first; when that finds nothing (a slow or picky lsof, seen on a CI runner),
+    lists every listener once more after a moment and keeps the pids asked about / pid 로 먼저 묻고, 아무것도 못 찾으면 (느리거나
+    까다로운 lsof, CI 러너에서 봄) 잠시 뒤 모든 리스너를 한 번 더 받아 물은 pid 만 남긴다"""
+    if not pids:
+        return {}
+    want = set(pids)
+
+    def ask(extra, wait=0):
+        if wait:
+            time.sleep(wait)
+        r = run(["lsof", *extra, "-iTCP", "-sTCP:LISTEN", "-P", "-n", "-Fpn"], cwd="/")
+        out, pid = {}, 0
+        for l in (r.stdout.splitlines() if r and r.returncode in (0, 1) else []):
+            if l.startswith("p"):
+                pid = int(l[1:] or 0)
+            elif l.startswith("n") and pid in want:
+                out.setdefault(pid, set()).add(l.rsplit(":", 1)[-1])
+        return out
+    return ask(["-a", "-p", ",".join(map(str, pids))]) or ask(["-a"], 0.4) or ask([], 1)
 
 
 def ago(etime):
