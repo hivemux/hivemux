@@ -1698,40 +1698,9 @@ def remove_conversation(sid, keep, who, why, dry=False):
     return size
 
 
-def legacy_sessions(session, folder, roles, known):
-    """{role: [session ids]} of conversations from before sessions.tsv, found by their name "<project>-<role>" (the
-    title Claude Code keeps in the first lines), oldest first / sessions.tsv 보다 앞선 대화: 이름 "<프로젝트>-<역할>" 로 찾는다"""
-    data = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "accounts")
-    roots = [os.path.expanduser("~/.claude")] + ([e.path for e in os.scandir(data)] if os.path.isdir(data) else [])
-    enc, names, seen, found = re.sub(r"[^A-Za-z0-9-]", "-", folder), {f"{session}-{r}": r for r in roles}, set(), []
-    for root in roots:
-        pr = os.path.realpath(os.path.join(root, "projects"))
-        if pr in seen or not os.path.isdir(pr):
-            continue
-        seen.add(pr)
-        for proj in os.scandir(pr):
-            if not proj.name.startswith(enc):
-                continue
-            for f in os.scandir(proj.path):
-                if not f.name.endswith(".jsonl") or f.name[:-6] in known:
-                    continue
-                try:
-                    with open(f.path, errors="replace") as fh:
-                        head = [fh.readline() for _ in range(8)]
-                except OSError:
-                    continue
-                m = re.search(r'"(?:customTitle|agentName)":"([^"]+)"', "".join(head))
-                if m and m.group(1) in names:
-                    found.append((f.stat().st_mtime, names[m.group(1)], f.name[:-6]))
-    out = {}
-    for _, r, sid in sorted(found):
-        out.setdefault(r, []).append(sid)
-    return out
-
-
 def prune_sessions(session, dry=False):
     """Each role keeps its last SESSIONS_KEEP conversations by its record and also its newest SESSIONS_KEEP by last
-    write (one started where the team did not see it is newer, not older); older ones go through remove_conversation
+    write (one the record has a newer entry for is newer, not older); older ones go through remove_conversation
     (protected ones stay, each goes to deleted.log). Never one written to in the last hour. Nothing goes when the
     team's record (there) or team.toml cannot be read, or what is protected cannot be told. (count, bytes)
     역할마다 기록상 마지막 SESSIONS_KEEP 개와 마지막으로 쓰인 SESSIONS_KEEP 개를 남기고, 나머지는 remove_conversation 으로
@@ -1756,9 +1725,6 @@ def prune_sessions(session, dry=False):
         p = line.split("\t")
         if len(p) >= 2 and p[1] not in by.setdefault(p[0], []):
             by[p[0]].append(p[1])
-    known = {x for v in by.values() for x in v}
-    for rid, old in legacy_sessions(session, folder, roles, known).items():
-        by[rid] = old + by.get(rid, [])
     keep, why = protected_sids()
     if keep is None:
         if not dry:
@@ -1769,8 +1735,7 @@ def prune_sessions(session, dry=False):
         last = {}
         for sid in ids:
             last[sid] = max([_newest(p) for p in transcript_paths(sid) if os.path.exists(p)] or [0])
-        recorded = [s for s in ids if s in known]
-        stay = set(recorded[-keep_n:]) | set(sorted(ids, key=lambda s: last[s])[-keep_n:])
+        stay = set(ids[-keep_n:]) | set(sorted(ids, key=lambda s: last[s])[-keep_n:])
         for sid in ids:
             if sid in stay or not SID_RE.fullmatch(sid) or time.time() - last[sid] < 3600:
                 continue
