@@ -1503,12 +1503,23 @@ function apDetail(t, x) {
     <p>${tr('권한 요청이나 질문에 답을 기다리고 있습니다. 창에서 답하면 이어서 일합니다.', 'It waits for an answer to a permission request or a question; answer in its window and it carries on.')}</p>
     <div class="iacts">${x.r.pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc(x.r.pane)}">${tr('창으로 이동', 'Go to window')}</button>` : ''}</div></div>`;
 }
+const scopeSeg = () => `<span class="seg" role="group" aria-label="${tr('범위', 'Scope')}" style="margin-left:auto"><button type="button" data-act="tscope" data-k="one" aria-pressed="${S.tscope !== 'all'}">${tr('이 프로젝트', 'This project')}</button><button type="button" data-act="tscope" data-k="all" aria-pressed="${S.tscope === 'all'}">${tr('모든 프로젝트', 'All projects')}</button></span>`;
+// every project with something waiting, most first; a row opens that project's My turn / 기다리는 것이 있는 모든 프로젝트, 많은 순. 누르면 그 프로젝트의 내 차례
+function turnAll() {
+  const ps = D.projects.filter(p => p.turn > 0).sort((a, b) => b.turn - a.turn);
+  put('#t-filter', scopeSeg());
+  put('#t-list', ps.length ? ps.map(p => `<button type="button" class="li" role="option" data-act="pgo" data-name="${esc(p.name)}" data-ssh="${esc(p.ssh || '')}"><span class="chip sm c-wait">${p.turn}</span><span class="lt"><b>${esc(p.name)}</b><span class="muted small">${p.mac ? esc(p.mac) : tr('이 Mac', 'This Mac')}</span></span></button>`).join('')
+    : `<div class="bempty muted">${tr('어느 프로젝트에도 기다리는 것이 없습니다.', 'Nothing is waiting in any project.')}</div>`);
+  put('#t-detail', `<div class="card item quiet"><p>${tr('프로젝트를 누르면 그 프로젝트의 내 차례로 갑니다.', "Pick a project to open its My turn.")}</p></div>`);
+  S.bqKey = null;
+}
 function turnLive(t) {
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
-  put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${k}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
+  if (S.tscope === 'all') return turnAll();
+  put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${k}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join('') + scopeSeg());
   put('#t-list', its.length ? its.map(x => { const c = TCHIP[x.kind];
     return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span></span></button>`; }).join('')
     : `<div class="bempty muted">${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</div>`);
@@ -2079,6 +2090,8 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
   const c = e.target.closest && e.target.closest('.broles .card.clk'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); noteDrawer(c.dataset.id); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
+  tscope: b => { S.tscope = b.dataset.k; turnLive(team()); },
+  pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
   undosend: undoSend,
   note: b => noteDrawer(b.dataset.id),
   noteclose: () => { $('#ndrawer').hidden = true; },
