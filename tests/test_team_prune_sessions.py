@@ -84,30 +84,12 @@ class Prune(Base):
             os.utime(p, (time.time() - age, time.time() - age))
         return enc
 
-    def test_old_conversation_before_sessions_tsv_is_found_by_its_name(self):
-        enc = self.legacy({n: 90000 + n for n in (91, 92, 93, 94, 95)})
-        open(os.path.join(enc, sid(99) + ".jsonl"), "w").write('{"customTitle":"other"}\n')
-        T.prune_sessions("p")
-        self.assertFalse(os.path.exists(os.path.join(enc, sid(95) + ".jsonl")))     # older than all recorded
-        self.assertTrue(os.path.exists(os.path.join(enc, sid(99) + ".jsonl")))
-
-    def test_unrecorded_newer_conversation_is_newest_not_oldest(self):
-        # a stale record (a team that stopped writing it) and newer conversations it never saw: the newest stay
-        # 멈춘 기록과 그것이 못 본 새 대화: 최신 것이 남는다
-        enc = self.legacy({91: 4000, 92: 5000})
-        T.prune_sessions("p")
-        self.assertTrue(os.path.exists(os.path.join(enc, sid(91) + ".jsonl")))
-        self.assertTrue(os.path.exists(os.path.join(enc, sid(92) + ".jsonl")))
-        self.assertIn(sid(6) + ".jsonl", self.left())       # last recorded stays too
-
-    def test_no_record_keeps_the_newest_by_last_write(self):
-        # a team without sessions.tsv: its conversations found by name, the newest three by last write stay
-        # sessions.tsv 가 없는 팀: 이름으로 찾은 대화 중 마지막으로 쓰인 세 개가 남는다
-        os.remove(os.path.join(self.folder, ".hivemux", "sessions.tsv"))
+    def test_conversation_the_team_never_recorded_is_never_removed(self):
+        # only what the team's record lists can go; a conversation matching a role's title is not matched by name
+        # 팀 기록에 있는 것만 지운다; 역할 이름과 같은 제목이어도 이름으로 찾지 않는다
         enc = self.legacy({n: 90000 + n for n in range(91, 97)})
-        n, _ = T.prune_sessions("p")
-        self.assertEqual(n, 3)
-        self.assertEqual(sorted(f[:8] for f in os.listdir(enc)), ["00000091", "00000092", "00000093"])
+        T.prune_sessions("p")
+        self.assertEqual(len(os.listdir(enc)), 6)
 
     def test_unreadable_team_removes_nothing(self):
         T.load = lambda d: (_ for _ in ()).throw(OSError("unreadable"))

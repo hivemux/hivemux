@@ -11,7 +11,9 @@
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
   hivemux worktree scratch [list|sweep] [--days N]   Claude Code's per-session work folders in /tmp: list, or remove the
                                     ones of sessions that have been idle N days (default 3) and have nothing running in them
-The place: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees/<project>/<name>.
+  hivemux worktree noindex [folder] move idle worktrees of the old place (~/.local/share/hivemux/worktrees) into the Spotlight-free one (git worktree move,
+                                    a link left at the old path), and each project's .hivemux/work to work.noindex (link left)
+The place: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees.noindex/<project>/<name> (a .noindex name keeps Spotlight out; older ones stay in worktrees/).
 done is for the Claude that did the work: it knows the purpose is met, this checks that nothing is lost.
 프로젝트의 Claude 들이 만들고 남긴 워크트리.
   hivemux worktree done [경로]      잃을 것이 없으면 이 워크트리를 지운다 (기본: 지금 있는 곳): 변경 없음, 이 체크아웃만 가진 커밋 없음, 안에서 도는 것 없음. 아니면 이유를 알린다
@@ -20,7 +22,8 @@ done is for the Claude that did the work: it knows the purpose is met, this chec
   hivemux worktree sweep [폴더]     안전한 것 (변경 없음, 합쳐졌거나 푸시됨, 쉬는 중) 만 지우고 어떤 것인지 알린다
 add: 워크트리가 사는 단 한 곳에 만들고 누가 만들었는지 적는다. status: 모든 프로젝트의 워크트리와 Claude 작업 폴더를 한눈에: 크기, 나이,
 주인, 그리고 떠돌이 (그 곳 밖), 주인 없음, 오래됨, 사라짐 ("좀비"). adopt: 떠돌이를 그 곳으로 옮긴다. scratch: Claude Code 가 세션마다 /tmp 에
-만든 작업 폴더: 목록, 또는 N일 (기본 3) 안 쓰고 안에서 도는 것이 없는 세션 것만 지운다. 곳: $HIVEMUX_WORKTREES, 없으면 ~/.local/share/hivemux/worktrees/<프로젝트>/<이름>.
+만든 작업 폴더: 목록, 또는 N일 (기본 3) 안 쓰고 안에서 도는 것이 없는 세션 것만 지운다. 곳: $HIVEMUX_WORKTREES, 없으면 ~/.local/share/hivemux/worktrees.noindex/<프로젝트>/<이름> (이름 끝 .noindex 는 Spotlight 가 안 본다; 옛것은 worktrees/ 에 남는다).
+noindex: 옛 곳의 쉬는 워크트리를 Spotlight 가 안 보는 곳으로 옮긴다 (git worktree move, 옛 경로엔 링크), 프로젝트마다 .hivemux/work 도 work.noindex 로.
 done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이것은 잃을 것이 없는지만 확인한다.
 """
 import json, os, shutil, subprocess, sys, time
@@ -294,7 +297,14 @@ def project_folder(arg):
 
 
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "hivemux")
-ROOT = os.environ.get("HIVEMUX_WORKTREES") or os.path.join(DATA, "worktrees")
+ROOT = os.environ.get("HIVEMUX_WORKTREES") or os.path.join(DATA, "worktrees.noindex")   # .noindex: Spotlight skips it
+OLD_ROOT = "" if os.environ.get("HIVEMUX_WORKTREES") else os.path.join(DATA, "worktrees")  # where they lived before; still in the place
+ROOTS = [r for r in (ROOT, OLD_ROOT) if r]
+
+
+def in_place(path):
+    p = os.path.realpath(path)
+    return any(p.startswith(os.path.realpath(r) + os.sep) for r in ROOTS)
 REGISTRY = os.path.join(DATA, "worktrees.tsv")      # path \t pane \t role \t epoch: who made it / 누가 만들었나
 STALE_DAYS, OWNERLESS_DAYS = 14, 7
 
@@ -362,8 +372,8 @@ def known_repos():
                     mains.add(os.path.realpath(m))
     except OSError:
         pass
-    for g in (os.path.join(ROOT, "*", "*"),):
-        import glob
+    import glob
+    for g in [os.path.join(r, "*", "*") for r in ROOTS]:
         for d in glob.glob(g):
             if os.path.isfile(os.path.join(d, ".git")):
                 m = main_repo(d)
@@ -377,7 +387,7 @@ def zombie_flags(path, st, reg, panes, missing):
     flags = []
     if missing:
         return ["gone"]
-    if not os.path.realpath(path).startswith(os.path.realpath(ROOT) + os.sep):
+    if not in_place(path):
         flags.append("legacy" if "/.hivemux/worktrees/" in path else "stray")
     if st["branch"].startswith("team/"):
         return flags                                # a team role's own: the team keeps it / 팀 역할의 것은 팀이 둔다
@@ -407,8 +417,9 @@ def collect():
     # folders in the place that no repository lists / 그 곳에 있지만 어느 저장소도 모르는 폴더
     import glob
     listed = {os.path.realpath(r["path"]) for r in rows}
-    for d in sorted(glob.glob(os.path.join(ROOT, "*", "*"))):
+    for d in sorted(x for r in ROOTS for x in glob.glob(os.path.join(r, "*", "*"))):
         if os.path.isdir(d) and os.path.realpath(d) not in listed:
+            listed.add(os.path.realpath(d))
             rows.append({"project": os.path.basename(os.path.dirname(d)), "path": d, "branch": "", "size": round(size_gb(d), 2), "days": 0,
                          "why": [], "safe": False, "flags": ["unknown"], "role": ""})
     return rows
@@ -532,7 +543,7 @@ def cmd_adopt(args):
     for main in ([main_repo(project_folder(args[0]))] if args else known_repos()):
         proj = project_name(main)
         for path, br, prunable in worktrees_of(main):
-            if prunable or not os.path.isdir(path) or os.path.realpath(path).startswith(os.path.realpath(ROOT) + os.sep):
+            if prunable or not os.path.isdir(path) or in_place(path):
                 continue
             if inside(path, busy_paths() or set()):
                 print(tr(f"안에서 돌고 있어 두었습니다: {path}", f"left, something runs in it: {path}"))
@@ -569,6 +580,78 @@ def cmd_scratch(args, js):
     return 0
 
 
+def noindex_work(folder):
+    """<folder>/.hivemux/work -> work.noindex with a link left at the old name (Spotlight skips *.noindex; paths in notes keep
+    working). A rename: files already open stay valid. True when it moved, False when there was nothing to do (a link
+    already, no work folder, work.noindex in the way), None when the move failed / 옛 이름에 링크를 남겨 work.noindex 로"""
+    old = os.path.join(folder, ".hivemux", "work")
+    new = old + ".noindex"
+    if os.path.islink(old) or not os.path.isdir(old) or os.path.exists(new):
+        return False
+    try:
+        os.rename(old, new)
+    except OSError:
+        return None
+    try:
+        os.symlink("work.noindex", old)
+    except OSError:
+        os.rename(new, old)                     # no link, no move / 링크를 못 걸면 되돌린다
+        return None
+    return True
+
+
+def cmd_noindex(args):
+    """Idle worktrees of the old place -> the .noindex place, a link at the old path; then each project's .hivemux/work.
+    Left alone: anything something runs in or a pane sits in, and a team role's own (team/*: its conversations are kept by path)
+    옛 곳의 쉬는 워크트리를 .noindex 곳으로"""
+    if not OLD_ROOT:
+        print(tr("HIVEMUX_WORKTREES 가 정해져 있어 옮길 것이 없습니다", "HIVEMUX_WORKTREES is set; nothing to move"))
+        return 0
+    mains = [main_repo(project_folder(args[0]))] if args else known_repos()
+    moved = kept = 0
+    for main in mains:
+        for path, br, prunable in worktrees_of(main):
+            if prunable or os.path.islink(path) or not os.path.isdir(path):
+                continue
+            rel = os.path.relpath(os.path.realpath(path), os.path.realpath(OLD_ROOT))
+            if rel.startswith("..") or rel.count(os.sep) != 1:
+                continue                        # not <project>/<name> of the old place / 옛 곳의 <프로젝트>/<이름> 이 아님
+            if br.startswith("team/"):
+                kept += 1
+                print(tr(f"팀 역할의 것이라 두었습니다: {path}", f"left, a team role's: {path}"))
+                continue
+            busy = busy_paths()
+            if busy is None or inside(path, busy):
+                kept += 1
+                print(tr(f"안에서 돌고 있어 두었습니다: {path}", f"left, something runs in it: {path}"))
+                continue
+            dest = os.path.join(ROOT, rel)
+            if os.path.exists(dest):
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            rc, out = git(main, "worktree", "move", os.path.realpath(path), dest)
+            if rc:
+                kept += 1
+                print(tr(f"못 옮김: {path}: {out[:120]}", f"not moved: {path}: {out[:120]}"))
+                continue
+            try:
+                os.symlink(dest, path)
+            except OSError:
+                pass
+            try:                                # who made it: the registry follows / 만든 이 기록도 따라간다
+                t = open(REGISTRY).read()
+                open(REGISTRY, "w").write("\n".join((dest + l[len(path):]) if l.startswith(path + "\t") else l for l in t.split("\n")))
+            except OSError:
+                pass
+            moved += 1
+            print(tr("옮김: ", "moved: ") + f"{path} -> {dest}")
+    works = 0
+    for main in mains:
+        works += noindex_work(main) is True
+    print(tr(f"워크트리 {moved}개, 작업 폴더 {works}개 옮겼습니다 (두었음 {kept})", f"{moved} worktrees and {works} work folders moved ({kept} left)"))
+    return 0
+
+
 def main(argv):
     cmd, args = (argv[0] if argv else ""), argv[1:]
     js = "--json" in args
@@ -577,6 +660,10 @@ def main(argv):
         return cmd_add(args)
     if cmd == "adopt":
         return cmd_adopt(args)
+    if cmd == "noindex":
+        return cmd_noindex(args)
+    if cmd == "noindex-work":
+        return 0 if all(noindex_work(os.path.realpath(a)) is not None for a in args) else 1
     if cmd == "scratch":
         return cmd_scratch(args, js)
     if cmd == "status":
@@ -595,7 +682,17 @@ def main(argv):
             print(tr("지우지 않았습니다: ", "Not removed: ") + "; ".join(st["why"]))
             return 1
         os.chdir(HOME)
+        links = [os.path.join(r, x, y) for r in ROOTS if os.path.isdir(r) for x in os.listdir(r) if os.path.isdir(os.path.join(r, x))
+                 for y in os.listdir(os.path.join(r, x))]
+        links = [l for l in links if os.path.islink(l) and os.path.realpath(l) == d]
+        if args and os.path.islink(args[0]) and os.path.realpath(args[0]) == d:
+            links.append(args[0])
         ok, what = remove(d)
+        for l in links if ok else []:
+            try:
+                os.remove(l)                    # the link `noindex` left at the old path would dangle / noindex 가 옛 경로에 둔 링크
+            except OSError:
+                pass
         print((tr("지웠습니다: ", "Removed: ") + d) if ok else (tr("지우지 못했습니다: ", "Could not remove: ") + what))
         if ok:
             log(os.path.dirname(os.path.dirname(d)) if "/worktrees/" in d else HOME, f"removed\t{d}\t{what}")

@@ -389,8 +389,8 @@ def project_of(cwd, folders):
     cwd = os.path.realpath(cwd) if cwd else ""
     for f in folders:
         f = os.path.realpath(f)
-        wt = os.path.join(DATA, "worktrees", os.path.basename(f))
-        if cwd and any(cwd == d or cwd.startswith(d + os.sep) for d in (f, wt)):
+        wts = [os.path.join(DATA, w, os.path.basename(f)) for w in ("worktrees", "worktrees.noindex")]
+        if cwd and any(cwd == d or cwd.startswith(d + os.sep) for d in [f] + wts):
             return f
     return ""
 

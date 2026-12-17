@@ -250,6 +250,10 @@ bind -n MouseDragEnd1Pane if -F '#{@hivemux-grip}' \
   "set -gu @hivemux-grip ; run-shell -b \"#{@hivemux-bin}/hivemux-border up '#{client_tty}' '#{window_id}'\"" "send-keys -M"
 bind -n MouseUp1Pane if -F '#{@hivemux-grip}' \
   "set -gu @hivemux-grip ; run-shell -b \"#{@hivemux-bin}/hivemux-border up '#{client_tty}' '#{window_id}'\"" "send-keys -M"
+# a drag in copy mode copies but keeps the selection (tmux's default copy-pipe-and-cancel cleared it on release); Esc or a click ends it
+# 복사 모드의 끌기는 복사하되 선택을 남긴다 (tmux 기본은 뗄 때 지움). Esc 나 클릭으로 끝낸다
+bind -T copy-mode    MouseDragEnd1Pane send-keys -X copy-pipe
+bind -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe
 
 # ── Persistence: tmux-resurrect + tmux-continuum ─────────────────────────
 # Uses your existing copies in ~/.tmux/plugins if present, otherwise the ones
