@@ -244,16 +244,22 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .setup .addform { padding-top: 0; border-top: 0; }
 .setfoot { display: flex; flex-direction: column; gap: 10px; }
 .setfoot .acts { padding-top: 0; border-top: 0; }
-.sheet3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); }
+/* the roles on the left, the chosen role's drawer on the right; the chart stays / 왼쪽 역할, 오른쪽 서랍. 조직도는 그대로 */
+.orgwrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); gap: 16px; align-items: start; }
+.orgwrap > .orgl { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.orgwrap .strip .node, .orgwrap .strip .node.lead { flex: 1 1 200px; width: auto; }
+.orgwrap .strip .sep { display: none; }
+.orgwrap .sheet3 { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+.sheet3 { display: flex; flex-direction: column; }
 .sheet3 > div { padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.sheet3 > div + div { border-left: 1px solid var(--line); }
+.sheet3 > div + div { border-top: 1px solid var(--line); }
 .sheet3 h3 { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 8px; }
 .sheet3 .shh .btn { flex: none; }
-.sheet3 .prompt { flex: 1; min-height: 360px; }
+.sheet3 .prompt { flex: 1; min-height: 260px; }
 .sheet3 pre.prompt { max-height: 640px; }
 .sheet3 .grow { flex: 1; }
-@media (max-width: 1180px) { .sheet3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sheet3 > div:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); } }
-@media (max-width: 760px) { .sheet3 { grid-template-columns: minmax(0, 1fr); } .sheet3 > div + div { border-left: 0; border-top: 1px solid var(--line); } .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
+@media (max-width: 1100px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } .orgwrap .sheet3 { position: static; max-height: none; } }
+@media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .moderow > b { font-size: 14px; }
@@ -1698,13 +1704,15 @@ function renderSetup(m) {
           <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${k}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
     <section aria-labelledby="h-org"><h2 class="sec" id="h-org">${tr('역할', 'Roles')}<em>${tr('끌어서 순서 바꾸기 · 사이드바와 리포트에 이 순서로 보입니다', 'Drag to reorder · the sidebar and the report list them so')}</em></h2>
+      <div class="orgwrap"><div class="orgl">
       <div class="strip" id="s-chart">${orgChart(t)}</div>
       ${S.adding ? `<form class="card addform" id="addform" style="padding:14px 16px">
           <div><input class="text name" id="addname" style="min-height:44px;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--panel);min-width:0" placeholder="${tr('새 역할 이름', 'New role name')}" aria-label="${tr('새 역할 이름', 'New role name')}">
             <label class="addsess" title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}"><span class="pre">${esc(S.project)}-</span><input id="addid" placeholder="${nextId(t)}" autocomplete="off" spellcheck="false" aria-label="${tr('세션 이름', 'Session name')}"></label></div>
           <div><span class="hint" id="addhint">${tr('세션 이름: 다른 역할이 이 이름으로 메시지를 보냅니다', 'Session name: other roles message it by this name')}</span><button class="btn" type="button" data-act="airole" title="${tr('맡길 일을 말하면 설정과 지시문을 함께 정합니다', 'Say what it should do; its settings and prompt are settled with you')}">${tr('AI 와 함께 만들기', 'Make it with AI')}</button><button class="btn" type="button" data-act="addcancel">${tr('취소', 'Cancel')}</button><button class="btn primary">${tr('추가', 'Add')}</button></div>
         </form>` : ''}
-      <section class="card sheet3" id="detail" aria-labelledby="h-org"></section>
+      </div>
+      <aside class="card sheet3" id="detail" aria-label="${tr('역할 설정', 'Role settings')}"></aside></div>
     </section>
     <div class="setfoot">
       <div class="acts">
