@@ -2100,6 +2100,7 @@ function noteDrawer(id) {
 }
 document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d.hidden && e.key === 'Escape') d.hidden = true;
   const c = e.target.closest && e.target.closest('.broles .card.clk'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); noteDrawer(c.dataset.id); } });
+document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.rtbl tbody tr[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ACT[r.dataset.act](r, e); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
   pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'progress') live(); },
