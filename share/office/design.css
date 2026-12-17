@@ -171,7 +171,7 @@ body #toast { left: auto; right: 24px; bottom: 24px; transform: none; max-width:
 
 /* the daily summary is text to read, not code: a quiet panel, not a black block / 일일 요약은 읽는 글이지 코드가 아니다: 조용한 패널, 검은 덩어리 아님 */
 .story { background: var(--panel); color: var(--fg); border-color: var(--line); }
-.story .btn { background: var(--panel); }
+.story .btn { background: var(--panel); color: var(--fg); border-color: var(--line); }
 
 .grp { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 6px; background: var(--soft); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .grp:first-child { border-top: 0; }
