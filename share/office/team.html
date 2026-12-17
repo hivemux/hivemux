@@ -635,7 +635,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
   <div class="ttl" id="ttl"><h1>&nbsp;</h1><p data-t="불러오는 중…|Loading…">불러오는 중…</p></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
     <button class="tab" role="tab" type="button" id="tab-turn" data-tab="turn" aria-controls="main" data-t="내 차례|My turn">내 차례</button>
-    <button class="tab" role="tab" type="button" id="tab-progress" data-tab="progress" aria-controls="main" data-t="현황|Status">현황</button>
+    <button class="tab" role="tab" type="button" id="tab-status" data-tab="status" aria-controls="main" data-t="현황|Status">현황</button>
     <button class="tab" role="tab" type="button" id="tab-board" data-tab="board" aria-controls="main" data-t="상황판|Board">상황판</button>
     <button class="tab" role="tab" type="button" id="tab-setup" data-tab="setup" aria-controls="main" data-t="구성|Setup">구성</button>
     <button class="tab" role="tab" type="button" id="tab-report" data-tab="report" aria-controls="main" data-t="리포트|Report">리포트</button>
@@ -677,7 +677,8 @@ const words = () => document.querySelectorAll('[data-t]').forEach(el => { const 
 words();
 addEventListener('hm-lang', () => { if (D) render(); else words(); });   // a language's table came in / 언어 표가 왔다
 const FULL = {};                     // role -> its last final preview / 역할 -> 마지막 최종 미리보기
-const TABS = ['turn', 'progress', 'board', 'setup', 'report'];
+const oldTab = t => t === 'progress' ? 'status' : t;   // old links and the remembered tab / 옛 주소와 기억한 탭
+const TABS = ['turn', 'status', 'board', 'setup', 'report'];
 const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
 // 프로젝트 없는 /team (사무실의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
@@ -686,7 +687,7 @@ try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-tea
 // the tab: from the hash (#setup), and /report (old links) opens the report / 탭: 해시에서 (#setup). /report (예전 링크) 는 리포트
 const picked = hmProject.get();   // the project picked on any office page / 어느 사무실 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
-  tab: location.pathname === '/report' ? 'report' : TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS.includes(last.tab) ? last.tab : 'progress',
+  tab: location.pathname === '/report' ? 'report' : TABS.includes(oldTab(location.hash.slice(1))) ? oldTab(location.hash.slice(1)) : TABS.includes(oldTab(last.tab)) ? oldTab(last.tab) : 'status',
   sel: '', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
 try {
@@ -962,7 +963,7 @@ addEventListener('scroll', () => setScrolled(scrollY > (document.body.classList.
 function live() {
   const t = team(); if (!t) return;
   drawTop();
-  if (S.tab === 'progress' && $('#p-roles')) {
+  if (S.tab === 'status' && $('#p-roles')) {
     put('#p-nums', progNums(t)); put('#p-roles', progRoles(t)); put('#p-flow', progFlow(t));
     const wv = progWatch(t); put('#p-watch', wv); if ($('#p-watch')) $('#p-watch').hidden = !wv;
     const wt = progWorktrees(t); put('#p-wt', wt); if ($('#p-wt')) $('#p-wt').hidden = !wt;
@@ -1118,7 +1119,7 @@ async function useTemplate(id, plan, start) {
   if (!r.ok) return toast(r.say || tr('팀을 구성하지 못했습니다', 'The team could not be created.'));
   if (start) { const u = await post('/team/up', P()); toast(u.say || tr('팀을 시작했습니다', 'The team has started.')); }
   else toast(tr('팀을 구성했습니다. 구성 탭에서 수정한 뒤 팀 시작을 누르십시오', 'The team has been created. Edit it on the Setup tab, then press Start team.'));
-  S.sel = ''; S.sig = ''; S.tab = start ? 'progress' : 'setup'; url(); $('#wizard').hidden = true; load();
+  S.sel = ''; S.sig = ''; S.tab = start ? 'status' : 'setup'; url(); $('#wizard').hidden = true; load();
 }
 
 // ── the wizard / 위저드 ──────────────────────────────────────────────────────────────────────
@@ -2122,7 +2123,7 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
 document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.rtbl tbody tr[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ACT[r.dataset.act](r, e); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
-  pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'progress') live(); },
+  pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'status') live(); },
   tscope: b => { S.tscope = b.dataset.k; turnLive(team()); },
   pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
   undosend: undoSend,
