@@ -44,6 +44,35 @@
     onchange(() => { draw(); if (pick) pick(get().name, get().ssh); });
   };
 
+  // ── right-click on a project: the items extensions put in its menu (the same as the sidebar's right-click menu; README:
+  // extensions), asked when it opens: POST /project/menu {name} -> {items:[{label, state}]}, a pick -> /project/menu-run {name, i}.
+  // Nothing opens when no extension has an item. Projects on a connected Mac have none here.
+  // 프로젝트에서 오른쪽 클릭: 확장이 그 메뉴에 넣은 항목 (사이드바 오른쪽 클릭 메뉴와 같다). 열 때 묻는다. 항목이 없으면 열리지 않는다
+  let ctx = null;
+  const ctxClose = () => { if (ctx) { ctx.remove(); ctx = null; } };
+  const ctxMenu = async (name, x, y) => {
+    ctxClose();
+    const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
+    let items = [];
+    try { items = (await post('/project/menu', { name })).items || []; } catch (e) { return; }
+    if (!items.length) return;
+    ctx = document.createElement('div'); ctx.className = 'hm-dd-pop hm-ctx'; ctx.setAttribute('role', 'menu'); ctx.style.width = 'auto'; ctx.style.minWidth = '180px';
+    ctx.innerHTML = `<div class="hm-dd-list">` + items.map((it, i) => `<div class="hm-dd-opt" role="menuitem" data-i="${i}"><span class="hm-dd-name">${it.state === 'on' ? '\u25cf ' : it.state === 'off' ? '\u25cb ' : ''}${esc(it.label)}</span></div>`).join('') + `</div>`;
+    document.body.append(ctx); if (globalThis.hmScale) hmScale.dress(ctx);
+    const z = (globalThis.hmScale && hmScale.get()) || 1;
+    ctx.style.left = Math.max(8, Math.min(x / z, innerWidth / z - 220)) + 'px'; ctx.style.top = Math.max(8, Math.min(y / z, innerHeight / z - 40 * items.length - 16)) + 'px';
+    ctx.onmousemove = e => { const o = e.target.closest('.hm-dd-opt'); ctx.querySelectorAll('.hm-dd-opt').forEach(el => el.classList.toggle('hot', el === o)); };
+    ctx.onclick = async e => {
+      const o = e.target.closest('.hm-dd-opt'); if (!o) return;
+      ctxClose();
+      try { const r = await post('/project/menu-run', { name, i: +o.dataset.i }); if (r.url) window.open(r.url, '_blank', 'noopener'); } catch (err) { /* nothing to do / 할 것 없다 */ }
+    };
+    const away = e => { if (!ctx || !ctx.contains(e.target)) { ctxClose(); removeEventListener('mousedown', away, true); removeEventListener('keydown', esc2, true); } };
+    const esc2 = e => { if (e.key === 'Escape') away({ target: document.body }); };
+    addEventListener('mousedown', away, true); addEventListener('keydown', esc2, true);
+  };
+  const ctxOn = (el, who) => el.addEventListener('contextmenu', e => { const p = who(e); if (p && p.name && !p.mac) { e.preventDefault(); e.stopPropagation(); ctxMenu(p.name, e.clientX, e.clientY); } });
+
   // ── the dropdown: our own, instead of the system's, so it can show what the system's cannot (a project's team, the
   // extensions working on it, the Mac it lives on). The <select> stays (hidden): every page's script keeps using it, and
   // choosing here sets it and fires its 'change'. / 시스템 것 대신 우리 드롭다운: 시스템 것이 못 보여 주는 것 (팀, 일하는 확장, 있는 Mac)
@@ -101,14 +130,16 @@
         else if (e.key === 'Enter' && shown[cur]) { pick(shown[cur].i); e.preventDefault(); }
       };
       pop.onclick = e => { const o = e.target.closest('.hm-dd-opt'); if (o) pick(shown[+o.dataset.k].i); };
+      ctxOn(pop, e => { const o = e.target.closest('.hm-dd-opt'); return o && shown[+o.dataset.k]; });
       pop.onmousemove = e => { const o = e.target.closest('.hm-dd-opt'); if (o && +o.dataset.k !== cur) { cur = +o.dataset.k; pop.querySelectorAll('.hm-dd-opt').forEach(el => el.classList.toggle('hot', +el.dataset.k === cur)); } };
       document.addEventListener('mousedown', away, true);
     };
     btn.onclick = open;
+    ctxOn(btn, () => items().find(x => x.on));
     btn.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!pop) open(); } };
     new MutationObserver(() => { drawBtn(); if (pop) drawList(); }).observe(sel, { childList: true, subtree: true, attributes: true });
     sel.addEventListener('change', drawBtn);
     drawBtn();
   };
-  globalThis.hmProject = { get, set, onchange, picker, mark, enhance, optAttrs };
+  globalThis.hmProject = { get, set, onchange, picker, mark, enhance, optAttrs, menu: ctxMenu, menuOn: ctxOn };
 })();

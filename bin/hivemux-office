@@ -1255,7 +1255,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # only the office's own pages and this script may ask (trusted()) / 사무실 자신의 페이지와 이 스크립트만 (trusted())
         if not self.local() or not self.trusted():
             return self.send(403, "{}")
-        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path.partition("?")[0]):
+        if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page", "/project/menu", "/project/menu-run") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path.partition("?")[0]):
             return self.send(404, "{}")
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -1267,6 +1267,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/bye":     # a page is closing: nothing is open until another asks / 페이지가 닫힌다: 다른 페이지가 물을 때까지 열린 것이 없다
             Handler.pages.pop(str(req.get("p", "?")), None)
             return self.send(200, "{}")
+        if self.path == "/project/menu":        # the items extensions put in a project's right-click menu / 확장이 프로젝트 오른쪽 클릭 메뉴에 넣는 항목
+            return self.send(200, json.dumps(project_menu(str(req.get("name", ""))), ensure_ascii=False))
+        if self.path == "/project/menu-run":
+            return self.send(200, json.dumps(project_menu_run(str(req.get("name", "")), req.get("i")), ensure_ascii=False))
         m = EXT_ACT.fullmatch(self.path.partition("?")[0])
         if m:           # an extension's page calls its extension (bin/hivemux_ext.py: act) / 확장의 페이지가 자기 확장을 부른다
             mac = query(self.path).get("mac")
@@ -1510,6 +1514,42 @@ def team_state(project, ssh=None):
     if Handler.remotes is not None:      # the server (not --team-api asked from another computer) / 서버 (다른 컴퓨터가 부른 --team-api 가 아님)
         out["projects"] += remote_projects()
     return out
+
+
+MENUS = {}      # project name -> (when, folder, commands): what the last menu offered; only these can be run / 마지막 메뉴가 낸 것. 이것만 실행한다
+
+
+def project_menu(name):
+    """{items: [{label, state}]} the extensions give for the project (bin/hivemux_ext.py: menu_items), the same items as
+    the sidebar's right-click menu; none for an unknown project / 사이드바 오른쪽 클릭 메뉴와 같은 확장 항목"""
+    folder = teams.folders().get(name, "") if name else ""
+    if not folder or not os.path.isdir(folder):
+        return {"items": []}
+    got = [i for i in hivemux_ext.menu_items(folder, 1.0, lang()) if i]
+    MENUS[name] = (time.time(), folder, [i[2] for i in got])
+    return {"items": [{"label": i[0], "state": i[1]} for i in got]}
+
+
+def project_menu_run(name, i):
+    """Run item i of the menu last offered for the project: a shell command in the background, `window:` in a new tmux
+    window of the project, `url:` prints an address that is handed back for the page to open / 마지막으로 낸 메뉴의 i 번째 항목 실행"""
+    when, folder, cmds = MENUS.get(name, (0, "", []))
+    if time.time() - when > 600 or not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(cmds):
+        return {"ok": False}
+    cmd = cmds[i]
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        if cmd.startswith("window:"):
+            tmux("new-window", "-t", f"={name}:", "-c", folder, cmd[len("window:"):])
+        elif cmd.startswith("url:"):
+            r = subprocess.run(["sh", "-c", cmd[len("url:"):].strip()], cwd=folder, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+            url = (r.stdout.strip().splitlines() or [""])[0].strip()
+            return {"ok": True, "url": url} if hivemux_ext.LOCAL.match(url) or re.match(r"^https://\S+$", url) else {"ok": False}
+        else:
+            subprocess.Popen(["sh", "-c", cmd], cwd=folder, **quiet)
+    except (OSError, subprocess.SubprocessError):
+        return {"ok": False}
+    return {"ok": True}
 
 
 def local_team_state(project):

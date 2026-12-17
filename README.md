@@ -795,6 +795,14 @@ is `on` or `off` for a switch (shown as ● or ○ before the label) or `-`; the
 the item is picked, or `window:<command>` to open it in a new window of the project, for a screen that stays.
 Extensions are asked all at once and get half a second; one that is slower, missing, failing or prints anything
 else adds nothing, and the menu opens as it would without it.
+The office's project picker has the same menu: right-click a project (in the list, or the current one) and the same items
+appear, asked when it opens; a `url:<command>` item prints an address that the office opens in a new tab.
+
+A mark an extension puts beside a project in the office (`marks`: `{folder, label}`) may also carry the project's repository
+`id`: then it goes to the project whose repository has that id, wherever its folder is (a renamed or moved folder is the same
+project). The id is the origin remote as `host__owner__repo` (`github.com__hivemux__hivemux`; scheme, user, port and `.git`
+dropped, ssh and https alike), or for a repository with no remote the value of `git config --local hivemux.id`. The same
+id in two different repositories (a copy) marks neither.
 
 An extension can also show itself in the bee office. While an office page is open, hivemux runs
 `hivemux-<name> office` every 4 seconds and takes one JSON object, every key optional: `label` and `page` (an

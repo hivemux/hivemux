@@ -39,6 +39,7 @@
       pbar.textContent = '';
       if (!p.name) return;
       const h = document.createElement('div'); h.className = 'pname'; h.textContent = (p.mac ? '\u21c4 ' + p.mac + ' \u00b7 ' : '') + p.name; pbar.append(h);
+      if (globalThis.hmProject && hmProject.menuOn) hmProject.menuOn(h, () => p);
       for (const m of p.marks || []) { const c = document.createElement('span'); c.className = 'hm-chip'; c.textContent = m; pbar.append(c); }
     };
     drawProj(); hmProject.onchange(drawProj); addEventListener('hm-projects', drawProj);

@@ -6,11 +6,14 @@ opens it. An extension that is slow, missing, failing or answers something else 
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import time
 
 WAIT = 2.0          # seconds the extensions get to answer, all together
+MENU_WAIT = 0.5     # seconds the extensions get to answer a menu, all together
+MENU_MAX = 9        # items in all
 MAX = 5             # pages in all
 LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})/\S*$")
 
@@ -181,6 +184,85 @@ def clean_office(o):
 
 
 ACT_WAIT, ACT_IN, ACT_OUT = 20.0, 64 * 1024, 512 * 1024
+
+
+# Items in a project's right-click menu (the sidebar's, the office's): `hivemux-<name> menu <folder>` prints
+# label<TAB>on|off|-<TAB>command lines; see README (extensions)
+def menu_parse(out):
+    """An extension's answer -> [(label, state, command)], or None when a line is not label<TAB>state<TAB>command
+    확장의 답 -> [(이름, 상태, 명령)]. 한 줄이라도 이름<TAB>상태<TAB>명령이 아니면 None"""
+    got = []
+    for ln in out.splitlines():
+        if not ln.strip():
+            continue
+        f = ln.split("\t")
+        if len(f) != 3 or f[1] not in ("on", "off", "-"):
+            return None
+        # no escapes or control letters in a frame the sidebar draws itself / 사이드바가 그리는 화면에 이스케이프나 제어 글자는 넣지 않는다
+        label = "".join(c for c in f[0] if c.isprintable()).strip()[:60]
+        cmd = f[2].strip()
+        if not label or not cmd or cmd in ("window:", "url:"):
+            return None
+        got.append((label, f[1], cmd))
+    return got
+
+
+def menu_items(d, wait=MENU_WAIT, lang=""):
+    """[(label, state, command)] the installed extensions give for project folder d, all asked at once and given
+    wait seconds in all; whatever goes wrong gives []
+    설치된 확장들이 프로젝트 폴더 d 에 주는 [(이름, 상태, 명령)]. 한꺼번에 묻고 모두 합쳐 wait 초를 준다. 무엇이
+    잘못되든 []"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        found = subprocess.run([os.path.join(here, "hivemux"), "extensions"], capture_output=True, text=True,
+                               timeout=wait, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    env = dict(os.environ, HIVEMUX_BIN=here, HIVEMUX_LANG=lang or _env(here).get("HIVEMUX_LANG", ""))
+    procs = []
+    for ln in found.splitlines():
+        path = ln.partition("\t")[2]
+        if path:
+            try:
+                procs.append(subprocess.Popen([path, "menu", d], cwd=d, env=env, stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True))
+            except OSError:
+                pass
+    # read them all side by side until each ends its answer or the time is up: one slow extension costs the others
+    # nothing / 모두 나란히 읽는다. 저마다 답을 끝내거나 시간이 다 될 때까지: 느린 확장 하나가 다른 확장을 막지 않는다
+    end = time.time() + wait
+    outs = {p.stdout: [] for p in procs}
+    reading = dict(outs)
+    while reading and time.time() < end:
+        for f in select.select(list(reading), [], [], max(0.0, end - time.time()))[0]:
+            chunk = os.read(f.fileno(), 65536)
+            if chunk:
+                reading[f].append(chunk)
+            else:
+                del reading[f]
+    got = []
+    for p in procs:
+        try:
+            if p.stdout in reading:
+                raise subprocess.TimeoutExpired(p.args, wait)
+            p.wait(0.1)                 # its answer is all here; its exit code comes right after / 답은 다 왔다. 종료 코드는 곧 온다
+        except subprocess.TimeoutExpired:
+            # too slow: it and what it started go / 너무 느리다: 그것과 그것이 띄운 것을 끝낸다
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                p.wait(1)
+            except subprocess.SubprocessError:
+                pass
+        finally:
+            p.stdout.close()
+        if p.returncode == 0:
+            one = menu_parse(b"".join(outs[p.stdout]).decode(errors="replace")) or []
+            if one:
+                got += ([None] if got else []) + one       # a line between one extension's items and the next's / 확장마다 항목 사이에 선
+    return got[:MENU_MAX]
 
 
 def act(path, req, wait=ACT_WAIT):
