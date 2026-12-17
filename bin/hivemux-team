@@ -25,7 +25,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team board-done [-s S]              (the lead, after a board change) print the open question count, counted from the file / 상황판을 고친 뒤 열린 질문 수
   hivemux-team close-orphans [-s S]           close the windows of roles the team no longer has / 팀에 더는 없는 역할의 창을 닫는다
   hivemux-team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R] [-s S]
-                                              (a role) put a question on the Board, the same way every time / 상황판에 질문 올리기: 늘 같은 모양으로
+                                              (a role) put a question on My turn, the same way every time / 내 차례에 질문 올리기: 늘 같은 모양으로
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team send <role> <text|-> [--fyi] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
@@ -1126,17 +1126,17 @@ def build_prompt(session, folder, team, role):
         lines.append(f"The analysis this team was set up on (what the user asked for, why these roles) is in {setup_path(folder)}: read it once when you start "
                      "and again when the goal is unclear. It is background, not orders; plan and check again for yourself" + ("; the plan you make from it is yours." if role["lead"] else "."))
     lines.append("Questions for the user: run `hivemux team ask '<the question, one or two short sentences>' --option '<short name> — <one-line reason>' --option '...' [--recommend A] [--link 'name|absolute path or address']`. "
-                 f"It writes the heading and the choices in {os.path.join(team_dir(folder), 'questions.md')} the one way the team page's Board tab reads them (choice buttons, file previews); do not write questions there by hand. "
-                 "One question a call, never several in one: the Board tab shows each as one card with one answer box, so the count you give is the cards the user sees. With no choices to offer (a name, a date), give the question alone, with no --option. "
+                 f"It writes the heading and the choices in {os.path.join(team_dir(folder), 'questions.md')} the one way the team page's My turn tab reads them (choice buttons, file previews); do not write questions there by hand. "
+                 "One question a call, never several in one: the My turn tab shows each as one card with one answer box, so the count you give is the cards the user sees. With no choices to offer (a name, a date), give the question alone, with no --option. "
                  "A question asked again (still open, or one you reopen) is a new call. "
-                 "In your answer, in the user's language, say in one line how many questions you put and what each asks in a few words, and that they are on the team page's Board tab. "
+                 "In your answer, in the user's language, say in one line how many questions you put and what each asks in a few words, and that they are on the team page's My turn tab. "
                  "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
                  "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered), so a cleared conversation never loses a question. "
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
-                 "When you mention waiting questions to the user, say they are on the team page's Board tab (with the heading); never point them to a file.")
-    lines.append("hivemux keeps your answer to what the user types in your window on the Board tab until they mark it read (your window's text scrolls away as other work comes in); you need not do anything for that. "
-                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the Board tab: answer in your window, and run "
+                 "When you mention waiting questions to the user, say they are on the team page's My turn tab (with the heading); never point them to a file.")
+    lines.append("hivemux keeps your answer to what the user types in your window on the My turn tab until they mark it read (your window's text scrolls away as other work comes in); you need not do anything for that. "
+                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the My turn tab: answer in your window, and run "
                  "`hivemux team reply --to <id> '<your answer, short: the conclusion and the file path for more>'` so it joins the same thread.")
     if role["readonly"]:
         lines.append(f"You are a read-only role: do not change the project's files; hand what needs fixing to the role that owns it. "
@@ -2741,11 +2741,11 @@ def fresh_ask(files, again=False):
     at = " ".join(f'@"{f}"' if " " in f else "@" + f for f in files)
     return (f"(hivemux: fresh start after a diet) {at} are attached to this message (read them only if they are not). "
             "Do not write out again, nor sum up, what was done before the diet, the last answer, open questions or lists of things to do. "
-            # the user reads open questions on the team page's Board tab, not in hivemux's own files
+            # the user reads open questions on the team page's My turn tab, not in hivemux's own files
             # 사용자는 열린 질문을 팀 화면 상황판 탭에서 본다. hivemux 내부 파일이 아니다
             + (f"Tell the user only, in one line, that the answer before the diet is in {files[0]}"
-               + " and that questions waiting for them are on the team page's Board tab. " if again else
-               "If questions to the user are still unanswered, tell them only, in one line, that they are waiting on the team page's Board tab. ")
+               + " and that questions waiting for them are on the team page's My turn tab. " if again else
+               "If questions to the user are still unanswered, tell them only, in one line, that they are waiting on the team page's My turn tab. ")
             + "Carry on with your work (start again any background work the notes say the diet stopped). Do not catch up on everything first: "
               "no looking through the board, specs, reports or other roles' windows; find and read only the lines the next step needs. If nothing is left, wait.")
 
@@ -3262,7 +3262,7 @@ def board_done_line(session, folder):
     """The line a lead ends a board change with: the open questions counted from the questions file
     리드가 상황판을 고친 뒤 끝에 쓰는 줄: 열린 질문 수를 질문 파일에서 센다"""
     n = len(open_questions(folder))
-    return tr(f"Board updated · 열린 질문 {n}개(팀 페이지 Board 탭)", f"Board updated · {n} open question{'' if n == 1 else 's'} (team page, Board tab)")
+    return tr(f"Board updated · 열린 질문 {n}개(팀 페이지 내 차례 탭)", f"Board updated · {n} open question{'' if n == 1 else 's'} (team page, My turn tab)")
 
 
 # ── deploys: where each release is on its way out, drawn on the Board tab / 릴리스가 나가는 길 어디쯤인지, 상황판에 그린다 ──
@@ -3432,7 +3432,7 @@ def reply_cmd(session, args):
                   "thread": [{"who": "user", "text": clean(text[0]), "at": now}, {"who": "role", "text": clean(text[1]), "at": now}]}
             d["items"].append(it)
         _replies_put(folder, d)
-    print(tr("답을 상황판에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on the Board (until marked read)"))
+    print(tr("답을 내 차례에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on My turn (until marked read)"))
 
 
 def worth_a_card(q, ans):
@@ -3519,7 +3519,7 @@ def reply_ask(session, rid, text):
                    f"{label(who) if who else '?'}: not running or has text in its prompt; not sent"))
         it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
         _replies_put(folder, d)
-    type_in(pane, ai(f"[reply {rid}] 사용자가 상황판에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Board tab: ") + text)
+    type_in(pane, ai(f"[reply {rid}] 사용자가 내 차례에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the My turn tab: ") + text)
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
 
@@ -3586,7 +3586,7 @@ def ask_cmd(session, args):
         old = _read(path)
         with open(path, "a" if old else "w", encoding="utf-8") as f:
             f.write(("\n" if old and not old.endswith("\n\n") else "") + "\n".join(body) + "\n")
-    print(tr(f"질문 1개를 상황판에 올렸습니다: {head[3:]}", f"Question put on the Board: {head[3:]}"))
+    print(tr(f"질문 1개를 내 차례에 올렸습니다: {head[3:]}", f"Question put on My turn: {head[3:]}"))
 
 
 def deploy_cmd(session, args):
