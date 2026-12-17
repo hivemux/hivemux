@@ -27,6 +27,19 @@
     foot.append(fs, k);
     if (brand) rail.append(brand);
     if (picker) rail.append(picker);
+    // "my turn": what waits for the person, summed over every project; hidden at 0. Goes to the project that waited most
+    // "내 차례": 사람을 기다리는 것의 모든 프로젝트 합. 0이면 숨김. 가장 많이 기다리는 프로젝트로 간다
+    const turn = document.createElement('button'); turn.type = 'button'; turn.className = 'hm-turnbtn'; turn.hidden = true;
+    const drawTurn = () => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('hm-projects') || '[]'); } catch (e) { /* none yet / 아직 없다 */ }
+      const w = list.filter(x => +x.turn > 0), n = w.reduce((a, x) => a + +x.turn, 0);
+      turn.hidden = !n; if (!n) return;
+      turn.textContent = ''; const t = document.createElement('span'); t.textContent = tr('내 차례', 'My turn'); const c = document.createElement('b'); c.textContent = n; turn.append(t, c);
+      turn.title = w.map(x => x.name + ' ' + x.turn).join(' \u00b7 ');
+      turn.onclick = () => { const best = w.slice().sort((a, b) => b.turn - a.turn)[0]; hmProject.set(best.name, best.ssh || ''); if (!location.pathname.startsWith('/team')) location.href = '/team'; };
+    };
+    rail.append(turn); drawTurn(); addEventListener('hm-projects', drawTurn);
     if (nav) rail.append(nav);
     rail.append(foot);
     // the project, large: the choice is in the picker, and it should be plain which project every page is about (not on an

@@ -1552,6 +1552,15 @@ def project_menu_run(name, i):
     return {"ok": True}
 
 
+def my_turn(folder):
+    """What waits for the person in a project: open questions + answers not yet marked read (files only, cheap; the "my turn" count)
+    사람을 기다리는 것: 열린 질문 + 확인 전 답 (파일만 읽는다, "내 차례" 숫자)"""
+    try:
+        return len(teams.open_questions(folder)) + len(teams.open_replies(folder))
+    except Exception:
+        return 0
+
+
 def local_team_state(project):
     projects, where = [], teams.folders()
     for name in tmux("list-sessions", "-F", "#{session_name}").splitlines():
@@ -1562,6 +1571,7 @@ def local_team_state(project):
     marks = Handler.exts.marks_for([p["folder"] for p in projects if p["folder"]]) if Handler.exts else {}
     for p in projects:
         p["marks"] = marks.get(p["folder"], [])
+        p["turn"] = my_turn(p["folder"]) if p["team"] else 0
     out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)

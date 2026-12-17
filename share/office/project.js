@@ -17,10 +17,11 @@
   };
   const onchange = fn => { addEventListener('storage', e => { if (e.key === KEY) fn(get()); }); addEventListener('hm-project', () => fn(get())); };
   // what an extension says it works on (Autopilot on): shown beside the project / 확장이 일한다고 한 것 (오토파일럿 켜짐): 프로젝트 옆에 보인다
+  const tr = (ko, en) => { const L = document.documentElement.lang || 'ko'; return globalThis.hmTr ? globalThis.hmTr(L, ko, en) : L === 'ko' ? ko : en; };
   const mark = p => (p.marks && p.marks.length ? '  \u25c9 ' + p.marks.join(', ') : '');
   const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // the data of a project, as attributes of its <option>: the dropdown below draws from them / 프로젝트의 자료를 <option> 의 속성으로: 아래 드롭다운이 이것으로 그린다
-  const optAttrs = p => ` data-name="${esc(p.name)}" data-team="${p.team ? 1 : 0}" data-mac="${esc(p.mac || '')}" data-marks="${esc((p.marks || []).join('\u0001'))}"`;
+  const optAttrs = p => ` data-name="${esc(p.name)}" data-team="${p.team ? 1 : 0}" data-mac="${esc(p.mac || '')}" data-marks="${esc((p.marks || []).join('\u0001'))}" data-turn="${+p.turn || 0}"`;
   // Fills a <select> with the projects to pick from and keeps it in step with the shared choice; `pick(name, ssh)` is called
   // when the person chooses. 프로젝트를 고르는 <select> 를 채우고 공유된 선택과 맞춘다. 고르면 `pick(name, ssh)` 를 부른다
   const picker = async (sel, pick) => {
@@ -84,8 +85,8 @@
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hm-dd-btn'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
     root.append(btn); sel.after(root);
     let pop = null, q = '', cur = 0, shown = [];
-    const items = () => [...sel.options].map(o => ({ i: o.index, name: o.dataset.name || o.textContent, team: o.dataset.team === '1', mac: o.dataset.mac || '', marks: (o.dataset.marks || '').split('\u0001').filter(Boolean), on: o.selected }));
-    const chips = (it, small) => it.marks.map(m => `<span class="hm-chip${small ? ' sm' : ''}">${esc(m)}</span>`).join('');
+    const items = () => [...sel.options].map(o => ({ i: o.index, name: o.dataset.name || o.textContent, team: o.dataset.team === '1', mac: o.dataset.mac || '', turn: +o.dataset.turn || 0, marks: (o.dataset.marks || '').split('\u0001').filter(Boolean), on: o.selected }));
+    const chips = (it, small) => (it.turn ? `<span class="hm-turn${small ? ' sm' : ''}">${it.turn}</span>` : '') + it.marks.map(m => `<span class="hm-chip${small ? ' sm' : ''}">${esc(m)}</span>`).join('');
     const drawBtn = () => {
       const it = items().find(x => x.on) || items()[0];
       btn.innerHTML = it ? `<span class="hm-dd-name">${it.mac ? '\u21c4 ' : ''}${esc(it.name)}</span>${chips(it, true)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5 5 5-5"/></svg>` : '';
@@ -97,12 +98,12 @@
     const drawList = () => {
       const t = q.trim().toLowerCase(), all = items().filter(x => !t || x.name.toLowerCase().includes(t) || x.marks.join(' ').toLowerCase().includes(t));
       // the ones with an extension working on them first, then the rest, each group by Mac / 확장이 일하는 프로젝트 먼저, 그다음 나머지. Mac 별로
-      shown = [...all.filter(x => x.marks.length && !x.mac), ...all.filter(x => !x.marks.length && !x.mac), ...all.filter(x => x.mac)];
+      shown = [...all.filter(x => x.turn && !x.mac), ...all.filter(x => !x.turn && x.marks.length && !x.mac), ...all.filter(x => !x.turn && !x.marks.length && !x.mac), ...all.filter(x => x.mac)];
       cur = Math.max(0, Math.min(cur, shown.length - 1));
       const list = pop.querySelector('.hm-dd-list');
       let last = null, html = '';
       shown.forEach((x, k) => {
-        const g = x.mac ? '\u21c4 ' + x.mac : '';
+        const g = x.mac ? '\u21c4 ' + x.mac : x.turn ? tr('\ub098\ub97c \uae30\ub2e4\ub9ac\ub294 \ud504\ub85c\uc81d\ud2b8', 'Waiting for me') : '';
         if (g !== last && g) html += `<div class="hm-dd-grp">${esc(g)}</div>`;
         last = g;
         html += `<div class="hm-dd-opt${k === cur ? ' hot' : ''}${x.on ? ' on' : ''}" role="option" aria-selected="${x.on}" data-k="${k}"><span class="hm-dd-name">${esc(x.name)}</span>${x.team ? '<span class="hm-dd-team"></span>' : ''}${chips(x)}<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>`;
