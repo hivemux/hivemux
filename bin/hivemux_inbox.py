@@ -1,0 +1,166 @@
+"""A role's inbox: a message is a file before it is anything else, so it cannot be lost, only late.
+hivemux types it into the role's prompt when the role rests, and counts it delivered once the role's prompt hook sees
+the id come back as a turn (the "[m<id>]" at the start of the text). Not acked in time: typed again, up to a cap, then
+it is reported (stuck) instead of looping. "Seen by the model" cannot be known; "became a turn" can.
+Called by bin/hivemux-team (send, tell, inbox ...). No database: files, atomic rename, one lock per role.
+역할의 받은편지함: 메시지는 무엇보다 먼저 파일이라 잃지 않고 늦을 뿐이다. 역할이 쉴 때 입력창에 쳐 넣고, 역할의 프롬프트 훅이
+글 앞의 "[m<id>]" 를 턴으로 보면 전달된 것으로 센다. 제때 확인이 안 되면 다시 치고, 상한이 넘으면 되풀이하지 않고 알린다.
+
+.hivemux/inbox/<role>/<id>.msg   header (from, kind, at), "---", body. kind: action (delivered) | fyi (rides on the next action)
+                    <id>.sent    {"at", "tries", "with": [fyi ids]}     <id>.acked    {"at"}     <id>.stuck
+"""
+import fcntl, json, os, re, time
+
+ID_RE = re.compile(r"^\s*\[m([0-9a-z]{6,12})\]")
+REST_GRACE = 20      # seconds a role rests with a typed message not acked before it is typed again
+INLINE = 300          # a one-line body up to this many characters goes in the text, else a pointer to the file / 이보다 길면 파일 포인터
+
+
+def _write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def _read(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+class Inbox:
+    def __init__(self, folder, ack_after=120, max_tries=4):
+        self.root = os.path.join(folder, ".hivemux", "inbox")
+        self.ack_after, self.max_tries = ack_after, max_tries
+
+    def dir(self, role):
+        d = os.path.join(self.root, role)
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def path(self, role, mid, ext):
+        return os.path.join(self.dir(role), f"{mid}.{ext}")
+
+    # ── send ──
+    def send(self, to, frm, body, kind="action"):
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", to):
+            raise ValueError("role: letters, digits, . _ -")
+        if kind not in ("action", "fyi"):
+            raise ValueError("kind: action or fyi")
+        mid = format(int(time.time() * 1000), "x")          # sorts by time / 시간순
+        while os.path.exists(self.path(to, mid, "msg")):
+            mid = format(int(mid, 16) + 1, "x")
+        _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n---\n{body.strip()}\n")
+        return mid
+
+    def message(self, role, mid):
+        try:
+            head, _, body = open(self.path(role, mid, "msg")).read().partition("\n---\n")
+        except OSError:
+            return None
+        h = dict(l.split(": ", 1) for l in head.splitlines() if ": " in l)
+        return {"id": mid, "from": h.get("from", "?"), "kind": h.get("kind", "action"), "at": int(h.get("at", 0) or 0), "body": body.strip()}
+
+    def ids(self, role):
+        return sorted(n[:-4] for n in os.listdir(self.dir(role)) if n.endswith(".msg"))
+
+    def state(self, role, mid):
+        if os.path.exists(self.path(role, mid, "acked")):
+            return "acked"
+        if os.path.exists(self.path(role, mid, "stuck")):
+            return "stuck"
+        return "sent" if os.path.exists(self.path(role, mid, "sent")) else "new"
+
+    def waiting(self, role, kind="action"):
+        out = []
+        for i in self.ids(role):
+            m = self.message(role, i)
+            if m and m["kind"] == kind and self.state(role, i) in ("new", "sent"):
+                out.append(m)
+        return out
+
+    # ── deliver ──
+    def text_for(self, role, m, fyis=()):
+        one = "\n" not in m["body"] and len(m["body"]) <= INLINE
+        txt = f"[m{m['id']}] from {m['from']}: " + (m["body"] if one else f"read {self.path(role, m['id'], 'msg')}")
+        if fyis:
+            txt += " (also read: " + ", ".join(self.path(role, f["id"], "msg") for f in fyis) + ")"
+        return txt
+
+    def deliver(self, role, typer, now=None, resting=None):
+        """Type the oldest action message that needs it; 'idle', 'waiting' (typed, ack not due), 'busy' (role not ready), 'typed'.
+        One at a time per role, in order: a retry never overtakes a newer one / 한 번에 하나, 차례대로.
+        resting(role) -> bool: a typed message may wait in Claude's own queue while the role works, so it is typed again
+        only after the role has rested REST_GRACE seconds without acking it, never while the role is busy"""
+        now = now or time.time()
+        with open(os.path.join(self.dir(role), ".lock"), "a") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return "busy"
+            for m in self.waiting(role):
+                sent = _read(self.path(role, m["id"], "sent"))
+                if sent and now - sent["at"] < self.ack_after:
+                    return "waiting"
+                if sent and resting is not None:
+                    if not resting(role):
+                        if sent.get("rest_since"):
+                            sent.pop("rest_since")
+                            _write(self.path(role, m["id"], "sent"), json.dumps(sent))
+                        return "waiting"
+                    if not sent.get("rest_since"):
+                        sent["rest_since"] = int(now)
+                        _write(self.path(role, m["id"], "sent"), json.dumps(sent))
+                        return "waiting"
+                    if now - sent["rest_since"] < REST_GRACE:
+                        return "waiting"
+                if sent and sent["tries"] >= self.max_tries:
+                    _write(self.path(role, m["id"], "stuck"), json.dumps({"at": int(now), "tries": sent["tries"]}))
+                    continue
+                fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"]] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
+                fyis = [f for f in fyis if f]
+                if not typer(role, self.text_for(role, m, fyis)):
+                    return "busy"
+                _write(self.path(role, m["id"], "sent"), json.dumps({"at": int(now), "tries": (sent["tries"] if sent else 0) + 1, "with": [f["id"] for f in fyis]}))
+                return "typed"
+        return "idle"
+
+    # ── ack (the role's prompt hook) ──
+    def ack(self, role, text, now=None):
+        m = ID_RE.match(text or "")
+        if not m or not os.path.exists(self.path(role, m.group(1), "msg")):
+            return ""
+        mid = m.group(1)
+        if self.state(role, mid) != "acked":
+            _write(self.path(role, mid, "acked"), json.dumps({"at": int(now or time.time())}))
+            for f in (_read(self.path(role, mid, "sent"), {}) or {}).get("with", []):
+                if not os.path.exists(self.path(role, f, "acked")):
+                    _write(self.path(role, f, "acked"), json.dumps({"at": int(now or time.time()), "via": mid}))
+            try:
+                os.remove(self.path(role, mid, "stuck"))
+            except OSError:
+                pass
+        return mid
+
+    # ── look ──
+    def overdue(self, role, after=600, now=None):
+        """Action messages older than `after` seconds still not acked, and the stuck ones / 오래 확인 안 된 것, 걸린 것"""
+        now = now or time.time()
+        return [m for m in self.waiting(role) if now - m["at"] > after] + [self.message(role, i) for i in self.ids(role) if self.state(role, i) == "stuck"]
+
+    def roles(self):
+        try:
+            return sorted(d for d in os.listdir(self.root) if os.path.isdir(os.path.join(self.root, d)))
+        except OSError:
+            return []
+
+    def status(self, after=600):
+        out = []
+        for r in self.roles():
+            n, od = len(self.waiting(r)), self.overdue(r, after)
+            if n or od:
+                out.append(f"{r}: {n} waiting, {len(od)} overdue/stuck")
+        return "\n".join(out) or "inbox empty"

@@ -144,3 +144,30 @@ if __name__ == "__main__":
             print(f"{c}\t{n}")
     else:
         sys.exit(__doc__)
+
+
+_SCRIPT = {"ko": r"[\uac00-\ud7a3]", "ja": r"[\u3040-\u30ff]", "zh": r"[\u4e00-\u9fff]"}
+_EN = re.compile(r"\b(the|to|and|is|for|of|in|on|with|now|done|fix|check|please|it|this|from)\b", re.I)
+
+
+def for_screen(text, code):
+    """A record written for Claude (terse English) as a person may see it: as is when it is in the screen's language,
+    else only its parts every language shares (task numbers, file names, ids); "" when none. No model call"""
+    t = " ".join(str(text or "").split())
+    if not t or code == "en":
+        return t
+    if code in _SCRIPT:
+        if re.search(_SCRIPT[code], t):
+            return t
+    elif len(_EN.findall(t)) < 2:
+        return t                                # a Latin-script language: English only when its little words show
+    keep = []
+    for w in re.findall(r"[^\s,;:()\[\]\"'`]+", t):
+        w = w.rstrip(".")
+        if "/" in w and len(w) > 1:
+            w = w.rstrip("/").rsplit("/", 1)[-1]
+        if re.search(r"\d", w) or re.search(r"\.[A-Za-z0-9]{1,5}$", w) or re.fullmatch(r"#\w+", w):
+            if w and w not in keep:
+                keep.append(w)
+    return " · ".join(keep[:6])
+

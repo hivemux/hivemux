@@ -83,6 +83,13 @@ class Reply(unittest.TestCase):
         self.keep({})
         self.assertEqual(T.open_replies(self.d), [])
 
+    def test_a_nod_and_a_short_reply_is_no_card(self):
+        self.keep({"@hivemux-lastq": "오케 .", "@hivemux-lastq-at": "100"}, answer="네, 이어 하겠습니다.")
+        self.keep({"@hivemux-lastq": "로긴 완료", "@hivemux-lastq-at": "100"}, answer="고맙습니다. 이어 갑니다.")
+        self.assertEqual(T.open_replies(self.d), [])
+        self.keep({"@hivemux-lastq": "지금 상황 보고해", "@hivemux-lastq-at": "100"}, answer="상황: " + "가" * 400)
+        self.assertEqual(len(T.open_replies(self.d)), 1)        # a long answer is kept
+
     def test_a_turn_the_lead_kept_itself_is_not_kept_twice(self):
         self.say(T.reply_cmd, None, ["배포 됐어?", "네"])
         self.keep({"@hivemux-lastq": "배포 됐어?", "@hivemux-lastq-at": "0"})

@@ -908,6 +908,7 @@ function live() {
   if (S.tab === 'progress' && $('#p-roles')) {
     put('#p-roles', progRoles(t)); put('#p-orph', orphanNote(t)); put('#p-flow', progFlow(t));
     const wv = progWatch(t); put('#p-watch', wv); if ($('#p-watch')) $('#p-watch').hidden = !wv;
+    const wt = progWorktrees(t); put('#p-wt', wt); if ($('#p-wt')) $('#p-wt').hidden = !wt;
     const items = forMe(t); put('#p-inbox', inbox(t, items)); put('#p-n', items.length ? String(items.length) : '');
   }
   if (S.tab === 'setup' && $('#s-chart')) { put('#s-chart', orgChart(t)); sheetLive(); }
@@ -1142,7 +1143,7 @@ function renderProgress(m) {
   m.innerHTML = `
     <section class="col a-roles" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('순서대로', 'In order')}</em></h2><div class="stack" id="p-roles"></div><div id="p-orph"></div></section>
     <section class="col a-main" aria-labelledby="h-goal"><h2 class="sec" id="h-goal">${lead ? tr(`리드(${esc(lead.name)})에게 목표`, `A goal for the lead (${esc(lead.name)})`) : tr('목표', 'Goal')}<em>${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}</em></h2>
-      ${(t.skipped || []).length ? `<p class="hint bad" role="alert">${tr(`team.toml 의 역할 id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} 는 쓸 수 없어 뺐습니다. 영어 소문자로 시작하고 소문자, 숫자, _ - 만 (24자까지) 쓸 수 있습니다.`, `Role id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} in team.toml cannot be used and was left out. Start with a-z, then a-z 0-9 _ - (24 at most).`)}</p>` : ''}${goalCard(t)}<div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></section>
+      ${(t.skipped || []).length ? `<p class="hint bad" role="alert">${tr(`team.toml 의 역할 id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} 는 쓸 수 없어 뺐습니다. 영어 소문자로 시작하고 소문자, 숫자, _ - 만 (24자까지) 쓸 수 있습니다.`, `Role id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} in team.toml cannot be used and was left out. Start with a-z, then a-z 0-9 _ - (24 at most).`)}</p>` : ''}${goalCard(t)}<div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div><div class="card flowcard" id="p-wt" hidden></div></section>
     <aside class="col a-inbox" aria-labelledby="h-inbox"><h2 class="sec" id="h-inbox">${tr('나에게 온 것', 'For me')}<em id="p-n"></em></h2><div class="stack" id="p-inbox"></div></aside>`;
   bindGoal();
 }
@@ -1227,6 +1228,17 @@ function progFlow(t) {
 const WATCH_END = { passed: ['통과해서 끝남', 'ended: passed'], 'time is up': ['기한이 지나 끝남', 'ended: time is up'], 'team disbanded': ['팀 해체로 끝남', 'ended: team disbanded'] };
 const WATCH_HOW = { pass: ['통과', 'Passed', 'done'], fail: ['실패', 'Failed', 'alert'], 'not-yet': ['아직', 'Not yet', 'wait'], 'mark-error': ['표시 오류', 'Mark error', 'alert'] };
 const DAYS_W = { daily: ['매일', 'daily'], weekdays: ['평일', 'weekdays'], weekends: ['주말', 'weekends'] };
+// the project's worktrees (bin/hivemux-team worktrees_view): how many, how big, which hivemux may remove, what holds one
+// 프로젝트의 작업 폴더: 몇 개, 얼마나 큰지, 지워도 되는 것, 붙잡힌 것
+function progWorktrees(t) {
+  const w = t.worktrees;
+  if (!w || !w.count) return '';
+  const base = p => p.split('/').slice(-2).join('/');
+  const rm = w.removable || [], held = w.held || [];
+  return `<div class="ch"><b>${tr('작업 폴더', 'Worktrees')}</b><span>${tr(`${w.count}개 · ${w.size}GB · ${when(w.at)} 기준`, `${w.count} · ${w.size} GB · as of ${when(w.at)}`)}</span></div>
+    ${rm.length ? `<p class="hint">${tr(`쓰지 않는 것 ${rm.length}개 (${rm.reduce((a, r) => a + r.size, 0).toFixed(1)}GB): 잃을 것이 없으면 hivemux 가 지웁니다.`, `${rm.length} unused (${rm.reduce((a, r) => a + r.size, 0).toFixed(1)} GB): hivemux removes them when nothing would be lost.`)}</p>` : ''}
+    ${held.length ? `<ol class="handoffs" aria-label="${tr('무언가 돌고 있는 작업 폴더', 'Worktrees something runs in')}">${held.map(h => `<li><b>${esc(base(h.path))}</b><span>${esc(h.why)}</span></li>`).join('')}</ol>` : ''}`;
+}
 function progWatch(t) {
   const ws = t.watches || [];
   if (!ws.length) return '';

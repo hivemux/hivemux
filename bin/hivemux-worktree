@@ -5,12 +5,22 @@
   hivemux worktree list [folder]    the project's worktrees, one line each: size, state, age (add --json)
   hivemux worktree report [folder]  write .hivemux/worktree-report.md for the project's Claudes to go through
   hivemux worktree sweep [folder]   remove only those that are safe (clean, merged or pushed, idle) and say which
+  hivemux worktree add <name> [--base REF] [folder]   make a worktree in the one place worktrees live (below) and register who made it
+  hivemux worktree status [--json]  every project's worktrees and Claude scratch folders in one view: size, age, owner, and
+                                    the ones that are strays (outside the place; legacy: a team's old .hivemux/worktrees), ownerless, stale or gone ("zombies")
+  hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
+  hivemux worktree scratch [list|sweep] [--days N]   Claude Code's per-session work folders in /tmp: list, or remove the
+                                    ones of sessions that have been idle N days (default 3) and have nothing running in them
+The place: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees/<project>/<name>.
 done is for the Claude that did the work: it knows the purpose is met, this checks that nothing is lost.
 프로젝트의 Claude 들이 만들고 남긴 워크트리.
   hivemux worktree done [경로]      잃을 것이 없으면 이 워크트리를 지운다 (기본: 지금 있는 곳): 변경 없음, 이 체크아웃만 가진 커밋 없음, 안에서 도는 것 없음. 아니면 이유를 알린다
   hivemux worktree list [폴더]      프로젝트의 워크트리, 한 줄씩: 크기, 상태, 나이 (--json 도)
   hivemux worktree report [폴더]    프로젝트의 Claude 가 살펴볼 .hivemux/worktree-report.md 를 쓴다
   hivemux worktree sweep [폴더]     안전한 것 (변경 없음, 합쳐졌거나 푸시됨, 쉬는 중) 만 지우고 어떤 것인지 알린다
+add: 워크트리가 사는 단 한 곳에 만들고 누가 만들었는지 적는다. status: 모든 프로젝트의 워크트리와 Claude 작업 폴더를 한눈에: 크기, 나이,
+주인, 그리고 떠돌이 (그 곳 밖), 주인 없음, 오래됨, 사라짐 ("좀비"). adopt: 떠돌이를 그 곳으로 옮긴다. scratch: Claude Code 가 세션마다 /tmp 에
+만든 작업 폴더: 목록, 또는 N일 (기본 3) 안 쓰고 안에서 도는 것이 없는 세션 것만 지운다. 곳: $HIVEMUX_WORKTREES, 없으면 ~/.local/share/hivemux/worktrees/<프로젝트>/<이름>.
 done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이것은 잃을 것이 없는지만 확인한다.
 """
 import json, os, shutil, subprocess, sys, time
@@ -64,16 +74,17 @@ def ancestors():
 
 
 def busy_paths():
-    """Folders something else is running in: tmux panes' paths (not this pane) and every process's cwd (not ours).
-    None when the processes cannot be listed (no lsof, nor /proc): then nothing can be said about "in use"
-    다른 무언가가 안에서 도는 폴더: tmux 칸의 경로 (이 칸 제외), 프로세스의 cwd (우리 것 제외).
-    프로세스를 볼 수 없으면 (lsof 도 /proc 도 없음) None: 그러면 "쓰는 중"인지 말할 수 없다"""
-    paths, mine, me = set(), os.environ.get("TMUX_PANE", ""), ancestors()
+    """{folder: holders} of what else runs in a folder: tmux panes' paths ("pane:%id", not this pane) and every process's
+    cwd (pid, not ours). None when the processes cannot be listed (no lsof, nor /proc): then "in use" cannot be told"""
+    paths, mine, me = {}, os.environ.get("TMUX_PANE", ""), ancestors()
+    add = lambda path, who: paths.setdefault(path, set()).add(who)
     r = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}\t#{@claude_cwd}"])
     for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
         f = l.split("\t")
         if f[0] != mine:
-            paths.update(p for p in f[1:] if p)
+            for p in f[1:]:
+                if p:
+                    add(p, "pane:" + f[0])
     r = run(["lsof", "-a", "-d", "cwd", "-Fpn"], cwd="/")
     if r is not None and r.returncode in (0, 1):
         pid = 0
@@ -81,13 +92,13 @@ def busy_paths():
             if l.startswith("p"):
                 pid = int(l[1:] or 0)
             elif l.startswith("n/") and pid not in me:
-                paths.add(l[1:])
+                add(l[1:], pid)
         return paths
     if os.path.isdir("/proc/self"):             # Linux without lsof / lsof 없는 Linux
         for e in os.listdir("/proc"):
             if e.isdigit() and int(e) not in me:
                 try:
-                    paths.add(os.readlink(f"/proc/{e}/cwd"))
+                    add(os.readlink(f"/proc/{e}/cwd"), int(e))
                 except OSError:
                     pass
         return paths
@@ -97,6 +108,112 @@ def busy_paths():
 def inside(path, busy):
     p = os.path.realpath(path) + os.sep
     return any((os.path.realpath(b) + os.sep).startswith(p) for b in busy)
+
+
+def env_of(pid):
+    """A process's environment (own user's only): who started it is in CLAUDE_PID and TMUX_PANE"""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            return dict(x.split("=", 1) for x in f.read().decode(errors="replace").split("\0") if "=" in x)
+    except OSError:
+        pass
+    r = run(["ps", "-wwE", "-o", "command=", "-p", str(pid)])
+    return dict(x.split("=", 1) for x in (r.stdout.split() if r and r.returncode == 0 else []) if "=" in x and x.split("=", 1)[0].isupper())
+
+
+def ports_of(pids):
+    r = run(["lsof", "-a", "-p", ",".join(map(str, pids)), "-iTCP", "-sTCP:LISTEN", "-P", "-n", "-Fpn"]) if pids else None
+    out, pid = {}, 0
+    for l in (r.stdout.splitlines() if r and r.returncode in (0, 1) else []):
+        if l.startswith("p"):
+            pid = int(l[1:] or 0)
+        elif l.startswith("n"):
+            out.setdefault(pid, set()).add(l.rsplit(":", 1)[-1])
+    return out
+
+
+def ago(etime):
+    """ps etime ([[dd-]hh:]mm:ss) in words"""
+    d, _, t = etime.strip().rpartition("-")
+    f = [int(x) for x in t.split(":")]
+    h, m = (f[-3] if len(f) > 2 else 0), f[-2]
+    d = int(d or 0)
+    return tr(f"{d}일째", f"{d}d") if d else tr(f"{h}시간째", f"{h}h") if h else tr(f"{m}분째", f"{m}min")
+
+
+def holders(d, busy):
+    """What runs in folder d, in words: pid, command, port, the role that started it (or that it is gone), how long"""
+    p, pids, panes = os.path.realpath(d) + os.sep, set(), set()
+    for b, who in (busy or {}).items():
+        if (os.path.realpath(b) + os.sep).startswith(p):
+            for w in who:
+                (panes.add(w[5:]) if isinstance(w, str) else pids.add(w))
+    r = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{@hivemux-rolename}\t#{pane_current_command}"])
+    pane_of = {f[0]: f[1:] for f in ((l.split("\t") + ["", ""])[:3] for l in (r.stdout.splitlines() if r and r.returncode == 0 else []))}
+    r = run(["tmux", "display-message", "-p", "#{pid}"])
+    server = r.stdout.strip() if r and r.returncode == 0 else ""
+    name = lambda x: (pane_of.get(x) or [""])[0] or tr(f"tmux 칸 {x}", f"tmux pane {x}")
+    out = [tr(f"tmux 칸 {x}", f"tmux pane {x}") + (f" ({pane_of[x][0]})" if (pane_of.get(x) or [""])[0] else "") for x in sorted(panes)]
+    if not pids:
+        return out
+    r = run(["ps", "-axo", "pid=,ppid=,etime=,comm=,command="])
+    ps = {}
+    for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
+        f = l.split(None, 4)
+        if len(f) == 5 and f[0].isdigit():
+            ps[int(f[0])] = (int(f[1]), f[2], f[3].rsplit("/", 1)[-1], f[4])
+    kids = {}
+    for x, v in ps.items():
+        kids.setdefault(v[0], []).append(x)
+
+    def tree(x):
+        seen, todo = [], [x]
+        while todo:
+            y = todo.pop(0)
+            if y not in seen:
+                seen.append(y)
+                todo += kids.get(y, [])
+        return seen
+    tops = [x for x in sorted(pids) if x in ps and not any(y in pids for y in tree_up(x, ps))]
+    ports = ports_of([y for x in tops for y in tree(x)])
+    for pid in tops:
+        t = tree(pid)
+        e = {}
+        for y in t:                             # npm exec writes over its own title, env and all: ask the ones below
+            e = env_of(y)
+            if "CLAUDE_PID" in e or "TMUX_PANE" in e:
+                break
+        cpid, pane = e.get("CLAUDE_PID", ""), e.get("TMUX_PANE", "")
+        if pane and (e.get("TMUX", "").split(",") + ["", ""])[1] != server:
+            pane = "?"                          # started under an earlier tmux server: pane ids are reused
+        alive = cpid.isdigit() and (ps.get(int(cpid)) or ("", "", ""))[2] == "claude"
+        # after a diet the same pane runs a new Claude: the role is still there
+        here = pane in pane_of and (pane_of[pane][1] == "claude" or (pane_of[pane][1].startswith("python") and pane_of[pane][0] != ""))
+        if not cpid and not pane:
+            who = ""
+        elif alive or here:
+            who = tr(f"{name(pane)} 가 띄움", f"started by {name(pane)}") if pane in pane_of else tr("Claude 가 띄움", "started by a Claude")
+        elif pane in pane_of:
+            who = tr(f"{name(pane)} 가 띄웠고 그 칸에 Claude 가 없음", f"started by {name(pane)}, no Claude there now")
+        else:
+            who = tr("띄운 세션이 없어짐", "the session that started it is gone")
+        port = sorted(set().union(*(ports.get(y, set()) for y in t)))
+        shown = next((y for y in t if ports.get(y)), pid)    # the one that listens says best what it is
+        words = [" ".join(w.rsplit("/", 1)[-1] for w in ps[shown][3].split()[:4])[:60]]
+        words += [tr("포트 ", "port ") + ",".join(port)] if port else []
+        words += [who] if who else []
+        words += [ago(ps[pid][1])]
+        out.append(f"pid {pid} (" + ", ".join(w.strip() for w in words) + ")")
+    return out
+
+
+def tree_up(x, ps):
+    """The processes above x"""
+    out = []
+    while x in ps and ps[x][0] not in out and ps[x][0] > 1:
+        x = ps[x][0]
+        out.append(x)
+    return out
 
 
 def size_gb(d):
@@ -123,7 +240,8 @@ def state(d, busy=None):
     if busy is None:
         why.append(tr("안에서 무언가 도는지 확인할 수 없음 (lsof 를 쓸 수 없음)", "cannot tell whether something is running in it (lsof is not usable)"))
     elif inside(d, busy):
-        why.append(tr("안에서 무언가 돌고 있음", "something is running in it"))
+        held = holders(d, busy)
+        why.append(tr("안에서 무언가 돌고 있음", "something is running in it") + (": " + "; ".join(held) if held else ""))
     _, age = git(d, "log", "-1", "--format=%ct")
     return {"path": d, "branch": br, "size": round(size_gb(d), 2), "days": int((time.time() - int(age or 0)) / 86400),
             "why": why, "safe": not why}
@@ -164,10 +282,295 @@ def project_folder(arg):
     return os.path.realpath(arg or os.getcwd())
 
 
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "hivemux")
+ROOT = os.environ.get("HIVEMUX_WORKTREES") or os.path.join(DATA, "worktrees")
+REGISTRY = os.path.join(DATA, "worktrees.tsv")      # path \t pane \t role \t epoch: who made it / 누가 만들었나
+STALE_DAYS, OWNERLESS_DAYS = 14, 7
+
+
+def main_repo(d):
+    """The main checkout of the repository `d` belongs to, or "" / d 가 속한 저장소의 주 체크아웃"""
+    _, common = git(d, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return os.path.dirname(common) if common.endswith(".git") else common
+
+
+def project_name(main):
+    """The project (tmux session) whose folder this is, else the folder's name / 이 폴더의 프로젝트 이름, 없으면 폴더 이름"""
+    try:
+        for l in open(os.path.join(DATA, "folders.tsv")):
+            n, _, f = l.rstrip("\n").partition("\t")
+            if f and os.path.realpath(f) == os.path.realpath(main):
+                return n
+    except OSError:
+        pass
+    return os.path.basename(os.path.realpath(main)) or "project"
+
+
+def registry():
+    out = {}
+    try:
+        for l in open(REGISTRY):
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 4:
+                out[os.path.realpath(f[0])] = {"pane": f[1], "role": f[2], "at": int(f[3] or 0)}
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def live_panes():
+    """The panes tmux has now, or None when tmux does not answer (never read as "all gone") / tmux 가 답하지 않으면 None"""
+    r = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}"])
+    return set(r.stdout.split()) if r and r.returncode == 0 else None
+
+
+def worktrees_of(main):
+    """[(path, branch, prunable)] of `git worktree list` without the main checkout / 주 체크아웃을 뺀 워크트리"""
+    rc, out = git(main, "worktree", "list", "--porcelain")
+    res, cur = [], {}
+    for l in (out.splitlines() if rc == 0 else []) + [""]:
+        if not l:
+            if cur.get("worktree") and os.path.realpath(cur["worktree"]) != os.path.realpath(main):
+                res.append((cur["worktree"], cur.get("branch", "").replace("refs/heads/", "") or "(detached)", "prunable" in cur))
+            cur = {}
+        else:
+            k, _, v = l.partition(" ")
+            cur[k] = v
+    return res
+
+
+def known_repos():
+    """Main checkouts of every project hivemux knows (folders.tsv), and of the worktrees in the place / 아는 모든 프로젝트의 주 체크아웃"""
+    mains = set()
+    try:
+        for l in open(os.path.join(DATA, "folders.tsv")):
+            f = l.rstrip("\n").partition("\t")[2]
+            if f and os.path.isdir(f):
+                m = main_repo(f)
+                if m:
+                    mains.add(os.path.realpath(m))
+    except OSError:
+        pass
+    for g in (os.path.join(ROOT, "*", "*"),):
+        import glob
+        for d in glob.glob(g):
+            if os.path.isfile(os.path.join(d, ".git")):
+                m = main_repo(d)
+                if m:
+                    mains.add(os.path.realpath(m))
+    return sorted(mains)
+
+
+def zombie_flags(path, st, reg, panes, missing):
+    """Why a worktree looks forgotten: gone | stray | ownerless | stale (empty when it is in use or fresh) / 잊혀 보이는 까닭"""
+    flags = []
+    if missing:
+        return ["gone"]
+    if not os.path.realpath(path).startswith(os.path.realpath(ROOT) + os.sep):
+        flags.append("legacy" if "/.hivemux/worktrees/" in path else "stray")
+    if st["branch"].startswith("team/"):
+        return flags                                # a team role's own: the team keeps it / 팀 역할의 것은 팀이 둔다
+    mine = reg.get(os.path.realpath(path))
+    in_use = any("something is running" in w or "무언가 돌고" in w for w in st["why"])
+    if not in_use:
+        owner_gone = (mine is None) if panes is None else (mine is None or mine["pane"] not in panes)
+        if owner_gone and st["days"] >= OWNERLESS_DAYS:
+            flags.append("ownerless")
+        if st["days"] >= STALE_DAYS:
+            flags.append("stale")
+    return flags
+
+
+def collect():
+    reg, panes, busy, rows = registry(), live_panes(), busy_paths(), []
+    for main in known_repos():
+        proj = project_name(main)
+        for path, br, prunable in worktrees_of(main):
+            if not os.path.isdir(path):
+                rows.append({"project": proj, "path": path, "branch": br, "size": 0, "days": 0, "why": [], "safe": True, "flags": ["gone"], "role": ""})
+                continue
+            st = state(path, busy)
+            st.update(project=proj, branch=br, role=(reg.get(os.path.realpath(path)) or {}).get("role", ""))
+            st["flags"] = zombie_flags(path, st, reg, panes, False)
+            rows.append(st)
+    # folders in the place that no repository lists / 그 곳에 있지만 어느 저장소도 모르는 폴더
+    import glob
+    listed = {os.path.realpath(r["path"]) for r in rows}
+    for d in sorted(glob.glob(os.path.join(ROOT, "*", "*"))):
+        if os.path.isdir(d) and os.path.realpath(d) not in listed:
+            rows.append({"project": os.path.basename(os.path.dirname(d)), "path": d, "branch": "", "size": round(size_gb(d), 2), "days": 0,
+                         "why": [], "safe": False, "flags": ["unknown"], "role": ""})
+    return rows
+
+
+def scratch_dirs():
+    """Claude Code's per-session work folders: /tmp/claude-<uid>/<encoded project>/<session id> / 세션마다의 작업 폴더"""
+    base = os.environ.get("HIVEMUX_SCRATCH") or os.path.join(os.path.realpath("/tmp"), f"claude-{os.getuid()}")
+    out = []
+    try:
+        projs = sorted(os.listdir(base))
+    except OSError:
+        return out
+    for p in projs:
+        pd = os.path.join(base, p)
+        if not os.path.isdir(pd):
+            continue
+        for sid in sorted(os.listdir(pd)):
+            d = os.path.join(pd, sid)
+            if os.path.isdir(d):
+                out.append((p, sid, d))
+    return out
+
+
+def newest(d, cap=20000):
+    """Newest modification time under d (a bounded walk) / d 아래에서 가장 최근에 바뀐 때"""
+    t, n = os.path.getmtime(d), 0
+    for root, dirs, files in os.walk(d):
+        for f in files + dirs:
+            try:
+                t = max(t, os.lstat(os.path.join(root, f)).st_mtime)
+            except OSError:
+                pass
+            n += 1
+            if n > cap:
+                return t
+    return t
+
+
+def transcript_idle(sid):
+    """Seconds since the session's conversation file last changed, None when it is not found / 대화 기록이 마지막으로 바뀐 뒤 초"""
+    import glob
+    best = None
+    for g in (os.path.join(HOME, ".claude", "projects", "*", sid + ".jsonl"), os.path.join(DATA, "accounts", "*", "projects", "*", sid + ".jsonl")):
+        for f in glob.glob(g):
+            try:
+                best = max(best or 0, os.path.getmtime(f))
+            except OSError:
+                pass
+    return None if best is None else time.time() - best
+
+
+def scratch_rows(days, busy):
+    rows = []
+    for proj, sid, d in scratch_dirs():
+        idle = min(time.time() - newest(d), transcript_idle(sid) or 1e12)
+        running = busy is None or inside(d, busy)
+        rows.append({"session": sid, "folder": d, "size": round(size_gb(d), 3), "idle_days": int(idle / 86400) if idle < 1e11 else 999,
+                     "running": running, "old": idle >= days * 86400 and not running})
+    return rows
+
+
+def print_status(rows, scr, js):
+    if js:
+        print(json.dumps({"root": ROOT, "worktrees": rows, "scratch": scr}, ensure_ascii=False))
+        return
+    print(tr(f"워크트리의 곳: {ROOT}", f"Where worktrees live: {ROOT}"))
+    byp = {}
+    for r in rows:
+        byp.setdefault(r["project"], []).append(r)
+    for proj in sorted(byp):
+        rs = sorted(byp[proj], key=lambda r: -r["size"])
+        print(f"\n{proj}  {len(rs)}{tr('개', '')}  {sum(r['size'] for r in rs):.1f}G")
+        for r in rs:
+            fl = ",".join(r["flags"]) or "ok"
+            print(f"  {r['size']:5.1f}G {r['days']:4d}d {fl:18} {r['branch'][:26]:26} {r['path']}")
+    tot = sum(r["size"] for r in scr)
+    old = [r for r in scr if r["old"]]
+    print("\n" + tr(f"Claude 작업 폴더 (/tmp): {len(scr)}개 {tot:.1f}G, 지워도 되는 것 {len(old)}개 {sum(r['size'] for r in old):.1f}G",
+                    f"Claude scratch folders (/tmp): {len(scr)}, {tot:.1f} GB; removable {len(old)}, {sum(r['size'] for r in old):.1f} GB"))
+    z = [r for r in rows if set(r["flags"]) & {"gone", "ownerless", "stale", "unknown"}]
+    m = [r for r in rows if set(r["flags"]) & {"stray", "legacy"}]
+    print(tr(f"좀비 후보 {len(z)}개 (`worktree sweep`), 곳 밖에 있는 것 {len(m)}개 (`worktree adopt`), 작업 폴더는 `worktree scratch sweep`",
+             f"Zombie candidates: {len(z)} (`worktree sweep`); outside the place: {len(m)} (`worktree adopt`); scratch: `worktree scratch sweep`"))
+
+
+def cmd_add(args):
+    name, base, folder, i = "", "HEAD", "", 0
+    while i < len(args):
+        if args[i] == "--base" and i + 1 < len(args):
+            base, i = args[i + 1], i + 2
+        elif not name:
+            name, i = args[i], i + 1
+        else:
+            folder, i = args[i], i + 1
+    if not name or "/" in name or name.startswith("."):
+        print(tr("이름이 필요합니다 (슬래시 없이): hivemux worktree add <이름> [--base REF] [폴더]", "A name is needed (no slash): hivemux worktree add <name> [--base REF] [folder]"))
+        return 2
+    main = main_repo(project_folder(folder))
+    if not main:
+        print(tr("git 저장소가 아닙니다", "Not a git repository"))
+        return 1
+    dest = os.path.join(ROOT, project_name(main), name)
+    if os.path.exists(dest):
+        print(tr(f"이미 있습니다: {dest}", f"Already there: {dest}"))
+        return 1
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    rc, out = git(main, "worktree", "add", "-b", f"wt/{name}", dest, base, t=300)
+    if rc:
+        print(out or tr("만들지 못했습니다", "Could not make it"))
+        return 1
+    os.makedirs(DATA, exist_ok=True)
+    with open(REGISTRY, "a") as f:
+        f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{os.environ.get('HIVEMUX_ROLE', '')}\t{int(time.time())}\n")
+    print(dest)
+    return 0
+
+
+def cmd_adopt(args):
+    moved = 0
+    for main in ([main_repo(project_folder(args[0]))] if args else known_repos()):
+        proj = project_name(main)
+        for path, br, prunable in worktrees_of(main):
+            if prunable or not os.path.isdir(path) or os.path.realpath(path).startswith(os.path.realpath(ROOT) + os.sep):
+                continue
+            if inside(path, busy_paths() or set()):
+                print(tr(f"안에서 돌고 있어 두었습니다: {path}", f"left, something runs in it: {path}"))
+                continue
+            base_ = os.path.basename(path.rstrip("/"))
+            if "/.hivemux/worktrees/" in path:
+                base_ = "team-" + base_             # a team role's, as hivemux-team names it / 팀 역할의 것: hivemux-team 이 부르는 이름
+            dest = os.path.join(ROOT, proj, base_)
+            if os.path.exists(dest):
+                dest += "-" + str(int(time.time()))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            rc, out = git(main, "worktree", "move", path, dest)
+            print((tr("옮김: ", "moved: ") + f"{path} -> {dest}") if rc == 0 else tr(f"못 옮김: {path}: {out[:120]}", f"not moved: {path}: {out[:120]}"))
+            moved += rc == 0
+    print(tr(f"{moved}개 옮겼습니다", f"{moved} moved"))
+    return 0
+
+
+def cmd_scratch(args, js):
+    days = 3
+    if "--days" in args and args.index("--days") + 1 < len(args):
+        days = int(args[args.index("--days") + 1])
+    sub = next((a for a in args if a in ("list", "sweep")), "list")
+    rows = scratch_rows(days, busy_paths())
+    if sub == "list":
+        print(json.dumps(rows, ensure_ascii=False)) if js else [print(f"{r['size']:6.2f}G {r['idle_days']:4d}d {'running' if r['running'] else ('old' if r['old'] else 'keep'):8} {r['folder']}") for r in sorted(rows, key=lambda r: -r["size"])]
+        return 0
+    freed = 0.0
+    for r in rows:
+        if r["old"]:
+            shutil.rmtree(r["folder"], ignore_errors=True)
+            freed += r["size"]
+    print(tr(f"{freed:.1f}GB 확보", f"{freed:.1f} GB freed"))
+    return 0
+
+
 def main(argv):
     cmd, args = (argv[0] if argv else ""), argv[1:]
     js = "--json" in args
     args = [a for a in args if a != "--json"]
+    if cmd == "add":
+        return cmd_add(args)
+    if cmd == "adopt":
+        return cmd_adopt(args)
+    if cmd == "scratch":
+        return cmd_scratch(args, js)
+    if cmd == "status":
+        print_status(collect(), scratch_rows(3, busy_paths()), js)
+        return 0
     if cmd == "done":
         d = os.path.realpath(args[0] if args else os.getcwd())
         _, top = git(d, "rev-parse", "--show-toplevel")
@@ -201,7 +604,7 @@ def main(argv):
         if cmd == "sweep":
             freed = 0.0
             for r in rows:
-                if r["safe"] and "/.hivemux/worktrees/" not in r["path"]:
+                if r["safe"] and "/.hivemux/worktrees/" not in r["path"] and not r["branch"].startswith("team/"):
                     ok, what = remove(r["path"])
                     if ok:
                         freed += r["size"]

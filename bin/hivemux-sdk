@@ -174,6 +174,27 @@ def transcript_of(sid):
     return ""
 
 
+def exec_age():
+    """Seconds this pid has lived (exec keeps it) beyond this image's own start; large when an earlier image exec'd into this"""
+    r = subprocess.run(["ps", "-o", "etime=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
+    try:
+        days, _, rest = r.rpartition("-")
+        parts = [int(x) for x in rest.split(":")]
+        secs = sum(v * m for v, m in zip(reversed(parts), (1, 60, 3600))) + (int(days) * 86400 if days else 0)
+    except ValueError:
+        return 0
+    return secs - (time.time() - STARTED)
+
+
+def left_conversation(pane, vals, bools):
+    """The conversation to resume when an older image of this pane's SDK process restarted it without --resume (a restart
+    by code from before switch() passed it): the pane still names its conversation. '' for a start of a new one"""
+    if not pane or vals.get("--resume") or vals.get("-r") or {"--continue", "-c"} & set(bools) or exec_age() < 30:
+        return ""
+    prev = tmux("show", "-pqv", "-t", pane, "@claude_session").strip()
+    return prev if prev and transcript_of(prev) else ""
+
+
 def clip(s, n):
     s = s.strip()
     return s if len(s) <= n else s[:n] + " …"
@@ -394,12 +415,16 @@ def clean_env():
         os.environ.pop(k, None)
 
 
-def switch(argv, carry=None):
+def switch(argv, carry=None, conv=""):
     """Start again through bin/hivemux-claude on the key the project goes on with now; the SDK conversation is
     resumed there (sdk_file). The prompt it started with was sent already; carry (a message typed meanwhile) is
     sent there instead / 프로젝트가 지금 이어 갈 키로 bin/hivemux-claude 를 거쳐 다시 시작한다. 거기서 SDK 대화를
     재개한다 (sdk_file). 시작할 때의 프롬프트는 이미 보냈다. 대신 carry (그 사이 입력한 메시지) 를 거기서 보낸다"""
     vals, bools, _ = parse(argv)
+    # a role started without --resume has its own conversation: resume it, or the restart begins a new one
+    # (the lead lost its history this way); with no transcript yet there is nothing to resume
+    if conv and not (vals.get("--resume") or vals.get("-r")) and transcript_of(conv):
+        vals = {**vals, "--resume": conv}
     args = [x for k, v in vals.items() for x in (k, v)] + bools + ([carry] if carry else [])
     clean_env()
     hc = os.path.join(HERE, "hivemux-claude")
@@ -540,6 +565,20 @@ TEAM = {}
 
 def team_module():
     return script_module("hivemux-team", TEAM)
+
+
+def record_role_conversation(pane, sid):
+    """A team role's new conversation goes on its list; a failure is logged, never breaks the conversation"""
+    try:
+        if pane and tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip():
+            team_module().record(pane, sid)
+    except Exception as e:
+        try:
+            os.makedirs(os.path.join(DATA, "sdk"), exist_ok=True)
+            with open(os.path.join(DATA, "sdk", "record.log"), "a") as f:
+                f.write("%s record %s %s: %r\n" % (time.strftime("%F %T"), pane, sid, e))
+        except OSError:
+            pass
 
 
 def plain_notes(sid):
@@ -1659,6 +1698,10 @@ async def run(argv):
     vals, bools, prompt = parse(argv)
     sid = vals.get("--resume") or vals.get("-r") or ""
     pane = os.environ.get("TMUX_PANE", "")
+    if not sid:
+        sid = left_conversation(pane, vals, bools)
+        if sid:
+            vals = {**vals, "--resume": sid}
     cwd = os.getcwd()
     model = [vals.get("--model") or ""]
     effort = [vals.get("--effort") or ""]
@@ -2440,6 +2483,9 @@ async def run(argv):
                         f.write(st["own"] + "\n")
                 except OSError:
                     pass
+                # a team role's new conversation goes on its list, so a restart resumes this one (no SessionStart
+                # hook names it: there is no Claude Code conversation behind it) (bin/hivemux-team record)
+                record_role_conversation(pane, st["own"])
             if isinstance(m, SystemMessage):
                 if m.subtype == "init" and (m.data or {}).get("model"):
                     st["model"] = model_name(m.data["model"])
@@ -2943,11 +2989,11 @@ async def run(argv):
         go_back(sid, argv, st.get("carry"))
     if st["switch"] and st.get("updated"):
         print("\n" + tr("hivemux 가 바뀌어 새 코드로 대화를 이어 갑니다…", "hivemux changed; going on with the conversation on the new code…"), flush=True)
-        switch(argv, st.get("carry"))
+        switch(argv, st.get("carry"), st.get("sdk_sid", ""))
     if st["switch"]:
         print("\n" + tr(f"이어 갈 API 키가 {wanted_key()} 로 바뀌었습니다. 그 키로 대화를 이어 갑니다…",
                          f"The API key to go on with is now {wanted_key()}. Going on with the conversation on it…"), flush=True)
-        switch(argv, st.get("carry"))
+        switch(argv, st.get("carry"), st.get("sdk_sid", ""))
 
 
 async def print_once(argv):

@@ -232,6 +232,20 @@ teamlog() {
   printf '%s\t%s\t%s\n' "$(date +%s)" "$r" "$2" >> "$d/$1"
 }
 
+# inbox_kick: a team role whose project has messages waiting starts the inbox runner (one per project, it ends when
+# nothing is left), so what waited for a role to rest is typed now (bin/hivemux_inbox.py)
+inbox_kick() {
+  local d f
+  d="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-teamdir 2>/dev/null)"; [ -n "$d" ] && [ -d "$d/inbox" ] || return 0
+  for f in "$d"/inbox/*/*.msg; do
+    [ -e "$f" ] || continue
+    [ -e "${f%.msg}.acked" ] || [ -e "${f%.msg}.stuck" ] && continue
+    grep -q '^kind: action' "$f" 2>/dev/null || continue
+    ( "$(dirname "$0")/hivemux-team" -s "$("$TMUX_BIN" display -p -t "$TMUX_PANE" '#{session_name}')" inbox run >/dev/null 2>&1 & )
+    return 0
+  done
+}
+
 # One more task finished today (a new day starts again from 1)
 # 오늘 끝난 작업 하나 더 (날이 바뀌면 1부터)
 honey() { locked honey honey_; }
@@ -347,6 +361,7 @@ case "$event" in
     # (and after a diet's /clear it carries on from its notes) / (다이어트의 /clear 뒤에는 노트로 이어 간다)
     [ -n "$sid" ] && [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ] &&
       ( "$(dirname "$0")/hivemux-team" start "$TMUX_PANE" "$sid" "$(field source)" >/dev/null 2>&1 & )
+    [ -z "$HIVEMUX_SDK" ] && case "$(field source)" in startup|resume|clear) inbox_kick ;; esac
     [ -n "$cwd" ] && t set -p -t "$TMUX_PANE" @claude_pwd "$cwd"
     # Where resume starts: where Claude was started. After a compact or /clear the cwd is wherever a Bash cd left it
     # (a worktree deep inside), so keep the one we have
@@ -419,6 +434,10 @@ case "$event" in
       fi
     fi
     [ -n "$msg" ] && "$JQ" -nc --arg m "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}'
+    # a message to another session: written down, to be made sure of (bin/hivemux_native.py)
+    if [ "$event" = PostToolUse ] && [ "$(field tool_name)" = SendMessage ] && [ -z "$(field agent_id)" ]; then
+      ( printf '%s' "$input" | python3 "$(dirname "$0")/hivemux_native.py" record "$TMUX_PANE" >/dev/null 2>&1 & )
+    fi
     # a team role messaging a teammate: a hand-off (bin/hivemux-team) / 팀 역할이 팀원에게 보냄: 넘김
     if [ "$event" = PostToolUse ] && [ "$(field tool_name)" = SendMessage ] &&
        [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
@@ -495,6 +514,7 @@ case "$event" in
       t set -pu -t "$TMUX_PANE" @claude_bg_what; t set -pu -t "$TMUX_PANE" @claude_bg_cpu
       q="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @claude_quiet 2>/dev/null)"; t set -pu -t "$TMUX_PANE" @claude_quiet
       if [ "$q" = idle ]; then state idle; else state done; fi
+      inbox_kick                                  # resting now: what waited for it can be typed
     fi
     # Agent SDK (bin/hivemux-sdk): no diet nor names, they type into Claude Code's prompt
     # Agent SDK (bin/hivemux-sdk): 다이어트도 이름도 없다. Claude Code 입력창에 치는 것들이다

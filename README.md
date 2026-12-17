@@ -192,7 +192,7 @@ the work out, and the roles pass what they finish down the flow.
   they stay in a document (`.hivemux/run/<role>.start.md`), and the fresh role
   tells you its path in one line. A role whose turns keep ending on background work
   (subagents, shells), which a `/clear` would lose, is asked to finish or stop
-  it and note how to start it again (once more 20 minutes later, then no more);
+  it and note how to start it again (once more 20 minutes later, and a last time at twice its line);
   it diets at its next rest and starts that work again from the notes. A server
   meant to stay up moves out of Claude (`nohup`) instead of stopping. A role keeps its notes short (8,000 letters, `notes` in
   `[diet]`) and starts fresh with them attached. Roles do without tools a team
@@ -204,6 +204,22 @@ the work out, and the roles pass what they finish down the flow.
   servers that stay up are started with `nohup`,
   no "got it" messages, short reports. The page shows each role's context against its line
   and has a **Diet now** button.
+- **The queue.** A team with a `[queue]` in `team.toml` (`test`, `ship`, `ready`,
+  `sync`, `base`, `url`, `lane`, `qa`, `tip`, `trailer`) ships through it: a role
+  runs only the tests related to its change and drops its work in (`hivemux team
+  queue submit <task> -m 'Fix: …' [--check CMD]`); hivemux stacks the pieces in
+  arrival order, runs the full suite once at the tip, ships a batch, runs each
+  piece's checks once the build is live and tells only the role a result is about
+  (`queue on` checks it every two minutes). Messages between roles are files first
+  (`hivemux team send <role> <text> [--fyi]`): typed when the role rests, typed
+  again only after it rested without taking one, so none is lost, only late;
+  Claude Code's own messages to another session are made sure of the same way.
+- **Servers and worktrees.** `hivemux worktree done` names what holds a worktree
+  (pid, command, port, the role that started it, how long). A server a Claude
+  started and left, with no Claude in its pane and idle an hour, is stopped
+  (`hivemux reap servers` lists them); one whose role is still there gets one
+  message instead. A lead's servers and any whose port or pid a role's notes name
+  are left alone.
 - **The day's report.** The **Report** tab of the team page (or `hivemux team
   report`): time worked, hand-offs, tasks done, tokens and diets; a timeline of
   who worked and waited when, with the hand-offs as arrows between roles; where

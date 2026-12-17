@@ -4,6 +4,7 @@
 
   hivemux reap sweep [--apply] [--grace SECONDS]   what has no owner now (without --apply: only the list)
   hivemux reap pane <pane id>                      a pane just closed: what it started goes now (hooks call this)
+  hivemux reap servers [--apply]                   servers a Claude started and left: no Claude where it was started, idle SERVER_IDLE
   hivemux reap worktrees [--apply]                 the worktrees nobody uses (hivemux worktree sweep, which checks nothing is lost)
   hivemux reap status                              counts
 
@@ -12,6 +13,8 @@ or a grandchild keeps them even after its parent is gone (a dev server whose she
 of this tmux server that is still there, or by nobody: its pane was closed, or it was started under an earlier server.
 Only kinds that are safe to end are ended (dev servers and their package-manager wrappers, test browsers, SDK sessions,
 Claudes and shells of a pane that is gone); anything else, and anything whose environment cannot be read, is left alone.
+`servers` is wider: any listening process a Claude started (CLAUDE_PID in its environment), but only once no Claude is
+where it was started and it has rested SERVER_IDLE; a lead's, a noted one and hivemux's own programs never.
 A process must have been ownerless for GRACE seconds (a pane that is moving is not ownerless), and nothing is done when
 tmux does not answer (an unreachable server must never read as "every pane is gone").
 프로세스의 주인: tmux 는 칸에서 시작한 모든 프로세스에 TMUX_PANE (%12) 과 TMUX (소켓, 서버 pid, ...) 를 주고, 자식과 손자는 부모가
@@ -76,7 +79,7 @@ def table():
     for l in subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,ppid=,etime=,rss=,command="], capture_output=True, text=True).stdout.splitlines():
         m = re.match(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)", l)
         if m:
-            t[int(m[1])] = {"ppid": int(m[2]), "age": secs(m[3]), "rss": int(m[4]), "cmd": m[5], "pane": "", "server": ""}
+            t[int(m[1])] = {"ppid": int(m[2]), "age": secs(m[3]), "rss": int(m[4]), "cmd": m[5], "pane": "", "server": "", "claude": 0}
     for l in subprocess.run(["ps", "eww", "-U", str(os.getuid()), "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
         m = re.match(r"\s*(\d+)\s+(.*)", l)
         if not m or int(m[1]) not in t:
@@ -84,8 +87,10 @@ def table():
         env = m[2]
         p = re.search(r"(?:^|\s)TMUX_PANE=(%\d+)", env)
         s = re.search(r"(?:^|\s)TMUX=\S*?,(\d+),\d+", env)
+        c = re.search(r"(?:^|\s)CLAUDE_PID=(\d+)", env)
         t[int(m[1])]["pane"] = p.group(1) if p else ""
         t[int(m[1])]["server"] = s.group(1) if s else ""
+        t[int(m[1])]["claude"] = int(c.group(1)) if c else 0
     return t
 
 
@@ -212,9 +217,10 @@ def sweep(apply=False, grace=GRACE, only_pane=None):
     t = table()
     found = orphans(t, server, panes, only_pane)
     seen, now, ready, waiting = load_seen(), time.time(), [], []
-    keep = {}
+    keep, starts = {}, cputimes() if found else {}
     for pid, kind, why in found:
-        key = "%d:%d" % (pid, int(now - t[pid]["age"]))      # pid + start time: a reused pid is another process / pid 와 시작 시각
+        # pid + start time: a reused pid is another process (ps's exact start: now - age drifts by a second)
+        key = "%d:%s" % (pid, starts[pid][1]) if pid in starts else "%d:%d" % (pid, int(now - t[pid]["age"]))
         first = seen.get(key, now)
         keep[key] = first
         (ready if only_pane or now - first >= grace else waiting).append((pid, kind, why))
@@ -229,6 +235,221 @@ def sweep(apply=False, grace=GRACE, only_pane=None):
         end([p for p, _, _ in ready], t)
         gone = sum(1 for p, _, _ in ready if not alive(p))
         log(f"ended {gone}/{len(ready)} ({total // 1024} MB): " + ", ".join(f"{k}:{p}" for p, k, _ in ready[:20]))
+    return 0
+
+
+SERVERS = os.path.join(DATA, "reap-servers.json")
+SERVER_IDLE = int(os.environ.get("HIVEMUX_SERVER_IDLE") or 3600)
+CPU_REST = 0.3      # cpu seconds between two looks that still count as resting (a resting vite or http.server: ~0.01/min)
+
+
+def cputimes():
+    """{pid: (cpu seconds, start time as ps says it)} of our processes: pid + start is one process, a reused pid is another"""
+    out = {}
+    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,time=,lstart="], capture_output=True, text=True).stdout.splitlines():
+        f = l.split(None, 2)
+        if len(f) == 3 and f[0].isdigit():
+            d, _, r = f[1].rpartition("-")
+            x = [float(v) for v in r.split(":")]
+            out[int(f[0])] = (int(d or 0) * 86400 + sum(v * 60 ** i for i, v in enumerate(reversed(x))), " ".join(f[2].split()))
+    return out
+
+
+def sockets():
+    """({pid: {listening ports}}, {port: connections coming in}) of our processes"""
+    r = subprocess.run(["lsof", "-nP", "-a", "-u", str(os.getuid()), "-iTCP", "-sTCP:LISTEN,ESTABLISHED", "-FpTn"],
+                       capture_output=True, text=True)
+    listen, conns, pid, name = {}, [], 0, ""
+    for l in r.stdout.splitlines():
+        if l.startswith("p"):
+            pid = int(l[1:] or 0)
+        elif l.startswith("n"):
+            name = l[1:]
+        elif l.startswith("TST="):
+            if l == "TST=LISTEN":
+                listen.setdefault(pid, set()).add(name.rsplit(":", 1)[-1])
+            elif "->" in name:
+                conns.append(name.split("->")[0].rsplit(":", 1)[-1])
+    inbound = {}
+    for port in conns:
+        inbound[port] = inbound.get(port, 0) + 1
+    return listen, inbound
+
+
+def pane_info():
+    """{pane: (role name, running command)} of this tmux server"""
+    fake = os.environ.get("HIVEMUX_REAP_FAKE_PANES")      # tests: {"%3": ["⭐ lead", "claude"]}
+    if fake is not None:
+        return {k: tuple(v) for k, v in json.loads(fake).items()}
+    r = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{@hivemux-rolename}\t#{pane_current_command}"], capture_output=True, text=True)
+    return {f[0]: (f[1], f[2]) for f in (l.split("\t") for l in r.stdout.splitlines()) if len(f) == 3}
+
+
+def claude_there(p, t, server, panes):
+    """Is a Claude still where this was started: the one that started it, or one in the same pane (a new one after a diet)"""
+    # a role on the API runs as an Agent SDK process (kind sdk), its pane showing python
+    if p["claude"] in t and kind_of(t[p["claude"]]["cmd"]) in ("claude", "sdk"):
+        return True
+    if p["server"] != server or p["pane"] not in panes:
+        return False
+    return panes[p["pane"]][1] == "claude" or any(
+        q["pane"] == p["pane"] and q["server"] == server and kind_of(q["cmd"]) in ("claude", "sdk") for q in t.values())
+
+
+def judge_servers(rows, prev, now, idle=None):
+    """rows: [{key, cpu, inbound, there}] -> (state to keep, keys to stop, keys to tell). A server is stopped once nobody has
+    been there and it has rested (cpu flat, nothing coming in) for idle seconds; any look that sees a Claude there or work
+    starts over. One whose Claude is still there and that rested as long: that Claude is told, once per rest"""
+    idle = SERVER_IDLE if idle is None else idle
+    keep, stop, tell = {}, [], []
+    for r in rows:
+        was = prev.get(r["key"]) or {"cpu": r["cpu"], "active": now, "absent": None}
+        active = now if r["inbound"] or r["cpu"] - was["cpu"] > CPU_REST else was["active"]
+        absent = None if r["there"] else (was["absent"] or now)
+        told = was.get("told") if active == was["active"] else None
+        keep[r["key"]] = {"cpu": r["cpu"], "active": active, "absent": absent, "told": told}
+        if absent is not None and now - absent >= idle and now - active >= idle:
+            stop.append(r["key"])
+        elif r["there"] and now - active >= idle and not told:
+            tell.append(r["key"])
+    return keep, stop, tell
+
+
+def tell_owner(pane, text):
+    """Put the text in the inbox of the team role in that pane; a pane that is no team role is not told. True when kept"""
+    log_to = os.environ.get("HIVEMUX_REAP_TELL_LOG")     # tests
+    if log_to:
+        with open(log_to, "a") as f:
+            f.write(f"{pane}\t{text}\n")
+        return True
+    r = subprocess.run(["tmux", "display", "-p", "-t", pane, "#{session_name}\t#{@hivemux-role}"], capture_output=True, text=True)
+    session, _, rid = r.stdout.strip().partition("\t")
+    if r.returncode or not rid:
+        return False
+    env = {k: v for k, v in os.environ.items() if k != "TMUX_PANE"}
+    r = subprocess.run([os.path.join(HERE, "hivemux-team"), "send", "-s", session, rid, text, "--from", "hivemux"],
+                       capture_output=True, text=True, env=env, timeout=60)
+    return r.returncode == 0
+
+
+def team_folders():
+    r = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}"], capture_output=True, text=True)
+    out = set()
+    for s in r.stdout.split():
+        f = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", s], capture_output=True, text=True).stdout.strip()
+        if f and os.path.isdir(os.path.join(f, ".hivemux", "notes")):
+            out.add(f)
+    return out
+
+
+def cwd_of(pid):
+    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    return next((l[1:] for l in r.splitlines() if l.startswith("n/")), "")
+
+
+def project_of(cwd, folders):
+    """The team folder a server's cwd belongs to (the folder itself or one of its worktrees), else ''"""
+    cwd = os.path.realpath(cwd) if cwd else ""
+    for f in folders:
+        f = os.path.realpath(f)
+        wt = os.path.join(DATA, "worktrees", os.path.basename(f))
+        if cwd and any(cwd == d or cwd.startswith(d + os.sep) for d in (f, wt)):
+            return f
+    return ""
+
+
+def noted(pid, ports, folders, cwd=""):
+    """Name of the note that has this pid or a port of it written (a role's current notes, a recent handoff): then it is kept
+    on purpose; '' when none. A port counts only in the notes of the server's own project (a common 3000 in another project's
+    notes shields nothing); when the project is not known, any project's notes count"""
+    mine = project_of(cwd, folders)
+    files = []                                          # (path, project folder or '' for a handoff)
+    for f in folders:
+        d = os.path.join(f, ".hivemux", "notes")
+        files += [(os.path.join(d, n), f) for n in os.listdir(d) if n.endswith(".md") and not n.endswith("-ref.md") and "-archive" not in n and "-old" not in n]
+    h = os.path.join(DATA, "handoff")
+    if os.path.isdir(h):
+        files += [(os.path.join(h, n), "") for n in os.listdir(h) if n.endswith(".notes.md") and time.time() - os.path.getmtime(os.path.join(h, n)) < 7 * 86400]
+    pat_pid = re.compile(r"(?<![\w.])" + str(pid) + r"(?![\w])")
+    pat_port = re.compile(r"(?<![\w.])(" + "|".join(re.escape(w) for w in ports) + r")(?![\w])") if ports else None
+    for f, proj in files:
+        try:
+            text = open(f, errors="replace").read()
+        except OSError:
+            continue
+        if pat_pid.search(text):
+            return os.path.basename(f)
+        # a handoff is no project's: its port counts when it also names the server's project folder
+        scoped = not mine or (proj and os.path.realpath(proj) == mine) or (not proj and mine in text)
+        if pat_port and scoped and pat_port.search(text):
+            return os.path.basename(f)
+    return ""
+
+
+def servers(apply=False):
+    """Servers a Claude started (via its shell) and left behind: stopped once no Claude is where it was started and it has
+    rested SERVER_IDLE. Kept: a lead's, and one whose pid or port a role's notes name"""
+    st = tmux_state()
+    if st is None:
+        print(tr("tmux 가 답하지 않아 아무것도 하지 않습니다", "tmux does not answer: nothing done"), file=sys.stderr)
+        return 1
+    server, _ = st
+    t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
+    skip, now, rows, info = protected(t), time.time(), [], {}
+    for pid, ports in listen.items():
+        p = t.get(pid)
+        if not p or pid in skip or (ONLY and pid not in ONLY) or not (p["pane"] and p["server"] and p["claude"]):
+            continue                                    # not started by a Claude, or unreadable: not ours to judge
+        prog = [os.path.basename(w) for w in p["cmd"].split()[:2]]
+        if kind_of(p["cmd"]) in ("claude", "sdk") or "tmux" in prog[:1] or any(w.startswith("hivemux") for w in prog):
+            continue                                    # tmux, and hivemux's own programs (inbox, queue, watch, swarm)
+        if p["server"] == server and panes.get(p["pane"], ("", ""))[0].startswith("⭐"):
+            continue                                    # a lead's: others use it
+        if pid not in cpu:
+            continue
+        key = "%d:%s" % (pid, cpu[pid][1])
+        rows.append({"key": key, "cpu": cpu[pid][0], "inbound": sum(inbound.get(x, 0) for x in ports),
+                     "there": claude_there(p, t, server, panes)})
+        info[key] = (pid, sorted(ports), p)
+    prev = {}
+    try:
+        with open(SERVERS) as f:
+            prev = json.load(f)
+    except (OSError, ValueError):
+        pass
+    keep, stop, tell = judge_servers(rows, prev, now)
+    folders = team_folders() if (stop or tell) and not os.environ.get("HIVEMUX_REAP_FAKE_PANES") else set()
+    kept = {}
+    for k in stop + tell:
+        kept[k] = noted(info[k][0], info[k][1], folders, cwd_of(info[k][0]))
+    stop = [k for k in stop if not kept[k]]
+    tell = [k for k in tell if not kept[k]]
+    for k in tell if apply else []:
+        pid, ports, p = info[k]
+        if p["server"] != server:
+            continue                                    # its pane id is from an earlier tmux server: now another pane
+        cwd = cwd_of(pid) or "?"
+        text = (f"[hivemux] A server you started has been idle {int(now - keep[k]['active']) // 60} min: pid {pid} "
+                f"({p['cmd'][:80]}), port {','.join(ports)}, in {cwd}. Not needed: stop it (kill {pid}). "
+                f"Keep it: write its port or pid in your notes, then it is left alone.")
+        if tell_owner(p["pane"], text):
+            keep[k]["told"] = now
+            log(f"server owner told: {p['pane']} pid {pid} :{','.join(ports)}")
+    if apply:
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(SERVERS + ".tmp", "w") as f:
+                json.dump(keep, f)
+            os.replace(SERVERS + ".tmp", SERVERS)
+        except OSError:
+            pass
+    for k, r in sorted(keep.items(), key=lambda x: x[0]):
+        pid, ports, p = info[k]
+        mark = tr("끔", "stop") if k in stop else tr("지킴 ", "kept ") + kept[k] if kept.get(k) else tr("알림", "told") if r.get("told") else ("" if r["absent"] is None else tr(f"없음 {int(now - r['absent']) // 60}분", f"gone {int(now - r['absent']) // 60}m"))
+        print(f"{pid:>7} :{','.join(ports):12} {tr('쉰 지', 'rest')} {int(now - r['active']) // 60:4d}m  {mark:18} {p['cmd'][:80]}")
+    if apply and stop:
+        end([info[k][0] for k in stop], t)
+        log("servers stopped: " + ", ".join(f"{info[k][0]} :{','.join(info[k][1])} ({info[k][2]['cmd'][:60]})" for k in stop))
     return 0
 
 
@@ -247,6 +468,12 @@ def worktrees(apply=False):
                 print(f"== {f}\n{out}")
                 if apply:
                     log(f"worktree sweep {f}: {out.splitlines()[-1][:160]}")
+    if apply:
+        # Claude Code's per-session work folders in /tmp: the idle sessions' ones go too (bin/hivemux-worktree scratch)
+        # /tmp 의 세션별 작업 폴더도: 쉬는 세션의 것은 지운다
+        out = subprocess.run([os.path.join(HERE, "hivemux-worktree"), "scratch", "sweep"], capture_output=True, text=True, timeout=900).stdout.strip()
+        if out:
+            log(f"scratch sweep: {out.splitlines()[-1][:160]}")
     return 0
 
 
@@ -267,8 +494,16 @@ def main(a):
         return sweep(True, 0, only_pane=a[1])
     if cmd == "worktrees":
         return worktrees(apply)
+    if cmd == "servers":
+        return servers(apply)
     if cmd == "auto":           # what the five-minute save runs: the sweep, and now and then the worktrees / 5분마다 저장이 돌리는 것
         sweep(True, grace)
+        servers(True)
+        # messages to other sessions not yet seen taken: typed again into a resting receiver (bin/hivemux_native.py)
+        try:
+            subprocess.run([sys.executable, os.path.join(HERE, "hivemux_native.py"), "check"], capture_output=True, timeout=300)
+        except (OSError, subprocess.SubprocessError):
+            pass
         if due_worktrees():
             try:
                 os.makedirs(DATA, exist_ok=True)

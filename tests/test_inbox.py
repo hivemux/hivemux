@@ -1,0 +1,99 @@
+"""The inbox: a message is a file first; typed when the role rests; acked when its [m<id>] comes back as a turn."""
+import os, sys, tempfile, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
+import hivemux_inbox as hi
+
+
+class InboxTest(unittest.TestCase):
+    def setUp(self):
+        self.ib = hi.Inbox(tempfile.mkdtemp(), ack_after=100, max_tries=2)
+        self.typed, self.ready = [], True
+
+    def typer(self, role, text):
+        if not self.ready:
+            return False
+        self.typed.append((role, text))
+        return True
+
+    def test_busy_keeps_the_message_and_nothing_is_lost(self):
+        mid = self.ib.send("dev", "lead", "do x")
+        self.ready = False
+        self.assertEqual(self.ib.deliver("dev", self.typer), "busy")
+        self.assertEqual(self.ib.state("dev", mid), "new")
+        self.ready = True
+        self.assertEqual(self.ib.deliver("dev", self.typer), "typed")
+        self.assertEqual(self.typed[0][1], f"[m{mid}] from lead: do x")
+
+    def test_ack_by_id_in_the_prompt(self):
+        mid = self.ib.send("dev", "lead", "do x")
+        self.ib.deliver("dev", self.typer)
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=__import__("time").time() + 1), "waiting")
+        self.assertEqual(self.ib.ack("dev", self.typed[0][1]), mid)
+        self.assertEqual(self.ib.state("dev", mid), "acked")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "idle")
+        self.assertEqual(self.ib.ack("dev", "hello"), "")
+        self.assertEqual(self.ib.ack("dev", "[m123456789] forged"), "")     # unknown id
+
+    def test_not_acked_is_typed_again_then_stuck_not_looped(self):
+        import time
+        mid = self.ib.send("dev", "lead", "do x")
+        t = time.time()
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=t), "typed")
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=t + 101), "typed")     # try 2
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=t + 300), "idle")      # cap: stuck
+        self.assertEqual(self.ib.state("dev", mid), "stuck")
+        self.assertEqual(len(self.typed), 2)
+        self.assertEqual([m["id"] for m in self.ib.overdue("dev")], [mid])
+        self.ib.ack("dev", "[m%s] late" % mid)                                          # a late ack clears it
+        self.assertEqual(self.ib.overdue("dev"), [])
+
+    def test_a_busy_role_is_not_typed_again_until_it_rests_without_acking(self):
+        mid = self.ib.send("dev", "lead", "do x")
+        self.ib.deliver("dev", self.typer, now=1000)
+        rest = {"v": False}
+        go = lambda t: self.ib.deliver("dev", self.typer, now=t, resting=lambda r: rest["v"])
+        self.assertEqual(go(1500), "waiting")             # long past ack_after, but the role works: queued in Claude
+        self.assertEqual(go(9000), "waiting")             # not stuck either
+        rest["v"] = True
+        self.assertEqual(go(9001), "waiting")             # rest just seen: the queued prompt may still become a turn
+        self.assertEqual(go(9001 + hi.REST_GRACE - 1), "waiting")
+        self.assertEqual(go(9001 + hi.REST_GRACE), "typed")
+        self.assertEqual(len(self.typed), 2)
+        self.assertEqual(self.ib.state("dev", mid), "sent")
+
+    def test_rest_then_work_starts_the_rest_over(self):
+        self.ib.send("dev", "lead", "do x")
+        self.ib.deliver("dev", self.typer, now=1000)
+        rest = {"v": True}
+        go = lambda t: self.ib.deliver("dev", self.typer, now=t, resting=lambda r: rest["v"])
+        go(1200)
+        rest["v"] = False
+        go(1205)
+        rest["v"] = True
+        self.assertEqual(go(1200 + hi.REST_GRACE), "waiting")   # rest counted from 1200+grace, not 1200
+        self.assertEqual(len(self.typed), 1)
+
+    def test_order_one_at_a_time(self):
+        a = self.ib.send("dev", "lead", "first")
+        b = self.ib.send("dev", "lead", "second")
+        self.ib.deliver("dev", self.typer)
+        self.assertEqual(self.ib.deliver("dev", self.typer), "waiting")              # b waits for a's ack
+        self.ib.ack("dev", self.typed[0][1])
+        self.ib.deliver("dev", self.typer)
+        self.assertEqual([t.split()[0] for _, t in self.typed], [f"[m{a}]", f"[m{b}]"])
+
+    def test_long_body_is_a_pointer_and_fyi_rides_along(self):
+        f = self.ib.send("dev", "qa", "note", kind="fyi")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "idle")                 # fyi alone never wakes the role
+        mid = self.ib.send("dev", "lead", "line1\nline2")
+        self.ib.deliver("dev", self.typer)
+        text = self.typed[0][1]
+        self.assertIn(f"read {self.ib.path('dev', mid, 'msg')}", text)
+        self.assertIn(self.ib.path("dev", f, "msg"), text)
+        self.ib.ack("dev", text)
+        self.assertEqual(self.ib.state("dev", f), "acked")
+
+
+if __name__ == "__main__":
+    unittest.main()

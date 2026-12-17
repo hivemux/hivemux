@@ -56,6 +56,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.m.orphans(t, "100", {"%3"}), [])
 
 
+@unittest.skipUnless(sys.platform == "darwin", "stand-in processes need macOS (codesign, process environment)")
 class Live(unittest.TestCase):
     """Real processes, but only the ones this test starts: HIVEMUX_REAP_ONLY names them, and the stand-in server is refused
     without it. A fake server number must never be able to reach the processes of the machine the suite runs on.

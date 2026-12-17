@@ -1,0 +1,271 @@
+"""The integration queue of a team: roles drop finished work in, hivemux stacks it in arrival order, tests the tip once,
+ships a batch at a time, runs each piece's own checks once the build is live, and tells only the role a result is about.
+Nothing here knows a git host, a CI or a language: the test, ship and ready steps are commands the project gives
+(team.toml [queue]); a role's own patch is a plain diff. Called by bin/hivemux-team (queue ...).
+팀의 통합 줄: 역할이 끝낸 일을 넣으면 hivemux 가 들어온 차례로 쌓고, 끝(tip) 을 한 번 시험하고, 한 묶음씩 배포하고, 빌드가 뜬 뒤
+조각마다의 확인을 돌리고, 결과와 관계있는 역할에게만 알린다. git 호스트, CI, 언어는 모른다: 시험, 배포, 준비 확인은 프로젝트가
+주는 명령이다 (team.toml [queue]). 역할의 일은 평범한 diff 다.
+
+.hivemux/queue/<role>__<task>.patch + .msg   the msg is written last: it marks the piece ready. First line "Fix: …" (the
+                                             commit subject), the body is kept, lines "Check: <command>" are taken out and
+                                             run after the build is live (BASE_URL and BUILD in their environment)
+                                             msg 를 나중에 쓴다 = 준비 끝. 첫 줄은 커밋 제목, "Check: 명령" 줄은 커밋 글에서 빼고 배포 뒤 돌린다
+.hivemux/queue/rejected/  done/  results/<role>.md  state.json
+[queue] in team.toml: test, ship, ready, sync, base, url, lane, qa (roles), tip (worktree path), trailer, ready_timeout, test_timeout
+"""
+import fcntl, json, os, re, shlex, shutil, subprocess, sys, time
+
+CHECK = re.compile(r"^\s*Check:\s*(.+?)\s*$")
+
+
+def sh(cmd, cwd, timeout, env=None):
+    try:
+        r = subprocess.run(["/bin/sh", "-c", cmd], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout, env={**os.environ, **(env or {})}, start_new_session=True)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+    except subprocess.TimeoutExpired as e:
+        return 124, (e.stdout or b"").decode("utf-8", "replace") + "\n(timed out)"
+    except OSError as e:
+        return 127, str(e)
+
+
+def git(d, *a, check=False, env=None):
+    r = subprocess.run(["git", "-C", d, *a], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
+    return r.returncode, (r.stdout + ("" if r.returncode == 0 else r.stderr)).strip()
+
+
+def parse_msg(text):
+    """(subject, body, [checks]) / 제목, 본문, 확인 명령들"""
+    lines = text.strip("\n").splitlines()
+    subject = lines[0].strip() if lines else ""
+    checks, body = [], []
+    for l in lines[1:]:
+        m = CHECK.match(l)
+        (checks if m else body).append(m.group(1) if m else l.rstrip())
+    return subject, "\n".join(body).strip("\n"), checks
+
+
+def normalize(subject, body, trailer=""):
+    """The commit text: subject, blank, body, one trailer block; trailers a role typed are dropped when the team names one
+    커밋 글. 팀이 서명 줄을 정하면 역할이 쓴 서명 줄은 빼고 그것 하나만 단다"""
+    if trailer:
+        body = "\n".join(l for l in body.splitlines() if not re.match(r"^(Co-Authored-By|Signed-off-by|Generated with|🤖)", l.strip(), re.I)).strip("\n")
+    return subject + ("\n\n" + body if body else "") + ("\n\n" + trailer if trailer else "") + "\n"
+
+
+class Queue:
+    def __init__(self, folder, cfg, tip_path, say=None, deploy=None, log=None):
+        self.folder, self.cfg, self.tip = folder, cfg, tip_path
+        self.q = os.path.join(folder, ".hivemux", "queue")
+        self.say = say or (lambda role, text: None)          # tell a role / 역할에게 알림
+        self.deploy = deploy or (lambda *a, **k: None)       # record a stage / 단계 기록
+        self.logf = log or (lambda s: print(s, flush=True))
+        for d in ("rejected", "done", "results"):
+            os.makedirs(os.path.join(self.q, d), exist_ok=True)
+
+    # ── files ──
+    def state(self):
+        try:
+            return json.load(open(os.path.join(self.q, "state.json")))
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self, st):
+        tmp = os.path.join(self.q, "state.json.tmp")
+        json.dump(st, open(tmp, "w"))
+        os.replace(tmp, os.path.join(self.q, "state.json"))
+
+    def pending(self):
+        """[(role, task, patch path, msg path)] ready ones, in the order the msg arrived / 준비된 것, msg 가 온 차례"""
+        out = []
+        for n in os.listdir(self.q):
+            if n.endswith(".msg") and "__" in n and os.path.exists(os.path.join(self.q, n[:-4] + ".patch")):
+                role, _, task = n[:-4].partition("__")
+                m = os.path.join(self.q, n)
+                out.append((os.path.getmtime(m), role, task, os.path.join(self.q, n[:-4] + ".patch"), m))
+        return [x[1:] for x in sorted(out)]
+
+    def result(self, role, text, notify=True):
+        with open(os.path.join(self.q, "results", role + ".md"), "a") as f:
+            f.write(f"- {time.strftime('%F %T')} {text}\n")
+        if notify:
+            self.say(role, text)
+
+    def put_away(self, e, where, why=""):
+        role, task, patch, msg = e
+        for p in (patch, msg):
+            if os.path.exists(p):
+                shutil.move(p, os.path.join(self.q, where, os.path.basename(p)))
+        if why:
+            open(os.path.join(self.q, where, f"{role}__{task}.why"), "w").write(why)
+
+    # ── submit (a role) ──
+    def submit(self, role, task, work_dir, message, checks=()):
+        """Write the role's finished commits as a diff, then the msg (last: it marks the piece ready) / 역할이 끝낸 커밋을 diff 로"""
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", task) or not re.fullmatch(r"[A-Za-z0-9._-]+", role):
+            raise ValueError("task and role: letters, digits, . _ -")
+        if git(work_dir, "status", "--porcelain")[1]:
+            raise ValueError("commit your changes first: the diff is made from commits")
+        rc, mb = git(work_dir, "merge-base", "HEAD", self.tip_base())
+        if rc:
+            raise ValueError("no common history with the queue's base: " + mb)
+        d = subprocess.run(["git", "-C", work_dir, "diff", "--binary", mb, "HEAD"], capture_output=True).stdout
+        if not d.strip():
+            raise ValueError("nothing to send: no commits since " + mb[:8])
+        stem = os.path.join(self.q, f"{role}__{task}")
+        open(stem + ".patch", "wb").write(d)
+        text = message.strip() + "".join(f"\nCheck: {c}" for c in checks) + "\n"
+        open(stem + ".msg", "w").write(text)
+        return stem
+
+    def tip_base(self):
+        """The commit a batch starts from: the project's `base` ref, else the last shipped one, else the work_dir's HEAD"""
+        b = self.cfg.get("base")
+        if b:
+            rc, sha = git(self.folder, "rev-parse", b)
+            if rc == 0:
+                return sha
+        return self.state().get("shipped") or "HEAD"
+
+    # ── run ──
+    def ensure_tip(self, start):
+        if not os.path.isdir(self.tip):
+            os.makedirs(os.path.dirname(self.tip), exist_ok=True)
+            rc, out = git(self.folder, "worktree", "add", "-f", "-B", "queue/tip", self.tip, start)
+            if rc:
+                raise RuntimeError("cannot make the tip worktree: " + out)
+        git(self.tip, "reset", "--hard", "-q", start)
+        git(self.tip, "clean", "-fdq", "-e", "node_modules")
+
+    def stack(self, start, entries):
+        """Apply each piece on `start` in order; one that conflicts goes back to its role. Returns the ones applied / 쌓는다"""
+        self.ensure_tip(start)
+        applied = []
+        for e in entries:
+            role, task, patch, msg = e
+            subject, body, checks = parse_msg(open(msg).read())
+            rc, out = git(self.tip, "apply", "--3way", "--index", patch)
+            if rc:
+                git(self.tip, "reset", "--hard", "-q")
+                self.put_away(e, "rejected", out)
+                self.result(role, f"queue: {task} was rejected, it does not apply on top of what is already queued ({out.splitlines()[0][:160] if out else 'conflict'}). Rebase on the latest, then submit again.")
+                continue
+            files = git(self.tip, "diff", "--cached", "--name-only")[1].split("\n")
+            rc, out = git(self.tip, "-c", f"user.name={role}", "-c", f"user.email={role}@hivemux.local", "commit", "-q", "--allow-empty", "-m",
+                          normalize(subject, body, self.cfg.get("trailer", "")))
+            if rc:
+                self.put_away(e, "rejected", out)
+                self.result(role, f"queue: {task} could not be committed: {out[:200]}")
+                continue
+            applied.append({"e": e, "subject": subject, "checks": checks, "files": files})
+        return applied
+
+    def culprit(self, applied, output):
+        """The piece a failed test points at: the newest one that changed a file the output names, else the newest
+        失敗が指す一つ: 出力が名指しするファイルを変えた最新のもの。なければ最新のもの"""
+        for a in reversed(applied):
+            if any(f and f in output for f in a["files"]):
+                return a
+        return applied[-1]
+
+    def run(self):
+        lock = open(os.path.join(self.q, "run.lock"), "a")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return "busy"
+        entries = self.pending()
+        if not entries:
+            return "idle"
+        if self.cfg.get("sync"):
+            sh(self.cfg["sync"], self.folder, 300)
+        start = self.tip_base()
+        if start == "HEAD":
+            start = git(self.folder, "rev-parse", "HEAD")[1]
+        timeout_t = int(self.cfg.get("test_timeout", 3600))
+        for _ in range(len(entries) + 1):
+            applied = self.stack(start, entries)
+            if not applied:
+                return "nothing applied"
+            test = self.cfg.get("test")
+            if not test:
+                break
+            rc, out = sh(test, self.tip, timeout_t)
+            if rc == 0:
+                break
+            bad = self.culprit(applied, out)
+            tail = out.strip()[-400:]
+            self.put_away(bad["e"], "rejected", tail)
+            self.result(bad["e"][0], f"queue: {bad['e'][1]} was pulled from the batch, the tip test failed with it: …{tail}")
+            entries = [e for e in entries if e is not bad["e"] and os.path.exists(e[2])]
+            if not entries:
+                return "all pulled"
+        else:
+            return "test kept failing"
+        tip = git(self.tip, "rev-parse", "HEAD")[1]
+        # the same pieces, not the same sha: the commit time makes a new sha at each stacking / 같은 조각들인지로 본다, sha 는 쌓을 때마다 바뀐다
+        batch = ",".join(f"{a['e'][0]}__{a['e'][1]}:{int(os.path.getmtime(a['e'][3]))}" for a in applied)
+        failed = self.state().get("ship_failed") or {}
+        if failed.get("batch") == batch and time.time() - failed.get("at", 0) < int(self.cfg.get("retry_after", 900)):
+            return "waiting after a failed ship"      # not every two minutes / 2분마다 되풀이하지 않는다
+        lane = self.cfg.get("lane", "dev")
+        rel = tip[:8]
+        self.deploy(lane, rel, "commit", "done", items=[a["subject"] for a in applied])
+        env = {"QUEUE_TIP": tip, "QUEUE_BASE": start, "QUEUE_SUBJECTS": "\n".join(a["subject"] for a in applied)}
+        if self.cfg.get("url"):
+            env["BASE_URL"] = self.cfg["url"]
+        if self.cfg.get("ship"):
+            self.deploy(lane, rel, "deploy", "run")
+            rc, out = sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
+            if rc:
+                self.deploy(lane, rel, "deploy", "fail", detail=out.strip()[-160:])
+                st = self.state()
+                st["ship_failed"] = {"batch": batch, "tip": tip, "at": int(time.time()), "out": out.strip()[-400:]}
+                self.save_state(st)
+                for r in self.cfg.get("qa", []):
+                    self.result(r, f"queue: shipping {rel} failed: …{out.strip()[-200:]}")
+                for a in applied:
+                    self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
+                return "ship failed"
+        build = rel
+        if self.cfg.get("ready"):
+            end = time.time() + int(self.cfg.get("ready_timeout", 1200))
+            while True:
+                rc, out = sh(self.cfg["ready"], self.tip, 120, env)
+                if rc == 0:
+                    build = out.strip().splitlines()[-1].strip() if out.strip() else rel
+                    break
+                if time.time() > end:
+                    self.deploy(lane, rel, "deploy", "fail", detail="the build did not come up in time")
+                    return "not ready"
+                time.sleep(int(self.cfg.get("ready_every", 15)))
+        self.deploy(lane, rel, "deploy", "done")
+        self.deploy(lane, rel, "verify", "run")
+        fails = 0
+        env.update({"BUILD": build})
+        for a in applied:
+            for c in a["checks"]:
+                rc, out = sh(c, self.tip, int(self.cfg.get("check_timeout", 900)), env)
+                if rc:
+                    fails += 1
+                    msg = f"queue: build {build}: the check of {a['e'][1]} failed ({c}): …{out.strip()[-240:]}"
+                    self.result(a["e"][0], msg)
+                    for r in self.cfg.get("qa", []):
+                        self.result(r, msg)
+        self.deploy(lane, rel, "verify", "fail" if fails else "done")
+        summary = f"queue: build {build} is live: " + "; ".join(f"{a['subject']} ({a['e'][0]})" for a in applied) + (f". {fails} check(s) failed." if fails else ". Its checks passed.")
+        for r in self.cfg.get("qa", []):
+            self.result(r, summary)
+        for a in applied:
+            self.put_away(a["e"], "done")
+        st = self.state()
+        st.update({"shipped": tip, "build": build, "at": int(time.time())})
+        st.pop("ship_failed", None)
+        self.save_state(st)
+        return "shipped " + build
+
+    def status_line(self):
+        st = self.state()
+        n = len(self.pending())
+        rej = len([x for x in os.listdir(os.path.join(self.q, "rejected")) if x.endswith(".patch")])
+        return f"queued {n}, rejected {rej}, last build {st.get('build', '-')}" + (", last ship FAILED" if st.get("ship_failed") else "")

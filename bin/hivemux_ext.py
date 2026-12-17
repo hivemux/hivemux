@@ -80,8 +80,9 @@ def pages(folder, wait=WAIT):
 #   page     an HTML file of its own, shown under that nav in a sandboxed frame: its scripts run, but with no origin
 #            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark, project: {name, folder}, tokens: {"--bg": ...}} by
 #            postMessage when it opens and whenever the office asks again
-#   marks    [{folder, label}] projects (their absolute folders) the extension works on, with a short label (14 characters,
-#            e.g. "Autopilot"): the office shows it beside the project in every project picker
+#   marks    [{folder, label, id?}] projects (their absolute folders) the extension works on, with a short label (14 characters,
+#            e.g. "Autopilot"): the office shows it beside the project in every project picker. With an id (the repository's:
+#            bin/hivemux_repo.py) the mark goes to the project whose repository has that id, wherever its folder is
 #   data     anything, handed to the page as it is
 # A page cannot call anything itself (no origin, no network). To do something (answer a question in an inbox, switch a
 # setting) it posts {type: "hivemux-act", id, req: {...}} to the office, which runs `hivemux-<name> act` with req as one JSON
@@ -155,7 +156,7 @@ def clean_office(o):
     out = {"label": _text(o.get("label"), 24), "page": "", "data": o.get("data"), "annexes": [], "away": [], "marks": []}
     for m in o.get("marks") if isinstance(o.get("marks"), list) else []:
         if isinstance(m, dict) and isinstance(m.get("folder"), str) and os.path.isabs(m["folder"]) and _text(m.get("label"), 14) and len(out["marks"]) < MARKS:
-            out["marks"].append({"folder": m["folder"], "label": _text(m.get("label"), 14)})
+            out["marks"].append({"folder": m["folder"], "label": _text(m.get("label"), 14), "id": _text(m.get("id"), 200)})
     page = o.get("page")
     if isinstance(page, str) and os.path.isabs(page) and page.endswith(".html") and os.path.isfile(page) and out["label"]:
         out["page"] = page

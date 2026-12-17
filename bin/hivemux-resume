@@ -66,8 +66,24 @@ case "$sid" in none-*) ;; *)
     sleep 0.5
   done
   if [ -n "$holder" ]; then
-    log "blocked $pane: conversation $sid is held by process $holder that is in no pane (end it, then: hivemux-resume $pane $sid ${cwd:-\"\"})"
-    t display-message "hivemux: a Claude (pid $holder) outside any pane holds a conversation: see $LOG"
+    # the old Claude of a tmux that died ends on its own a little later: the pane waits for it and comes back by itself,
+    # instead of staying at an empty shell (retried in the background, up to 15 minutes, while the pane is still at its shell)
+    # 죽은 tmux 의 옛 Claude 는 조금 뒤 스스로 끝난다: 칸은 그것을 기다렸다가 저절로 돌아온다 (빈 셸로 남지 않게.
+    # 칸이 셸 그대로인 동안 15분까지 뒤에서 다시 시도)
+    if [ -z "$HIVEMUX_RESUME_RETRY" ]; then
+      log "waiting $pane: conversation $sid is held by process $holder that is in no pane; trying again until it ends"
+      shell0="$(t display -p -t "$pane" '#{pane_pid}')"
+      ( for _ in $(seq 1 180); do
+          sleep 5
+          [ "$(t display -p -t "$pane" '#{pane_pid}')" = "$shell0" ] || exit 0
+          [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]] || exit 0
+          [ -z "$(python3 "$HM_BIN/hivemux_procs.py" holder "$sid" 2>/dev/null)" ] || continue
+          HIVEMUX_RESUME_RETRY=1 exec "$0" "$pane" "$sid" "$cwd" "$LOG"
+        done
+        log "blocked $pane: conversation $sid is still held by a process that is in no pane (end it, then: hivemux-resume $pane $sid ${cwd:-\"\"})" ) </dev/null >/dev/null 2>&1 &
+    else
+      log "blocked $pane: conversation $sid is held by process $holder that is in no pane"
+    fi
     exit 4
   fi ;;
 esac

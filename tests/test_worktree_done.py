@@ -1,6 +1,7 @@
 import shutil
 import os
 import subprocess
+import time
 import sys
 import tempfile
 import unittest
@@ -78,8 +79,49 @@ class WorktreeDone(unittest.TestCase):
             r = done(self.wt)
             self.assertEqual(r.returncode, 1)
             self.assertIn("running", r.stdout)
+            self.assertIn(f"pid {p.pid} (sleep 30", r.stdout)     # says what holds it
         finally:
             p.kill()
+
+    def test_it_names_the_server_its_port_and_who_started_it(self):
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        env = dict(os.environ, CLAUDE_PID="999999", TMUX_PANE="%nopane")
+        p = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=self.wt, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                with socket.socket() as c:
+                    if c.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.1)
+            r = done(self.wt)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(f"pid {p.pid}", r.stdout)
+            self.assertIn(f"port {port}", r.stdout)
+            self.assertIn("the session that started it is gone", r.stdout)
+        finally:
+            p.kill()
+
+    def test_a_server_under_a_shell_is_named_by_what_listens(self):
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        p = subprocess.Popen(["sh", "-c", f"'{sys.executable}' -m http.server {port} --bind 127.0.0.1 >/dev/null 2>&1 & wait"], cwd=self.wt,
+                             start_new_session=True)
+        try:
+            for _ in range(50):
+                with socket.socket() as c:
+                    if c.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.1)
+            r = done(self.wt)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(f"pid {p.pid} (", r.stdout)               # the top one, once
+            self.assertIn(f"port {port}", r.stdout)
+            self.assertIn("http.server", r.stdout)
+            self.assertEqual(r.stdout.count("pid "), 1, r.stdout)
+        finally:
+            os.killpg(p.pid, 9)
 
     def test_calling_it_from_inside_is_not_use(self):
         r = sh(sys.executable, BIN, "done", cwd=self.wt)       # no path: the worktree you are in

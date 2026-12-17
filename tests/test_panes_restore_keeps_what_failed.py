@@ -139,7 +139,25 @@ class Orphan(unittest.TestCase):
                                env=e.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
             self.assertEqual(r.returncode, 4)
             self.assertEqual(e.read("typed"), "")
-            self.assertIn("blocked", e.read("log"))
+            self.assertIn("waiting", e.read("log"))
+        finally:
+            holder.kill()
+
+    def test_the_pane_comes_back_by_itself_when_the_holder_ends(self):
+        import time
+        e = Env(self)
+        holder = subprocess.Popen(["bash", "-c", "exec -a 'claude --resume sidA' sleep 60"])
+        try:
+            r = subprocess.run([os.path.join(HERE, "..", "bin", "hivemux-resume"), "%1", "sidA", "", os.path.join(e.tmp, "log")],
+                               env=e.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            self.assertEqual(r.returncode, 4)
+            self.assertEqual(e.read("typed"), "")
+            holder.kill(); holder.wait()
+            for _ in range(30):
+                if e.read("typed"):
+                    break
+                time.sleep(0.5)
+            self.assertIn("--resume sidA", e.read("typed"))
         finally:
             holder.kill()
 

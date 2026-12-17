@@ -1395,7 +1395,10 @@ def project_folder(sess):
     try:
         if _TEAMS is None:
             from importlib.machinery import SourceFileLoader
-            _TEAMS = SourceFileLoader("hivemux_team_f", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-team")).load_module()
+            from importlib.util import module_from_spec, spec_from_loader
+            l = SourceFileLoader("hivemux_team_f", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-team"))
+            _TEAMS = module_from_spec(spec_from_loader(l.name, l))
+            l.exec_module(_TEAMS)                      # load_module() is gone from newer Python
         f = _TEAMS.folder_of(sess)
         return f if f and os.path.isdir(f) and f != os.path.expanduser("~") else ""
     except Exception:

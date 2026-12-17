@@ -19,7 +19,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team notify lead|all [-s S]         done notifications from the lead only, or every role / 완료 알림: 리드만, 또는 모든 역할
   hivemux-team pages local|artifact|default [-s S]  pages to show: HTML files, or artifacts on claude.ai (default: as the
                                               settings say) / 보여 줄 페이지: HTML 파일 또는 claude.ai 아티팩트 (default: 설정대로)
-  hivemux-team sessions-prune [--dry] [--all|-s S]  keep each role's last 3 conversations, remove older ones (also done as a new one starts)
+  hivemux-team sessions-prune [--dry] [--all|-s S]  keep each role's last 3 conversations, remove older ones (also done as a new one starts); never protected ones; each in deleted.log
                                               역할마다 마지막 대화 3개만 남기고 지운다 (새 대화가 시작될 때도)
   hivemux-team pages-rule <pane>              (bin/hivemux-hook, SessionStart) what a Claude is told about them / 그에 대해 알리는 글
   hivemux-team board-done [-s S]              (the lead, after a board change) print the open question count, counted from the file / 상황판을 고친 뒤 열린 질문 수
@@ -28,6 +28,14 @@ other by name with Claude Code's messages between sessions.
                                               (a role) put a question on the Board, the same way every time / 상황판에 질문 올리기: 늘 같은 모양으로
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
+  hivemux-team send <role> <text|-> [--fyi] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
+  hivemux-team inbox status|run [-s S]
+                                              (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
+                                              with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
+  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | on | off [-s S]
+                                              the integration queue: a role hands finished commits in; hivemux stacks them in order, tests the
+                                              tip once, ships a batch, runs the checks, tells only the role it is about (bin/hivemux_queue.py)
+                                              통합 줄: 역할이 끝낸 커밋을 넣으면 차례로 쌓고, 끝을 한 번 시험하고, 배포하고, 확인하고, 관계있는 역할에게만 알린다
   hivemux-team disband [-s S]                 close the roles' Claudes and put the team away (notes stay) / 팀 해체
   hivemux-team move <role> <to|up|down> [-s S]  (the sidebar) move a role to another's place, or a step / 역할 순서 옮기기
   hivemux-team goal <text> [-s S]             give the lead the team's goal (it plans and hands work out) / 리드에게 팀 목표
@@ -642,7 +650,7 @@ def pages_rule(pane):
     return "\n".join(out)
 
 
-WORKTREE_RULE = ("(hivemux) Worktrees you make for a piece of work (git worktree add, outside your role's own .hivemux/worktrees folder) take disk, several GB each with node_modules. "
+WORKTREE_RULE = ("(hivemux) Make a worktree for a piece of work with `hivemux worktree add <name>` (not `git worktree add`): it puts every worktree in one place so they can be listed and tidied. They take disk, several GB each with node_modules. "
                  "When the work is finished (merged, or dropped), remove it yourself: `hivemux worktree done <path>`. It checks that nothing is lost and says why when it will not remove; "
                  "then push or commit what is missing, or ask the user, and run it again. Do not delete a worktree by hand.")
 
@@ -1008,8 +1016,73 @@ def remark(session):
             mark(p["pane"], folder, team, by[p["role"]])
 
 
+def worktrees_root():
+    """The one place worktrees live: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees (bin/hivemux-worktree)
+    워크트리가 사는 단 한 곳"""
+    return os.environ.get("HIVEMUX_WORKTREES") or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "worktrees")
+
+
+WT_STATUS_EVERY = 1800      # seconds between two `hivemux worktree status` runs (du over every checkout is slow)
+
+
+def worktrees_view(folder):
+    """The project's worktrees for the team page, from the last `hivemux worktree status --json` (a refresh starts in
+    the background when it is old): count, size, the removable ones, and the ones something holds (and what)"""
+    data = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
+    cache = os.path.join(data, "worktree-status.json")
+    try:
+        age = time.time() - os.path.getmtime(cache)
+    except OSError:
+        age = None
+    if age is None or age > WT_STATUS_EVERY:
+        lock = cache + ".run"
+        try:
+            fresh = time.time() - os.path.getmtime(lock) < 900
+        except OSError:
+            fresh = False
+        if not fresh:
+            try:
+                os.makedirs(data, exist_ok=True)
+                open(lock, "w").close()
+                subprocess.Popen(["sh", "-c", 'p="$1"; "$2" status --json > "$p.tmp" 2>/dev/null && mv -f "$p.tmp" "$p"; rm -f "$p.run"', "sh", cache,
+                                  os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-worktree")],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                                 env={**os.environ, "HIVEMUX_LANG": lang()})       # its reasons are shown: the screen's language
+            except OSError:
+                pass
+    try:
+        st = json.load(open(cache))
+    except (OSError, ValueError):
+        return None
+    mine = [os.path.realpath(folder) + os.sep, os.path.join(os.path.realpath(worktrees_root()), project_label(folder)) + os.sep]
+    rows = [r for r in st.get("worktrees", []) if any(os.path.realpath(r["path"]).startswith(m) for m in mine)]
+    held = lambda r: any("something is running" in w or "무언가 돌고" in w for w in r.get("why", []))
+    return {"at": int(os.path.getmtime(cache)), "count": len(rows), "size": round(sum(r.get("size", 0) for r in rows), 1),
+            "removable": [{"path": r["path"], "size": r.get("size", 0)} for r in rows if set(r.get("flags", [])) & {"gone", "ownerless", "stale"}],
+            "held": [{"path": r["path"], "branch": r.get("branch", ""), "why": "; ".join(w for w in r.get("why", []) if "running" in w or "돌고" in w)}
+                     for r in rows if held(r)]}
+
+
+def project_label(folder):
+    """The project's name as `hivemux worktree` files it: the tmux session of the folder, else the folder's name / 프로젝트 이름"""
+    try:
+        data = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "folders.tsv")
+        for l in open(data):
+            n, _, f = l.rstrip("\n").partition("\t")
+            if f and os.path.realpath(f) == os.path.realpath(folder):
+                return n
+    except OSError:
+        pass
+    return os.path.basename(os.path.realpath(folder)) or "project"
+
+
 def worktree_of(folder, role):
-    return os.path.join(team_dir(folder), "worktrees", role["id"])
+    """A role's worktree: the one it already has (older teams kept it in .hivemux/worktrees), else a new one in the one place
+    역할의 워크트리: 이미 있는 것 (예전 팀은 .hivemux/worktrees 에 뒀다), 없으면 그 한 곳의 새것"""
+    old = os.path.join(team_dir(folder), "worktrees", role["id"])
+    if os.path.isdir(old):
+        return old
+    return os.path.join(worktrees_root(), project_label(folder), "team-" + role["id"])
 
 
 def build_prompt(session, folder, team, role):
@@ -1028,6 +1101,8 @@ def build_prompt(session, folder, team, role):
         owns = r["owns"] if not r["worktree"] else "its own worktree"
         lines.append(f"- {session}-{r['id']}: {', '.join(bits)}" + (f" · owns: {owns}" if owns else ""))
     lines.append("Hand off briefly: what you did in one line, the result's file path, what you want from them, how to check it.")
+    lines.append("One task, one turn: when a task is done, end the turn with one line 'Done: <what> — <result file path>'. The next task is a new turn.")
+    lines.append("What a teammate only may want to know (no action from them): `hivemux team send <role id> '<file path or one line>' --fyi`; it rides on their next message and wakes nobody.")
     if lead and lead["id"] != role["id"]:
         lines.append(f"When blocked or a decision is needed, message the lead ({session}-{lead['id']}). Do not report progress or finished work to the lead; "
                      "write it in your notes (the lead and the user read it there). Tell the lead in one line only when it must hand you the next piece; when the next piece is known, go on.")
@@ -1081,8 +1156,13 @@ def build_prompt(session, folder, team, role):
               "- Put shell commands together and run them at once (&&, a script). Read what you need in one call: several files or places in one command (grep -n over the files, sed -n ranges joined with &&), not a call for each. Do not read again what this conversation already holds. Running, checking and fixing over and over, or looking over many files, goes to a subagent; take its conclusion.",
               "- Start long work in the background once and take the notice when it ends. Do not check again and again with short sleep or until loops.",
               "- Start a server meant to stay up with nohup <command> > <log> 2>&1 &, not as a background shell, and write its port, pid and log in your notes. One in a background shell holds back diets and may end when Claude is restarted.",
-              f"- Send teammates what you have as soon as you have it, in one message. Send no 'got it', 'thanks' or progress questions. Read another role's progress in its notes ({os.path.join(team_dir(folder), 'notes')}/<role>.md).",
+              f"- Send teammates what you have as soon as you have it, in one message. Send no 'got it', 'thanks' or progress questions; never answer a message only to say you got it. Read another role's progress in its notes ({os.path.join(team_dir(folder), 'notes')}/<role>.md).",
               "- Keep answers and reports short: the conclusion and the result's file path. Details go in files.",
+              ] + (["", "## Shipping (queue)",
+              "- Finished work goes to the team's queue, not straight to the shared branch: from your worktree, `hivemux team queue submit <task> -m 'Fix: <subject>' [--check '<command to run once the build is live>']`. "
+              "hivemux stacks pieces in arrival order, runs the full test suite once at the tip, ships a batch, runs each piece's checks and messages only the role a result is about.",
+              "- Before submitting, run only the tests related to what you changed; the full suite is the queue's job. A failure the queue reports is yours to fix and submit again."]
+              if (team.get("queue") or {}).get("test") else []) + [
               "", "## Checks",
               "- When the expected result fits in one line (a page answers, a field or button is there and in order, a text or number equals what was set, no console errors), a script checks it, not you. Look yourself only where judging needs seeing: a new feature against the spec the first time, whether a flow is clear, whether wording reads right, why something failed.",
               "- Once you found and fixed a problem by looking, add that check to a script, so it is not looked at again. Reuse the project's scripts (smoke tests) first; writing a new one goes to a subagent.",
@@ -1136,7 +1216,7 @@ def flags(session, folder, team, role):
 
 
 def ensure_worktree(folder, role):
-    """<project>/.hivemux/worktrees/<role> on branch team/<role>; the project folder when it is not a git repo
+    """<the worktrees place>/<project>/team-<role> (older: <project>/.hivemux/worktrees/<role>) on branch team/<role>; the project folder when it is not a git repo
     git 저장소가 아니면 프로젝트 폴더"""
     path = worktree_of(folder, role)
     if os.path.isdir(path):
@@ -1145,6 +1225,7 @@ def ensure_worktree(folder, role):
         print(tr(f"  {role['id']}: git 저장소가 아니라 프로젝트 폴더에서 일합니다", f"  {role['id']}: not a git repo, so it works in the project folder"))
         return folder
     branch = f"team/{role['id']}"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     has = subprocess.run(["git", "-C", folder, "rev-parse", "--verify", "--quiet", branch], capture_output=True).returncode == 0
     r = subprocess.run(["git", "-C", folder, "worktree", "add", "-q", path] + ([branch] if has else ["-b", branch]),
                        capture_output=True, text=True)
@@ -1322,6 +1403,7 @@ def status(session):
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
                      "questions": open_questions(folder, team), "replies": open_replies(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
+                     "worktrees": worktrees_view(folder),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
 
@@ -1432,16 +1514,166 @@ def transcript_paths(sid):
 
 
 def _size(path):
-    if os.path.isfile(path):
-        return os.path.getsize(path)
-    return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs if os.path.isfile(os.path.join(r, f)))
+    def size(p):
+        try:
+            return os.lstat(p).st_size
+        except OSError:
+            return 0
+    if not os.path.isdir(path) or os.path.islink(path):
+        return size(path)
+    return sum(size(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
 
 
 def _newest(path):
     """When anything in the file or folder was last written / 파일이나 폴더 안의 무언가가 마지막으로 쓰인 때"""
-    if os.path.isfile(path):
-        return os.path.getmtime(path)
-    return max([os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs] or [0])
+    def mtime(p):
+        try:
+            return os.lstat(p).st_mtime      # a link to a removed file is no error / 지워진 파일을 가리키는 링크도 괜찮다
+        except OSError:
+            return 0
+    if not os.path.isdir(path) or os.path.islink(path):
+        return mtime(path)
+    return max([mtime(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs] or [0])
+
+
+SID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def hm_data(*p):
+    """hivemux's data folder, read when called (tests move it) / hivemux 데이터 폴더"""
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", *p)
+
+
+def _text(path):
+    """File text; "" if absent; None if there but unreadable"""
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def team_folders():
+    """Project folders with a team that hivemux has seen: pinned sessions, restore map, clock-out list, restarts, tmux"""
+    cands = set()
+    for name, col in (("folders.tsv", 1), ("panes.tsv", 2), ("offwork.tsv", 3)):
+        for line in (_text(hm_data(name)) or "").splitlines():
+            p = line.split("\t")
+            if len(p) > col and p[col].startswith("/"):
+                cands.add(p[col])
+    for name in ("panes.log", "resume.log"):
+        cands |= set(re.findall(r"\((/[^)]+)\)", _text(hm_data(name)) or ""))
+    for s in tmux("list-sessions", "-F", "#{session_name}").split("\n"):
+        if s:
+            try:
+                cands.add(folder_of(s))
+            except Exception:
+                pass
+    return {f for f in (find_team(c) for c in cands if c and os.path.isdir(c)) if f}
+
+
+def pane_sids():
+    """What every pane's @claude_session says, None when tmux cannot be asked (tmux() hides a failure as "")"""
+    try:
+        r = subprocess.run([TMUX, "list-panes", "-a", "-F", "#{@claude_session}"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def protected_sids(team_rows=False):
+    """(sids no pruner may remove, why) or (None, why) when that cannot be told: then remove nothing. Held by a pane;
+    to be resumed (restore map, clock-out list, restarts and blocked ones in the last 30 days); an SDK continuation
+    written in the last 30 days or a handoff of the last 7; the last of each team role. team_rows: every conversation a
+    team recorded. Each lapses on its own (pane moves on, lists change, days pass): the next prune removes it then"""
+    out = pane_sids()
+    if out is None:
+        return None, "no tmux server"
+    keep = set(SID_RE.findall(out))
+    if not keep:
+        return None, "no pane holds a conversation (marks lost?)"
+    for name in ("panes.tsv", "offwork.tsv"):
+        t = _text(hm_data(name))
+        if t is None:
+            return None, f"{name} unreadable"
+        keep |= set(SID_RE.findall(t))
+    cut = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
+    for name in ("panes.log", "panes.log.1", "resume.log", "resume.log.1"):
+        t = _text(hm_data(name))
+        if t is None:
+            return None, f"{name} unreadable"
+        keep |= {s for line in t.splitlines() if line[:10] >= cut for s in SID_RE.findall(line)}
+    handoff = hm_data("handoff")
+    try:
+        for e in os.scandir(handoff):
+            m = SID_RE.match(e.name)
+            if not m:
+                continue
+            age = time.time() - e.stat().st_mtime
+            if e.name.endswith(".sdk") and age < 30 * 86400:      # an SDK continuation in use lately
+                keep.add(m.group(0))
+                keep |= set(SID_RE.findall(_text(e.path) or ""))
+            elif age < 7 * 86400:
+                keep.add(m.group(0))
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return None, f"handoff: {e}"
+    for folder in team_folders():
+        t = _text(os.path.join(team_dir(folder), "sessions.tsv"))
+        if t is None:
+            return None, f"{folder} sessions.tsv unreadable"
+        last = {}
+        for line in t.splitlines():
+            p = line.split("\t")
+            if len(p) >= 2 and SID_RE.fullmatch(p[1]):
+                last[p[0]] = p[1]
+                if team_rows:
+                    keep.add(p[1])
+        keep |= set(last.values())
+    return keep, ""
+
+
+def log_deleted(action, sid, nbytes, who, why, paths=()):
+    """One line per conversation removed or kept by protection: deleted.log (past 1 MB the last one kept as .1)"""
+    log = hm_data("deleted.log")
+    try:
+        os.makedirs(hm_data(), exist_ok=True)
+        if os.path.getsize(log) > 1 << 20:
+            os.replace(log, log + ".1")
+    except OSError:
+        pass
+    caller = f"{os.path.basename(sys.argv[0])} {' '.join(sys.argv[1:])} pid={os.getpid()} ppid={os.getppid()}"
+    row = [time.strftime("%Y-%m-%d %H:%M:%S"), action, sid, str(nbytes), who, why, caller, " ".join(paths)]
+    with open(log, "a") as f:
+        f.write("\t".join(x.replace("\t", " ").replace("\n", " ") for x in row) + "\n")
+
+
+def remove_conversation(sid, keep, who, why, dry=False):
+    """The one way a pruner removes a conversation: refused when protected (keep None: nothing may go), written to
+    deleted.log before anything goes. bytes removed (or that would be), 0 when nothing / refused"""
+    paths = transcript_paths(sid)
+    if not paths or not SID_RE.fullmatch(sid):
+        return 0
+    size = sum(_size(p) for p in paths)
+    if keep is None or sid in keep:
+        # once per conversation: prunes run at every start, and "kept" lines must not push "removed" ones out
+        # 대화마다 한 번: 정리는 시작할 때마다 돌고, "kept" 줄이 "removed" 줄을 밀어내면 안 된다
+        if not dry and f"\tkept\t{sid}\t" not in (_text(hm_data("deleted.log")) or ""):
+            log_deleted("kept", sid, size, who, f"protected; would go: {why}", paths)
+        return 0
+    if dry:
+        return size
+    log_deleted("removed", sid, size, who, why, paths)
+    for path in paths:
+        try:
+            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+        except FileNotFoundError:
+            pass
+    return size
 
 
 def legacy_sessions(session, folder, roles, known):
@@ -1476,44 +1708,52 @@ def legacy_sessions(session, folder, roles, known):
 
 
 def prune_sessions(session, dry=False):
-    """Each role keeps its last SESSIONS_KEEP conversations; the older ones (a diet or a restart began a new one, and
-    what carries on is in the notes) go. Never one a pane holds now, nor one written to in the last hour. (count, bytes)
-    역할마다 마지막 SESSIONS_KEEP 개의 대화만 남기고 더 오래된 것은 지운다 (다이어트나 재시작이 새 대화를 열었고, 이어 가는
-    내용은 노트에 있다). 지금 칸이 잡은 것과 한 시간 안에 쓰인 것은 그대로. (개수, 바이트)"""
+    """Each role keeps its last SESSIONS_KEEP conversations by its record and also its newest SESSIONS_KEEP by last
+    write (one started where the team did not see it is newer, not older); older ones go through remove_conversation
+    (protected ones stay, each goes to deleted.log). Never one written to in the last hour. Nothing goes when the
+    team's record (there) or team.toml cannot be read, or what is protected cannot be told. (count, bytes)
+    역할마다 기록상 마지막 SESSIONS_KEEP 개와 마지막으로 쓰인 SESSIONS_KEEP 개를 남기고, 나머지는 remove_conversation 으로
+    (보호된 것은 남고, 지운 것은 deleted.log 에). 한 시간 안에 쓰인 것은 그대로. 기록이나 team.toml 을 못 읽거나 보호 대상을
+    알 수 없으면 아무것도 지우지 않는다. (개수, 바이트)"""
     session, folder = project(session)
+    who = f"team {session}"
     try:
-        keep = max(1, int(load(team_dir(folder)).get("keep_sessions") or SESSIONS_KEEP))
-    except (OSError, ValueError, TypeError):
-        keep = SESSIONS_KEEP
-    by = {}
-    try:
-        for line in open(os.path.join(team_dir(folder), "sessions.tsv")):
-            p = line.rstrip("\n").split("\t")
-            if len(p) >= 2 and p[1] not in by.setdefault(p[0], []):
-                by[p[0]].append(p[1])
-    except OSError:
-        by = {}
-    known = {x for v in by.values() for x in v}
-    try:
-        roles = [r["id"] for r in load(team_dir(folder))["role"]]
+        team = load(team_dir(folder))
+        roles = [r["id"] for r in team["role"]]
     except (OSError, ValueError, KeyError, TypeError):
-        roles = list(by)
+        return 0, 0
+    try:
+        keep_n = max(1, int(team.get("keep_sessions") or SESSIONS_KEEP))
+    except (ValueError, TypeError):
+        keep_n = SESSIONS_KEEP
+    t = _text(os.path.join(team_dir(folder), "sessions.tsv"))
+    if t is None:
+        return 0, 0                 # there but unreadable / 있는데 못 읽음
+    by = {}
+    for line in t.splitlines():
+        p = line.split("\t")
+        if len(p) >= 2 and p[1] not in by.setdefault(p[0], []):
+            by[p[0]].append(p[1])
+    known = {x for v in by.values() for x in v}
     for rid, old in legacy_sessions(session, folder, roles, known).items():
         by[rid] = old + by.get(rid, [])
-    live = set(tmux("list-panes", "-a", "-F", "#{@claude_session}").split())
+    keep, why = protected_sids()
+    if keep is None:
+        if not dry:
+            log_deleted("refused", "", 0, who, why)
+        return 0, 0
     n = total = 0
     for rid, ids in by.items():
-        for sid in ids[:-keep]:
-            if sid in live or not re.fullmatch(r"[0-9a-f-]{36}", sid):
+        last = {}
+        for sid in ids:
+            last[sid] = max([_newest(p) for p in transcript_paths(sid) if os.path.exists(p)] or [0])
+        recorded = [s for s in ids if s in known]
+        stay = set(recorded[-keep_n:]) | set(sorted(ids, key=lambda s: last[s])[-keep_n:])
+        for sid in ids:
+            if sid in stay or not SID_RE.fullmatch(sid) or time.time() - last[sid] < 3600:
                 continue
-            paths = transcript_paths(sid)
-            if any(time.time() - _newest(p) < 3600 for p in paths if os.path.exists(p)):
-                continue
-            for path in paths:
-                total += _size(path)
-                if not dry:
-                    shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
-            n += bool(paths)
+            b = remove_conversation(sid, keep, f"{who} role {rid}", f"older than the last {keep_n}", dry)
+            n, total = n + bool(b), total + b
     return n, total
 
 
@@ -2628,7 +2868,7 @@ WRAP_AGAIN = 20 * 60                    # seconds before a role still on backgro
 WRAP_ASKS = 2                           # asked at most this often, then it waits for a rest / 많아야 이만큼 말하고, 그 뒤로는 쉴 때를 기다린다
 
 
-def wrap_ask(n, again=False):
+def wrap_ask(n, again=False, last=False):
     """Asked of a role past its line whose turns keep ending on background work (subagents, shells): a /clear would
     lose what they bring back, and a role always waiting on one never dieted (one sat at 600K with a 120K line).
     It finishes or stops that work and notes how to start it again; the fresh start picks it up from the notes.
@@ -2640,7 +2880,8 @@ def wrap_ask(n, again=False):
     /clear 나 다시 띄우기에 꺼지지 않고 다이어트도 막지 않는다"""
     k = n // 1000
     return (f"(hivemux diet) The conversation is large ({k}K) and has to start fresh, but background work (subagents, shells) is running, so it cannot be cleared yet. "
-            + ("Background work is still running. Stop now what does not end soon. " if again else
+            + ("It has grown to twice its line and this is the last ask: stop every background shell now (a server: nohup, as below), then end the turn. " if last else
+               "Background work is still running. Stop now what does not end soon. " if again else
                "Start no new background work. Wait for what ends soon and take its results; stop what takes long. ")
             + "A server meant to stay up is not stopped but started again outside Claude: nohup <command> > <log> 2>&1 &, its port, pid and log in your notes, then end the background shell's one. "
               "Stopped work starts again after the diet: write in your notes the command to start it, where its results go and how far it got. "
@@ -2662,9 +2903,11 @@ def wrap_up(pane, folder, role, n, st, asked):
         return
     was = (tmux("show", "-pqv", "-t", pane, "@hivemux-diet-wrap").split() + ["", ""])[:2]
     at, times = (int(x) if x.isdigit() else 0 for x in was)
+    # twice its line and still waiting on background work: one last, firmer ask (a shell kept for hours held one at 600K)
+    cap = WRAP_ASKS + (1 if n >= 2 * diet_line(folder, role) else 0)
     if at:                              # this diet's (diet_begin and diet_reset clear it), wrap or pending
         times = times or 1
-        if times >= WRAP_ASKS or time.time() - at < WRAP_AGAIN:
+        if times >= cap or time.time() - at < WRAP_AGAIN:
             return
     else:
         times = 0
@@ -2672,7 +2915,7 @@ def wrap_up(pane, folder, role, n, st, asked):
         return
     tmux("set", "-p", "-t", pane, "@hivemux-diet", "wrap")
     tmux("set", "-p", "-t", pane, "@hivemux-diet-wrap", f"{int(time.time())} {times + 1}")
-    type_in(pane, wrap_ask(n, again=times > 0))
+    type_in(pane, wrap_ask(n, again=times > 0, last=times + 1 > WRAP_ASKS))
 
 
 def on_stop(pane, transcript):
@@ -3187,6 +3430,13 @@ def reply_cmd(session, args):
     print(tr("답을 상황판에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on the Board (until marked read)"))
 
 
+def worth_a_card(q, ans):
+    """A nod and its short reply ("ok." → "Going on.", "logged in" → "Thanks, continuing") is no answer to keep: every
+    lead turn became a card. A question, a longer ask, or a long answer is kept"""
+    words = re.sub(r"[\s.,!~…·]+", "", q)
+    return "?" in q or len(words) > 12 or len(ans) > 300
+
+
 def keep_answer(pane, folder, role, transcript):
     """Stop in the lead's window: the answer to what the user just typed is kept on the Board without anyone being told to
     (the lead's window scrolls on as other work comes in). A turn the lead already kept with `hivemux team reply` is not kept twice
@@ -3199,7 +3449,7 @@ def keep_answer(pane, folder, role, transcript):
         return
     tmux("set", "-pu", "-t", pane, "@hivemux-lastq")
     ans = last_answer(transcript).strip()
-    if not ans:
+    if not ans or not worth_a_card(q, ans):
         return
     now = int(time.time())
     os.makedirs(team_dir(folder), exist_ok=True)
@@ -3412,6 +3662,11 @@ def on_prompt(pane, text=""):
     질문은 그대로 둔다: 프롬프트가 답이면 역할이 닫는다 (위 질문 설명)"""
     # hivemux's own (above), else Claude Code's fixed forms; a paste of the user's is looked at inside its wrapper
     # hivemux 가 친 것 (위), 아니면 Claude Code 의 정해진 꼴. 사용자가 붙여 넣은 것은 감싸개 안을 본다
+    if text.lstrip().startswith("[m"):
+        found = role_of(pane)
+        if found:
+            import hivemux_inbox
+            hivemux_inbox.Inbox(found[1]).ack(found[3]["id"], text)      # its turn began: the message is delivered / 턴이 시작됐다: 전달됨
     if was_typed(pane, text) or NOT_USER_RE.match(PASTED_RE.sub("", text)):
         return
     if role_of(pane):
@@ -3683,7 +3938,7 @@ def handoffs(folder, team, n=30):
                 r = role_by_address(session, team, to, folder, int(p[0]))
                 to = r["id"] if r else UNKNOWN
             out.append({"at": int(p[0]), "from": p[1], "to": to, "fromName": names.get(p[1], p[1]),
-                        "toName": names.get(to, unknown_name()), "text": p[3]})
+                        "toName": names.get(to, unknown_name()), "text": hivemux_i18n.for_screen(p[3], lang())})
     return out
 
 
@@ -3898,6 +4153,207 @@ def watch_cmd(session, pane, args, rid=""):
     else:
         die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD]\n"
             f"{WATCH} list | stop <name>")
+
+
+def inbox_of(session):
+    import hivemux_inbox
+    session, folder = project(session)
+    return hivemux_inbox.Inbox(folder), session, folder
+
+
+def inbox_resting(session):
+    """resting for Inbox.deliver: the role's Claude is done or idle (not working, no dialog open)"""
+    def resting(role):
+        p = next((x for x in panes(session) if x["role"] == role and not SHELLS.match(x["cmd"])), None)
+        return bool(p) and tmux("show", "-pqv", "-t", p["pane"], "@claude_state").strip() in ("done", "idle")
+    return resting
+
+
+def inbox_typer(session):
+    """typer for Inbox.deliver: type into the role's Claude when its prompt is empty / 역할의 입력창이 비었을 때 친다"""
+    def typer(role, text):
+        p = next((x for x in panes(session) if x["role"] == role and not SHELLS.match(x["cmd"])), None)
+        return bool(p) and type_in(p["pane"], text, free=True)
+    return typer
+
+
+def inbox_run(session, most=900):
+    """Type what waits, retry what is not acked, until nothing is left or `most` seconds: one runner per project; it ends
+    (no watch, no wake-ups). What is stuck goes to the lead once, as a message / 하나만 돌고 끝난다. 걸린 것은 리드에게 한 번"""
+    ib, session, folder = inbox_of(session)
+    lock = open(os.path.join(ib.root, ".run.lock"), "a")
+    import fcntl
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    typer, resting, end = inbox_typer(session), inbox_resting(session), time.time() + most
+    while time.time() < end:
+        busy = False
+        for r in ib.roles():
+            busy |= ib.deliver(r, typer, resting=resting) in ("busy", "waiting", "typed")
+        if not busy:
+            break
+        time.sleep(3)
+    team = load(team_dir(folder))
+    lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])["id"]
+    for r in ib.roles():
+        for m in ib.overdue(r, after=most):
+            mark = ib.path(r, m["id"], "reported")
+            if os.path.exists(mark):
+                continue
+            open(mark, "w").close()
+            open(os.path.join(ib.root, "_alerts.md"), "a").write(f"- {time.strftime('%F %T')} {r}: [m{m['id']}] from {m['from']} not confirmed: {m['body'][:120]}\n")
+            if r != lead:
+                ib.send(lead, "hivemux", f"Message [m{m['id']}] from {m['from']} to {r} was not confirmed after retries: {m['body'][:200]}. Check {r}.")
+    if any(ib.waiting(r) for r in ib.roles()):
+        inbox_kick(session)           # time ran out with work left: carry on / 시간이 다 됐는데 남았다: 이어서
+
+
+def inbox_kick(session):
+    """Start the runner detached if none is running / 돌고 있지 않으면 떼어 내서 시작한다"""
+    try:
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "-s", session, "inbox", "run"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def send_msg(session, to, text, frm="", kind="action"):
+    """Write the message, try once now, leave the retries to the runner. Returns (id, delivered_now) / 파일로 쓰고, 한 번 시도하고, 재시도는 러너에게"""
+    ib, session, folder = inbox_of(session)
+    team = load(team_dir(folder))
+    if not any(r["id"] == to for r in team["role"]):
+        die(tr(f"{to} 역할이 없습니다", f"No role {to}"))
+    mid = ib.send(to, frm or "user", text, kind)
+    if kind == "action":
+        got = ib.deliver(to, inbox_typer(session)) == "typed"
+        if ib.waiting(to):
+            inbox_kick(session)
+        return mid, got
+    return mid, False
+
+
+def tell_cmd(session, args):
+    """hivemux team send|tell <role> <text|-> [--fyi]: the message is kept as a file and typed into the role's prompt when it rests,
+    typed again until it is acked; --fyi: kept for the role, rides on its next message, wakes nobody
+    메시지를 파일로 두고 역할이 쉴 때 입력창에 친다. 확인될 때까지 다시 친다. --fyi: 깨우지 않고 다음 메시지에 실려 간다"""
+    kind, rest, i, frm = "action", [], 0, ""
+    while i < len(args):
+        if args[i] == "--fyi":
+            kind, i = "fyi", i + 1
+        elif args[i] == "--from" and i + 1 < len(args):
+            frm, i = args[i + 1], i + 2         # a tool speaking (hivemux reap), not a role nor the user
+        elif args[i] == "--wait" and i + 1 < len(args):
+            i += 2                      # old option, kept so callers do not break / 옛 옵션
+        else:
+            rest.append(args[i])
+            i += 1
+    if len(rest) < 2:
+        die("hivemux-team send <role> <text|-> [--fyi] [--from NAME]")
+    to, text = rest[0], " ".join(rest[1:])
+    if text == "-":
+        text = sys.stdin.read()
+    pane = os.environ.get("TMUX_PANE", "")
+    found = role_of(pane) if pane else None
+    if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
+                or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
+        die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
+    mid, got = send_msg(session, to, text, frm or (found[3]["id"] if found else "user"), kind)
+    print(tr("전달했습니다", "delivered") if got else tr("보관했습니다, 역할이 쉬면 전달합니다", "kept, delivered when the role rests") if kind == "action" else tr("보관했습니다", "kept"), f"[m{mid}]")
+
+
+def inbox_cmd(session, args):
+    sub = args[0] if args else "status"
+    if sub == "run":
+        inbox_run(session)
+    elif sub == "status":
+        ib, session, folder = inbox_of(session)
+        print(ib.status())
+    else:
+        die("hivemux-team inbox status|run")
+
+
+def queue_of(session):
+    """(Queue, session, folder) from team.toml [queue] / team.toml [queue] 로 만든 줄"""
+    import hivemux_queue
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    cfg = dict(team.get("queue") or {})
+    if isinstance(cfg.get("qa"), str):
+        cfg["qa"] = [cfg["qa"]]
+    cfg.setdefault("qa", [])
+    tip = cfg.get("tip") or os.path.join(worktrees_root(), project_label(folder), "queue-tip")
+
+    def say(role, text):
+        # kept as a file even when the role is busy. No such role (a typo at submit): the lead gets it, the run goes on
+        try:
+            send_msg(session, role, text, "queue")
+        except SystemExit:
+            lead = next((r["id"] for r in team["role"] if r.get("lead")), "")
+            try:
+                if lead and lead != role:
+                    send_msg(session, lead, f"(for {role}: no such role) {text}", "queue")
+            except SystemExit:
+                pass
+
+    def deploy(lane, rel, stage, state="done", detail="", items=()):
+        try:
+            deploy_record(folder, lane, rel, stage, state, detail=detail, items=list(items))
+        except SystemExit:
+            pass
+
+    return hivemux_queue.Queue(folder, cfg, tip, say, deploy), session, folder
+
+
+def queue_cmd(session, args):
+    """hivemux team queue submit|run|status|on|off / 통합 줄"""
+    sub = args[0] if args else "status"
+    if sub == "submit":
+        o, rest, i = {"check": []}, [], 1
+        names = {"-m": "message", "--message": "message", "--check": "check", "--dir": "dir", "--role": "role"}
+        while i < len(args):
+            if args[i] in names and i + 1 < len(args):
+                if names[args[i]] == "check":
+                    o["check"].append(args[i + 1])
+                else:
+                    o[names[args[i]]] = args[i + 1]
+                i += 2
+            else:
+                rest.append(args[i])
+                i += 1
+        msg = o.get("message")
+        if len(rest) != 1 or not msg:
+            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R]")
+        q, sess, folder = queue_of(session)
+        pane = os.environ.get("TMUX_PANE", "")
+        found = role_of(pane) if pane else None
+        role = o.get("role") or (found[3]["id"] if found else "")
+        if not role:
+            die(tr("역할 이름이 필요합니다 (--role)", "Name the role (--role)"))
+        try:
+            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"])
+        except ValueError as e:
+            die(str(e))
+        print(tr("줄에 넣었습니다: ", "Queued: ") + os.path.basename(stem))
+    elif sub == "run":
+        q, sess, folder = queue_of(session)
+        print(q.run())
+    elif sub == "status":
+        q, sess, folder = queue_of(session)
+        print(q.status_line())
+    elif sub == "on":
+        q, sess, folder = queue_of(session)
+        team = load(team_dir(folder))
+        lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])
+        watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"])
+        print(tr("줄 감시를 켰습니다 (2분마다)", "Queue watch on (every 2 minutes)"))
+    elif sub == "off":
+        q, sess, folder = queue_of(session)
+        watch_stop(folder, "queue", "stopped by user")
+        print(tr("줄 감시를 껐습니다", "Queue watch off"))
+    else:
+        die("hivemux-team queue submit|run|status|on|off")
 
 
 def watch_brief(folder):
@@ -4172,6 +4628,70 @@ def _tokens(sids, start, end):
     return total, models, cache, top
 
 
+def wake_kind(prompt):
+    """What started a turn: peer (a teammate's message), inbox (hivemux typed a message), bg (a background task ended),
+    hivemux (another hivemux prompt: diet, watch), user"""
+    s = prompt or ""
+    if not s.strip() or s.startswith("<cross-session-message"):
+        return "peer"                   # a peer message that woke a resting Claude is an attachment: no prompt text
+    if s.startswith("<command-name>") or s.startswith("<bash-"):
+        return "user"
+    if s.startswith("<pasted_content") and "(hivemux" in s[:200]:
+        return "hivemux"
+    if re.match(r"\s*\[m[0-9a-z]{6,12}\]", s) or s.startswith("[hivemux] A message to you"):
+        return "inbox"
+    if s.startswith("<task-notification"):
+        return "bg"
+    if s.startswith("(hivemux") or s.startswith("[hivemux"):
+        return "hivemux"
+    return "user"
+
+
+def measure(session, days=3, until=None):
+    """Per role over the last `days` days (to `until`, default now): requests, turns, tokens, tokens per request and
+    what woke each turn. To compare a team before and after a change to its instructions"""
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    end = int(until or time.time())
+    start = end - int(days * 86400)
+    sids = {}
+    try:
+        for line in open(os.path.join(team_dir(folder), "sessions.tsv")):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 2:
+                sids.setdefault(p[0], []).append(p[1])
+    except OSError:
+        pass
+    out = {"project": session, "start": start, "end": end, "roles": {}}
+    with hivemux_usage.LOCK:
+        db = hivemux_usage.connect()
+        try:
+            for r in team["role"]:
+                ss = sids.get(r["id"], [])
+                for sid in ss:
+                    path = hivemux_usage.transcript(sid)
+                    if path:
+                        hivemux_usage.update(db, path)
+                req, tok, turns = {}, 0, set()
+                for sid in ss:
+                    for rid, n, turn in db.execute("select id, tokens, turn from requests where sid = ? and at >= ? and at < ?", (sid, start, end)):
+                        if rid not in req:
+                            req[rid] = 1
+                            tok += n
+                            if turn is not None:
+                                turns.add((sid, turn))
+                wakes = {}
+                for sid, at in turns:
+                    p = db.execute("select prompt from turns where sid = ? and at = ?", (sid, at)).fetchone()
+                    k = wake_kind(p[0] if p else "")
+                    wakes[k] = wakes.get(k, 0) + 1
+                out["roles"][r["id"]] = {"requests": len(req), "turns": len(turns), "tokens": tok,
+                                         "per_request": tok // max(1, len(req)), "wakes": wakes}
+        finally:
+            db.close()
+    return out
+
+
 def _honey(session, team, start, end):
     """Honey each role made in [start, end): the bee is "<project>/<window name>", the role's name
     [start, end) 동안 역할마다 만든 꿀: 벌은 "<프로젝트>/<창 이름>" (역할 이름)"""
@@ -4259,7 +4779,7 @@ def report(session, date=None):
             r = role_by_address(session, team, to, folder, int(at))
             to = r["id"] if r else UNKNOWN
             names.setdefault(to, unknown_name())
-        hand.append({"at": int(at), "from": frm, "to": to, "fromName": names.get(frm, frm), "toName": names.get(to, to), "text": text})
+        hand.append({"at": int(at), "from": frm, "to": to, "fromName": names.get(frm, frm), "toName": names.get(to, to), "text": hivemux_i18n.for_screen(text, lang())})
         for k in (frm, to):
             if k in roles:
                 roles[k]["handoffs"] += 1
@@ -4480,12 +5000,27 @@ def main(argv):
         trust(session)
     elif cmd == "goal" and args:
         kickoff(session, " ".join(args))
+    elif cmd in ("tell", "send"):
+        tell_cmd(session, args)
+    elif cmd == "inbox":
+        inbox_cmd(session, args)
+    elif cmd == "queue":
+        queue_cmd(session, args)
     elif cmd == "watch":
         watch_cmd(session, os.environ.get("TMUX_PANE", ""), args, only or "")
     elif cmd == "waits-loop" and len(args) == 2:
         waits_loop(*args)
     elif cmd == "watch-loop" and len(args) == 1:
         watch_loop(args[0])
+    elif cmd == "measure":
+        m = measure(session, float(args[0]) if args else 3)
+        if as_json:
+            print(json.dumps(m, ensure_ascii=False))
+        else:
+            print(f"{'role':10} {'requests':>8} {'turns':>6} {'Mtokens':>8} {'k/req':>6}  wakes")
+            for rid, x in m["roles"].items():
+                print(f"{rid:10} {x['requests']:8d} {x['turns']:6d} {x['tokens'] / 1e6:8.1f} {x['per_request'] // 1000:6d}  "
+                      + " ".join(f"{k}:{v}" for k, v in sorted(x["wakes"].items(), key=lambda kv: -kv[1])))
     elif cmd == "report":
         print(json.dumps(report(session, args[0] if args else None), ensure_ascii=False))
     elif cmd == "summarize":

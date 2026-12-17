@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Team queue (`[queue]` in `team.toml`, `hivemux team queue`): roles run only the tests related to their change and submit; hivemux stacks pieces, runs the full suite once at the tip, ships a batch, runs each piece's checks when the build is live, and tells only the role a result is about.
+- Messages between roles are files first (`hivemux team send <role> <text> [--fyi]`): typed when the role rests, again only after it rested without taking one. Claude Code's own messages to another session are checked the same way and retyped if not delivered.
+- A server a Claude started and left (no Claude in its pane, idle an hour) is stopped; `hivemux reap servers` lists them. If its role is still there it gets one message instead. A lead's servers and any named in a role's notes are left alone.
+- `hivemux worktree done` and `list` name what holds a worktree (pid, command, port, starting role, run time). `hivemux worktree add/done/adopt/scratch` keep every worktree in one place.
+- A role whose turns keep ending on background work is asked a last time at twice its diet line, after the 20-minute reminder.
+- The team page shows a worktrees card; a short nod or a short answer to what a role asked no longer makes a Board card.
+- `hivemux team measure [days]` reports usage per team to compare before and after.
+- SDK roles' new conversations are recorded, so they appear in the team's session list.
+
 ## 0.1.125 — 2026-12-17
 
 - Switching one project's account restarts that project's Claudes only, not every Claude that is off its account.

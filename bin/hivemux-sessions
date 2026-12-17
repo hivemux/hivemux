@@ -2,14 +2,16 @@
 """The conversations hivemux started in panes that are not team roles (a team keeps its own: bin/hivemux-team
 sessions-prune). Each start is written to sessions.tsv ("<epoch> <session:window.pane> <conversation id>"); each pane
 keeps its last KEEP conversations (the first start of a pane's Claude, a /clear and a restart each begin one) and the
-older ones go: the file and its folder (subagents, tool results). Never one a pane holds now, one written to in the
-last hour, or one hivemux has no record of (opened outside hivemux).
+older ones go: the file and its folder (subagents, tool results), through hivemux-team remove_conversation (never
+a protected one: held by a pane, to be resumed, a team's; each one to deleted.log). Never one written to in the last
+hour, or one hivemux has no record of (opened outside hivemux).
   hivemux-sessions record <pane> <id>   (bin/hivemux-hook, SessionStart)
   hivemux-sessions prune [--dry]
 팀 역할이 아닌 칸에서 hivemux 가 시작한 대화. 시작할 때마다 sessions.tsv 에 적고, 칸마다 마지막 KEEP 개만 남기고 오래된
-것은 지운다 (파일과 폴더). 지금 칸이 잡은 것, 한 시간 안에 쓰인 것, 기록에 없는 것 (hivemux 밖에서 연 것) 은 그대로.
+것은 지운다 (파일과 폴더, deleted.log 에 적고). 보호된 것 (칸이 잡은 것, 이어 갈 것, 팀의 것), 한 시간 안에 쓰인 것,
+기록에 없는 것 (hivemux 밖에서 연 것) 은 그대로.
 """
-import os, re, shutil, subprocess, sys, time
+import os, re, subprocess, sys, time
 
 KEEP = 3
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
@@ -36,6 +38,7 @@ def record(pane, sid):
     if not ID.fullmatch(sid or ""):
         return
     if tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip():
+        daily()                                   # a role's start also does the day's prune / 역할의 시작도 하루치 정리를 한다
         return                                    # a team role: its team keeps them / 팀 역할: 팀이 맡는다
     key = tmux("display", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index}").strip()
     if not key:
@@ -49,26 +52,36 @@ def record(pane, sid):
         pass
     with open(LOG, "a") as f:
         f.write(f"{int(time.time())}\t{key}\t{sid}\n")
-    daily()
-    subprocess.Popen([sys.executable, os.path.realpath(__file__), "prune"], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if not daily():                               # it prunes the panes' too / 칸의 것도 정리한다
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "prune"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def daily():
-    """Once a day, whichever Claude starts first: every open team keeps its last conversations too (a team does it
-    as its own roles start new ones, but one that has not for a while, or a team older than this, is caught up here)
-    하루에 한 번, 먼저 시작하는 Claude 가: 열린 팀 모두도 마지막 대화만 남긴다 (팀은 역할이 새 대화를 열 때 하지만,
-    한동안 안 연 역할이나 이 기능보다 앞선 팀은 여기서 따라잡는다)"""
+    """Once a day, whichever Claude starts first: every open team and the panes keep their last conversations (a team
+    does it as its own roles start new ones, but one that has not for a while, or one kept while protected, is caught
+    up here). True when it ran
+    하루에 한 번, 먼저 시작하는 Claude 가: 열린 팀 모두와 칸도 마지막 대화만 남긴다 (한동안 안 연 역할이나 보호로 남았던
+    것은 여기서 따라잡는다). 돌았으면 True"""
     stamp = os.path.join(DATA, "sessions-pruned")
     try:
         if time.time() - os.path.getmtime(stamp) < 86400:
-            return
+            return False
     except OSError:
         pass
-    open(stamp, "w").close()
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        open(stamp, "w").close()
+    except OSError:
+        return False
     here = os.path.dirname(os.path.realpath(__file__))
     subprocess.Popen([os.path.join(here, "hivemux-team"), "sessions-prune", "--all"], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    # and the panes' own, so one kept while protected goes within a day of that ending
+    # 칸의 것도: 보호가 끝난 것이 하루 안에 지워지게
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "prune"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
 
 
 def prune(dry=False):
@@ -81,24 +94,31 @@ def prune(dry=False):
     except OSError:
         return 0, 0
     T = team_module()
-    live = set(tmux("list-panes", "-a", "-F", "#{@claude_session}").split())
+    # a team's conversation recorded here (a restarted tmux lost the pane's role) is the team's, not this list's
+    # 여기 적힌 팀의 대화 (다시 뜬 tmux 가 칸의 역할을 잃었다) 는 이 목록이 아니라 팀이 맡는다
+    keep, why = T.protected_sids(team_rows=True)
+    if keep is None:
+        if not dry:
+            T.log_deleted("refused", "", 0, "panes", why)
+        return 0, 0
     n = total = 0
-    for ids in by.values():
+    gone = set()
+    for key, ids in by.items():
         for sid in ids[:-KEEP]:
-            if sid in live or not ID.fullmatch(sid):
-                continue
             paths = T.transcript_paths(sid)
+            if not paths:
+                gone.add(sid)
+                continue
             if any(time.time() - T._newest(p) < 3600 for p in paths if os.path.exists(p)):
                 continue
-            for path in paths:
-                total += T._size(path)
-                if not dry:
-                    shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
-            n += bool(paths)
-    if not dry and n:
-        keep = set(sid for ids in by.values() for sid in ids[-KEEP:]) | live
-        # forget what is gone, keep the last ones / 지운 것은 이력에서도 뺀다
-        rows = [l for l in open(LOG) if l.rstrip("\n").split("\t")[2:3] and l.rstrip("\n").split("\t")[2] in keep]
+            b = T.remove_conversation(sid, keep, f"pane {key}", f"older than the pane's last {KEEP}", dry)
+            if b:
+                gone.add(sid)
+            n, total = n + bool(b), total + b
+    if not dry and gone:
+        # forget only what is gone: one kept now (protected, written lately) is looked at again next time
+        # 없어진 것만 이력에서 뺀다: 지금 남긴 것 (보호, 최근에 씀) 은 다음에 다시 본다
+        rows = [l for l in open(LOG) if l.rstrip("\n").split("\t")[2:3] and l.rstrip("\n").split("\t")[2] not in gone]
         open(LOG, "w").write("".join(rows))
     return n, total
 

@@ -45,6 +45,7 @@ $XDG_DATA_HOME/hivemux/hive/ 에 둔다. swiftc 가 없으면 브라우저로 �
 import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.parse, urllib.request
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
+import hivemux_repo          # a project is its repository, not its folder (marks by id)
 
 # a plain PATH (hivemux connect's window: /usr/bin:/bin) lacks /usr/sbin (lsof) and Homebrew: the office stopped there without a word
 os.environ["PATH"] = os.pathsep.join(dict.fromkeys(os.environ.get("PATH", "").split(os.pathsep) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/sbin", "/sbin"]))
@@ -940,6 +941,21 @@ class Extensions(threading.Thread):
                     out.setdefault(os.path.realpath(m["folder"]), []).append(m["label"])
         return out
 
+    def marks_for(self, folders):
+        """{folder: [labels]} for these project folders: a mark with an id goes to the folder whose repository has that id
+        (none when the id is in two repositories: a copy), one without by its folder / 이 프로젝트 폴더들의 표시: id 가 있는 표시는 그 저장소의 폴더에, 없으면 폴더로"""
+        with self.lock:
+            marks = [m for _, o in sorted(self.got.items()) for m in o.get("marks", [])]
+        by_folder = {}
+        for m in marks:
+            if not m.get("id"):
+                by_folder.setdefault(os.path.realpath(m["folder"]), []).append(m["label"])
+        ids = hivemux_repo.unique_ids(folders) if any(m.get("id") for m in marks) else {}
+        out = {}
+        for f in folders:
+            out[f] = list(by_folder.get(os.path.realpath(f), [])) + [m["label"] for m in marks if m.get("id") and ids.get(f) == m["id"].lower()]
+        return out
+
     def state(self):
         """for /state: annexes beside the building and the Claudes working in them, ids made unique per extension
         /state 용: 건물 옆 별관과 거기서 일하는 Claude. id 는 확장마다 겹치지 않게"""
@@ -1425,7 +1441,7 @@ def letters():
     for line in tmux("show", "-gqv", "@hivemux-letters").splitlines():
         p = line.split("\t", 5)
         if len(p) == 6 and p[0].isdigit() and now - int(p[0]) < 60:
-            out.append({"at": int(p[0]), "from": p[1], "to": p[2], "fromName": p[3], "toName": p[4], "text": p[5]})
+            out.append({"at": int(p[0]), "from": p[1], "to": p[2], "fromName": p[3], "toName": p[4], "text": hivemux_i18n.for_screen(p[5], lang())})
     return out
 
 
@@ -1501,8 +1517,10 @@ def local_team_state(project):
     for name in tmux("list-sessions", "-F", "#{session_name}").splitlines():
         folder = where.get(name, "") if name else ""
         if name and folder and not (name == "0" and tmux("show", "-gqv", "@hivemux-starting").strip()):
-            projects.append({"name": name, "folder": folder, "team": os.path.isfile(os.path.join(folder, ".hivemux", "team.toml")),
-                             "marks": (Handler.exts.marks().get(os.path.realpath(folder), []) if Handler.exts else [])})
+            projects.append({"name": name, "folder": folder, "team": os.path.isfile(os.path.join(folder, ".hivemux", "team.toml"))})
+    marks = Handler.exts.marks_for([p["folder"] for p in projects]) if Handler.exts else {}
+    for p in projects:
+        p["marks"] = marks.get(p["folder"], [])
     out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)

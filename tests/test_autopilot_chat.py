@@ -6,7 +6,10 @@ sys.path.insert(0, os.path.join(ROOT, "bin"))
 
 def load():
     p = os.path.join(ROOT, "bin", "hivemux-autopilot-ui")
-    return importlib.machinery.SourceFileLoader("ap_ui", p).load_module()
+    l = importlib.machinery.SourceFileLoader("ap_ui", p)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("ap_ui", l))
+    l.exec_module(m)
+    return m
 
 
 class AutopilotChat(unittest.TestCase):
