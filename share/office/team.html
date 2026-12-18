@@ -1933,8 +1933,6 @@ function drawTips() {
 // ── the report tab: one day of the team (bin/hivemux-team report) / 리포트 탭: 팀의 하루 ───────────────────────
 // role colors: checked for color-blind separation and contrast (dataviz validator); each mark is also labelled
 // 역할 색: 색약 구분과 대비를 검사했다 (dataviz 검사기). 모든 표시에 이름도 붙는다
-const COLOR = { dev: '#3b82d6', planner: '#d99a1e', researcher: '#0aa3a6', marketer: '#e06a4a', designer: '#8b6fd6', qa: '#2e9e6a' };
-const EXTRA = ['#5a6375', '#8a6a4a', '#a3557a'];
 const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const dur = s => { const m = Math.round(s / 60); return m < 60 ? tr(`${m}분`, `${m}m`) : tr(`${Math.floor(m / 60)}시간 ${m % 60 ? m % 60 + '분' : ''}`, `${Math.floor(m / 60)}h ${m % 60 ? m % 60 + 'm' : ''}`).trim(); };
 const sec = (id, title, em = '') => `<h2 class="sec" id="${id}">${title}${em ? `<em>${em}</em>` : ''}</h2>`;
@@ -1966,7 +1964,6 @@ function shiftDay(n) {
   if (R && R.first && day < R.first) return;   // not before the team began / 팀이 시작한 날보다 앞으로는 가지 않는다
   S.date = day; loadReport();
 }
-function color(id) { if (COLOR[id]) return COLOR[id]; const i = R.roles.findIndex(r => r.id === id); return EXTRA[Math.max(0, i) % EXTRA.length]; }
 // zoom about a point of the chart (px from its left edge), keeping that moment under it / 그림의 한 점 (왼쪽부터 px) 을 중심으로 확대, 그 순간이 그 자리에 남게
 function setZoom(z, at) {
   const ch = $('#chart'); z = Math.max(1, Math.min(24, z));
