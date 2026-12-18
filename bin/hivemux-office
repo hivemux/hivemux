@@ -1503,7 +1503,7 @@ def remote_projects():
         hit = _RPROJ.get(host)
         if not hit or time.time() - hit[0] > (6 if hit[2] else 30):      # a failed ask is not repeated for 30 s: a hung Mac must not stall this page
             ok, st = remote_team(host, ["state", ""], timeout=4)
-            hit = (time.time(), st.get("projects", []) if ok else [], ok)
+            hit = (time.time(), st.get("projects", []) if ok else (hit[1] if hit else []), ok)      # on failure keep the last good list
             _RPROJ[host] = hit
         out += [{**p, "ssh": host, "mac": names.get(host) or host} for p in hit[1]]
     return out

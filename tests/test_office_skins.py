@@ -9,7 +9,10 @@ need = ["--bg", "--panel", "--soft", "--hover", "--line", "--edge", "--fg", "--f
 class Skins(unittest.TestCase):
     def blocks(self):
         css = open(os.path.join(OFFICE, "skins.css"), encoding="utf-8").read()
-        return {m.group(1): set(re.findall(r"(--[a-z0-9-]+):", m.group(2))) for m in re.finditer(r"^([^{\n]+)\{([^}]*)\}", css, re.M)}
+        out = {}
+        for m in re.finditer(r"^([^{\n]+)\{([^}]*)\}", css, re.M):
+            out.setdefault(m.group(1), set()).update(re.findall(r"(--[a-z0-9-]+):", m.group(2)))
+        return out
 
     def test_every_skin_has_every_token_in_both_modes(self):
         b = self.blocks()
