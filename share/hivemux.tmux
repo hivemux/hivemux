@@ -105,7 +105,7 @@ run-shell "{ #{@hivemux-bin}/hivemux-account env; } >/dev/null 2>&1; true"
 # front with "'… hivemux-sidebar fix' returned 1" lines
 # 훅은 아무것도 찍지 않는다: 한꺼번에 수십 번 도는 훅 (크기 바꿈) 하나가 실패하면 앞의 칸이
 # "'… hivemux-sidebar fix' returned 1" 줄로 가득 찼다
-set-hook -g after-new-window       'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
+set-hook -g after-new-window       'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
 set-hook -g after-new-session      'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g client-session-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g session-window-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
