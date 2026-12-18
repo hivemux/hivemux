@@ -656,7 +656,7 @@ doctor() {
   if [ -s "$hosts" ]; then
     while read -r h how; do
       [ -n "$h" ] || continue
-      if ssh -o BatchMode=yes -o ConnectTimeout=4 "$h" true </dev/null >/dev/null 2>&1; then ok "host $h: reachable${how:+ ($how)}"
+      if ssh -o BatchMode=yes -o ConnectTimeout=4 $("$HM_BIN/hivemux-connect" --hostkey-opts "$h" 2>/dev/null) "$h" true </dev/null >/dev/null 2>&1; then ok "host $h: reachable${how:+ ($how)}"
       else warn "host $h: not reachable now (asleep, offline, or ssh key)"; fi
     done < "$hosts"
   else

@@ -564,7 +564,13 @@ class Ports:
             if r and r.returncode == 0:
                 return True
         self.down()
-        self.master = subprocess.Popen(SSH + ["-M", "-S", self.sock, "-N", "-o", "ControlPersist=no"] + SSH_OPTS + [self.host],
+        # host key: hivemux's own file under the remembered name (bin/hivemux-connect), not ~/.ssh/known_hosts
+        try:
+            hk = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-connect"), "--hostkey-opts", self.host],
+                                capture_output=True, text=True, timeout=20).stdout.split()
+        except Exception:
+            hk = []
+        self.master = subprocess.Popen(SSH + ["-M", "-S", self.sock, "-N", "-o", "ControlPersist=no"] + hk + SSH_OPTS + [self.host],
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(40):
             if self.master.poll() is not None:

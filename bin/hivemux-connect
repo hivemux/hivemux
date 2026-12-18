@@ -7,6 +7,8 @@
 #                                      <host> 에 붙을 수 있는지 확인하고 기억
 #   hivemux connect --setup <host>     first connection: trust the host key, add this Mac's ssh key there
 #                                      처음 연결: 호스트 키를 믿고 이 Mac 의 ssh 키를 상대에 등록
+#   hivemux connect --trust <host>     the host key changed: see what it is, save the new one after a yes
+#                                      호스트 키가 바뀜: 무엇인지 보고, 확인하면 새 키를 저장
 #   hivemux connect --remove <host>    forget it / 지우기
 #   hivemux connect --list             remembered hosts / 기억한 호스트
 #   hivemux connect --window [<host>]  open a new Ghostty window attached to <host> (default: the last one)
@@ -98,9 +100,93 @@ remote_client() {
 
 remembered() { [ -f "$HOSTS" ] && awk -v h="$1" '$1==h' "$HOSTS" | head -1; }
 
+# Host keys: hivemux keeps them in its own file, under the remembered name (HostKeyAlias), so a changed IP
+# or an edit of ~/.ssh/known_hosts cannot break a remembered host. Never touches the user's file.
+HM_KNOWN="$DATA/known_hosts"
+# hk_opts <host>: sets HK (ssh options for every ssh/mosh call to <host>) and HK_KEY/HK_ADDR/HK_PORT
+hk_opts() {
+  local cfg port addr
+  HK_NAME="$(printf '%s' "${1#*@}" | tr 'A-Z' 'a-z')"; HK_ADDR="${1#*@}"; HK_PORT=22
+  cfg="$("${SSH[@]}" -G "$1" 2>/dev/null)" || cfg=""
+  addr="$(awk '$1=="hostname" { print $2; exit }' <<<"$cfg")"; port="$(awk '$1=="port" { print $2; exit }' <<<"$cfg")"
+  [ -n "$addr" ] && HK_ADDR="$addr"
+  case "$port" in ''|*[!0-9]*) ;; *) HK_PORT="$port" ;; esac
+  HK_KEY="$HK_NAME"; [ "$HK_PORT" != 22 ] && HK_KEY="[$HK_NAME]:$HK_PORT"
+  hk_seed
+  HK=(-o "HostKeyAlias=$HK_NAME" -o "UserKnownHostsFile=$HM_KNOWN" -o HashKnownHosts=no)
+}
+# First use of a name: take over the lines ~/.ssh/known_hosts already has for it (by name or address)
+hk_seed() {
+  [ -f "$HM_KNOWN" ] && ssh-keygen -F "$HK_KEY" -f "$HM_KNOWN" 2>/dev/null | grep -qv '^#' && return 0
+  [ -f "$HOME/.ssh/known_hosts" ] || return 0
+  local c k lines=""
+  for c in "$HK_NAME" "$HK_ADDR"; do
+    k="$c"; [ "$HK_PORT" != 22 ] && k="[$c]:$HK_PORT"
+    lines+="$(ssh-keygen -F "$k" -f "$HOME/.ssh/known_hosts" 2>/dev/null | grep -v '^#' | awk -v n="$HK_KEY" '{ $1 = n; print }')"$'\n'
+  done
+  lines="$(printf '%s' "$lines" | awk 'NF && !s[$0]++')"
+  [ -n "$lines" ] || return 0
+  mkdir -p "$DATA" && printf '%s\n' "$lines" >> "$HM_KNOWN" && chmod 600 "$HM_KNOWN"
+}
+# hk_scan: the keys the address offers now, known_hosts format
+hk_scan() { "${HIVEMUX_KEYSCAN:-ssh-keyscan}" -T 5 -p "$HK_PORT" "$HK_ADDR" 2>/dev/null | grep -v '^#'; }
+# hk_report <host> <scan>: tell what the changed key is. Returns 0 when there is a new key to ask about.
+hk_report() {
+  local kind
+  kind="$(printf '%s\n' "$2" | python3 -I -c '
+import sys, base64, hashlib
+def blobs(lines):
+    out = []
+    for l in lines:
+        f = l.split()
+        if not f or f[0].startswith("#"): continue
+        if f[0].startswith("@"): f = f[1:]
+        if len(f) < 3: continue
+        try: out.append((f[0].split(",")[0], hashlib.sha256(base64.b64decode(f[2])).digest()))
+        except Exception: pass
+    return out
+def rd(p):
+    try: return open(p).read().splitlines()
+    except OSError: return []
+key, mine, theirs = sys.argv[1:4]
+now = {b for _, b in blobs(sys.stdin.read().splitlines())}
+if not now: print("noscan"); sys.exit()
+saved = blobs(rd(mine))
+if any(n == key and b in now for n, b in saved): print("same"); sys.exit()
+for n, b in saved + blobs(rd(theirs)):
+    if b in now and n != key: print("other\t" + ("~/.ssh/known_hosts" if n.startswith("|") else n)); sys.exit()
+print("new")' "$HK_KEY" "$HM_KNOWN" "$HOME/.ssh/known_hosts")"
+  local nm="${kind#*$(printf '\t')}"
+  echo "  ✗ $(say "$1 의 호스트 키가 저장해 둔 것과 다릅니다" "The host key of $1 is not the one saved")" >&2
+  case "$kind" in
+    same)  echo "    $(say "저장한 키는 아직 그대로 나옵니다. 같은 컴퓨터에서 다른 종류의 키만 바뀐 것 같습니다." "The saved key is still offered; only another key of the same computer changed.")" >&2 ;;
+    other*) echo "    $(say "지금 이 주소는 다른 이름($nm)으로 저장해 둔 컴퓨터의 키를 냅니다. 주소가 바뀌었거나 그 컴퓨터가 이 주소를 받았을 수 있습니다." "This address now offers the key you saved for another name ($nm): the address moved, or that computer got it.")" >&2 ;;
+    new)   echo "    $(say "처음 보는 키입니다: 컴퓨터를 다시 설치했거나, 이 주소에 다른 컴퓨터가 있거나, 중간에 누가 끼어 있을 수 있습니다." "A key never saved before: the computer was reinstalled, another computer has this address, or something sits in between.")" >&2 ;;
+    *)     echo "    $(say "지금 이 주소가 내는 키를 읽지 못했습니다 (꺼져 있거나 연결 안 됨)." "Could not read the key this address offers now (off or unreachable).")" >&2; return 1 ;;
+  esac
+  return 0
+}
+# hk_trust <host> <scan>: replace the saved key after the person says yes (needs a terminal)
+hk_trust() {
+  [ -t 0 ] || { echo "    $(say "믿으려면 터미널에서: hivemux connect --trust $1" "To trust it, in a terminal: hivemux connect --trust $1")" >&2; return 1; }
+  local a; read -rp "    $(say "새 키를 믿고 저장해 둔 것을 바꿀까요? [y/N] " "Trust the new key and replace the saved one? [y/N] ")" a
+  case "$a" in [yY]*) ;; *) return 1 ;; esac
+  mkdir -p "$DATA"; [ -f "$HM_KNOWN" ] && cp -f "$HM_KNOWN" "$HM_KNOWN.bak"
+  { [ -f "$HM_KNOWN" ] && awk -v k="$HK_KEY" '$1 != k' "$HM_KNOWN"; printf '%s\n' "$2" | awk -v k="$HK_KEY" '{ $1 = k; print }'; } > "$HM_KNOWN.tmp" &&
+    mv -f "$HM_KNOWN.tmp" "$HM_KNOWN" && chmod 600 "$HM_KNOWN"
+  echo "  ✓ $(say "새 키를 저장했습니다" "New key saved")"
+}
+# hk_changed <host>: the ssh key check failed as "changed": say why, ask. Returns 0 when the new key is trusted now.
+hk_changed() {
+  hk_opts "$1"
+  local scan; scan="$(hk_scan)"
+  hk_report "$1" "$scan" && hk_trust "$1" "$scan"
+}
+
 connect() {
   local host="$1" how="$2" n=0 rc start
   [ -z "$how" ] && how="$(remembered "$host" | awk '{print $2}')"
+  hk_opts "$host"
   local min; min="$(hm_var REMOTE_MIN)"
   local ver; ver="$(hm_var VERSION)"
   REMOTE="${REMOTE//@FROM@/$("$HM_BIN/hivemux-ports" --me)}"
@@ -127,7 +213,7 @@ connect() {
     # mosh keeps the session through sleep and network changes by itself (no notifications through it)
     # mosh 는 잠자기와 네트워크 변경을 스스로 견딘다 (알림은 지나가지 못한다)
     printf '\033[33m%s\033[0m\n' "$(say "mosh 로 붙습니다: 원격 작업의 알림은 이 컴퓨터에 오지 않습니다" "Connecting over mosh: notifications from the remote work do not reach this computer")"
-    mosh --server='PATH=/opt/homebrew/bin:/usr/local/bin:$PATH mosh-server' "$host" -- /bin/sh -c "$REMOTE"; rc=$?
+    mosh --ssh="${SSH[*]} ${HK[*]}" --server='PATH=/opt/homebrew/bin:/usr/local/bin:$PATH mosh-server' "$host" -- /bin/sh -c "$REMOTE"; rc=$?
     # keep the window open on an error so it can be read / 오류면 읽을 수 있게 창을 남긴다
     [ $rc -eq 0 ] || read -rp "$(say "Enter 로 닫기" "Enter to close")" _
     exit $rc
@@ -137,11 +223,17 @@ connect() {
   err="$(mktemp "${TMPDIR:-/tmp}/hivemux-connect.XXXXXX")"; trap 'rm -f "$err"; [ -n "$ports" ] && kill "$ports" 2>/dev/null' EXIT
   while true; do
     start=$(date +%s)
-    "${SSH[@]}" -t "${SSH_OPTS[@]}" "$host" "$(posix "$REMOTE")" 2>"$err"; rc=$?
+    "${SSH[@]}" -t "${HK[@]}" "${SSH_OPTS[@]}" "$host" "$(posix "$REMOTE")" 2>"$err"; rc=$?
     # 0: you detached (prefix d) or tmux ended; 3: no hivemux there; others: the connection broke
     # 0: 직접 떼어 냄(prefix d) 또는 tmux 종료, 3: 상대에 hivemux 없음, 그 밖: 연결이 끊김
     [ $rc -eq 0 ] && exit 0
     [ $rc -eq 3 ] && { read -rp "$(say "Enter 로 닫기" "Enter to close")" _; exit 3; }
+    # changed host key: say what it is and ask, never advise editing ~/.ssh/known_hosts
+    if grep -q "IDENTIFICATION HAS CHANGED" "$err" 2>/dev/null; then
+      printf '\033[2J\033[H'
+      hk_changed "$host" && continue
+      read -rp "$(say "Enter 로 닫기" "Enter to close")" _; exit 1
+    fi
     up=$(( $(date +%s) - start ))
     [ $up -gt 30 ] && n=0      # it was up for a while: retry fast / 한동안 붙어 있었으면 바로 다시
     n=$((n + 1)); delay=$(( n < 4 ? 2 ** n : 15 ))
@@ -169,8 +261,9 @@ case "$1" in
     host="$2"; how=""; [ "$3" = --mosh ] && how=mosh
     [ -n "$host" ] || { echo "usage: hivemux connect --add <host> [--mosh]" >&2; exit 2; }
     echo "$(say "확인 중" "Checking") $host …"
+    hk_opts "$host"
     check() {
-      out="$("${SSH[@]}" -o BatchMode=yes "${SSH_OPTS[@]}" "$host" "$(posix 'for p in ${HIVEMUX_ATTACH%-attach} "$(PATH=/opt/homebrew/bin:/usr/local/bin:$PATH tmux show -gqv @hivemux-bin 2>/dev/null)/hivemux" /opt/homebrew/bin/hivemux /usr/local/bin/hivemux ${HIVEMUX_DIR:+"$HIVEMUX_DIR/bin/hivemux"} "${XDG_DATA_HOME:-$HOME/.local/share}/hivemux/src/bin/hivemux" "$HOME/.local/share/hivemux/src/bin/hivemux" "$HOME/.local/bin/hivemux"; do [ -x "$p" ] && { "$p" version; exit 0; }; done; exit 3')" 2>&1)"; rc=$?
+      out="$("${SSH[@]}" -o BatchMode=yes "${HK[@]}" "${SSH_OPTS[@]}" "$host" "$(posix 'for p in ${HIVEMUX_ATTACH%-attach} "$(PATH=/opt/homebrew/bin:/usr/local/bin:$PATH tmux show -gqv @hivemux-bin 2>/dev/null)/hivemux" /opt/homebrew/bin/hivemux /usr/local/bin/hivemux ${HIVEMUX_DIR:+"$HIVEMUX_DIR/bin/hivemux"} "${XDG_DATA_HOME:-$HOME/.local/share}/hivemux/src/bin/hivemux" "$HOME/.local/share/hivemux/src/bin/hivemux" "$HOME/.local/bin/hivemux"; do [ -x "$p" ] && { "$p" version; exit 0; }; done; exit 3')" 2>&1)"; rc=$?
     }
     # first time: the host key is not known yet, or it takes a password (BatchMode refuses both)
     # 처음 연결: 호스트 키를 아직 모르거나 비밀번호를 묻는다 (BatchMode 는 둘 다 거절한다)
@@ -185,7 +278,7 @@ case "$1" in
     if [ $rc -ne 0 ] && [ $rc -ne 3 ] && first_time; then
       # in a terminal, set it up here; the popup (no terminal) gets exit 4 and runs --setup itself
       # 터미널이면 여기서 설정한다. 팝업(터미널 없음)은 4 를 받고 --setup 을 직접 실행한다
-      [ -t 0 ] || { echo "  ✗ $(say "처음 연결: 호스트 키 확인과 비밀번호가 필요합니다" "First connection: the host key and a password are needed")" >&2; exit 4; }
+      [ -t 0 ] || { echo "  ✗ $(say "처음 연결: 이 컴퓨터의 호스트 키를 아직 믿지 않았습니다 (비밀번호도 필요할 수 있습니다)" "First connection: the host key of this computer is not trusted yet (a password may be needed too)")" >&2; exit 4; }
       "$HM_BIN/hivemux-connect" --setup "$host" && check
     fi
     case $rc in
@@ -195,7 +288,7 @@ case "$1" in
          fi ;;
       3) echo "  ✗ $(say "$host 에 hivemux 가 설치되어 있지 않습니다" "hivemux is not installed on $host")" >&2; exit 1 ;;
       *) case "$out" in
-           *"IDENTIFICATION HAS CHANGED"*) echo "  ✗ $(say "$host 의 호스트 키가 바뀌었습니다. 같은 컴퓨터가 맞으면: ssh-keygen -R $host" "The host key of $host changed. If it is the same computer: ssh-keygen -R $host")" >&2 ;;
+           *"IDENTIFICATION HAS CHANGED"*) hk_changed "$host" && exec "$HM_BIN/hivemux-connect" --add "$host" ${how:+--mosh} ;;
            *"Permission denied"*) echo "  ✗ $(say "ssh 키로 로그인되지 않습니다 (ssh-copy-id $host)" "ssh key login failed (ssh-copy-id $host)")" >&2 ;;
            *) echo "  ✗ $(say "ssh 로 붙지 못했습니다" "ssh failed"): $(printf '%s' "$out" | tail -1)" >&2 ;;
          esac; exit 1 ;;
@@ -206,7 +299,7 @@ case "$1" in
       fi
       # mosh-server must be on the other Mac too (ssh gives a plain PATH: look where brew puts it)
       # 상대 Mac 에도 mosh-server 가 있어야 한다 (ssh 는 기본 PATH 만 주므로 brew 가 두는 곳에서 찾는다)
-      if ! "${SSH[@]}" -o BatchMode=yes "${SSH_OPTS[@]}" "$host" \
+      if ! "${SSH[@]}" -o BatchMode=yes "${HK[@]}" "${SSH_OPTS[@]}" "$host" \
           "$(posix 'for p in /opt/homebrew/bin/mosh-server /usr/local/bin/mosh-server; do [ -x "$p" ] && exit 0; done; command -v mosh-server >/dev/null')" >/dev/null 2>&1; then
         echo "  ✗ $(say "$host 에 mosh 가 없습니다 (brew install mosh, 또는 리눅스 패키지 mosh)" "mosh is not installed on $host (brew install mosh there, or the mosh package on Linux)")" >&2; exit 1
       fi
@@ -215,6 +308,7 @@ case "$1" in
     { [ -f "$HOSTS" ] && awk -v h="$host" '$1!=h' "$HOSTS"; echo "$host${how:+ $how}"; } > "$HOSTS.tmp" && mv -f "$HOSTS.tmp" "$HOSTS"
     echo "  ✓ $(say "등록했습니다" "Remembered") · ${how:-ssh} · hivemux connect $host"
     [ "$how" = mosh ] && echo "  ! $(say "mosh 로 붙으면 원격 작업의 알림을 이 컴퓨터에서 받을 수 없습니다" "Over mosh, notifications from the remote work do not reach this computer")"
+    exit 0
     ;;
   --setup)    # first connection: trust the host key and put this Mac's ssh key there (asks the password once)
               # 처음 연결: 호스트 키를 믿고 이 Mac 의 ssh 키를 상대에 등록한다 (비밀번호는 한 번만 묻는다)
@@ -227,6 +321,7 @@ case "$1" in
       ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/id_ed25519" </dev/null || exit 1
       key="$HOME/.ssh/id_ed25519.pub"
     fi
+    hk_opts "$host"
     printf '\033[1m%s\033[0m\n' "$(say "$host 에 처음 연결합니다" "First connection to $host")"
     echo "$(say "이 컴퓨터의 ssh 키를 등록해 두면 다음부터는 비밀번호를 묻지 않습니다." "This computer's ssh key gets added there, so later connections need no password.")"
     echo "$(say "· 호스트를 믿을지 물으면 yes" "· Asked whether to trust the host: yes")"
@@ -234,13 +329,20 @@ case "$1" in
     echo
     # ssh asks on /dev/tty; stdin carries the public key
     # ssh 는 /dev/tty 로 묻는다. 표준 입력으로는 공개 키가 간다
-    if "${SSH[@]}" "${SSH_OPTS[@]}" "$host" "$(posix 'umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && k="$(cat)" && { grep -qxF "$k" ~/.ssh/authorized_keys || printf "%s\n" "$k" >> ~/.ssh/authorized_keys; }')" < "$key"; then
+    if "${SSH[@]}" "${HK[@]}" "${SSH_OPTS[@]}" "$host" "$(posix 'umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && k="$(cat)" && { grep -qxF "$k" ~/.ssh/authorized_keys || printf "%s\n" "$k" >> ~/.ssh/authorized_keys; }')" < "$key"; then
       echo "  ✓ $(say "ssh 키를 등록했습니다" "ssh key added")"
     else
       echo "  ✗ $(say "설정하지 못했습니다" "Setup failed")" >&2
       read -rp "$(say "Enter 로 돌아가기" "Enter to go back")" _ </dev/tty
       exit 1
     fi
+    ;;
+  --trust)    # the host key changed and you know why: look at the new key, then save it after a yes
+    host="$2"; [ -n "$host" ] || { echo "usage: hivemux connect --trust <host>" >&2; exit 2; }
+    hk_changed "$host" || exit 1
+    ;;
+  --hostkey-opts)      # ssh options for other tools (hivemux-ports, doctor): one word per line
+    hk_opts "$2"; printf '%s\n' "${HK[@]}"
     ;;
   --remove)
     [ -f "$HOSTS" ] && awk -v h="$2" '$1!=h' "$HOSTS" > "$HOSTS.tmp" && mv -f "$HOSTS.tmp" "$HOSTS"
@@ -290,7 +392,7 @@ case "$1" in
     fi || "$TMUX_BIN" display -d 4000 "$(say "새 창을 열지 못했습니다. 새 터미널에서 실행하세요" "Could not open a window; run in a new terminal"): hivemux connect $host" 2>/dev/null
     ;;
   ""|-h|--help)
-    sed -n '4,20p' "$0" | sed 's/^# \{0,1\}//' ; [ -f "$HOSTS" ] && { echo; cat "$HOSTS"; }
+    sed -n '4,22p' "$0" | sed 's/^# \{0,1\}//' ; [ -f "$HOSTS" ] && { echo; cat "$HOSTS"; }
     ;;
   --ssh) connect "$2" ssh ;;
   --mosh) connect "$2" mosh ;;
