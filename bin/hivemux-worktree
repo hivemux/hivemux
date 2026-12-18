@@ -5,7 +5,8 @@
   hivemux worktree list [folder]    the project's worktrees, one line each: size, state, age (add --json)
   hivemux worktree report [folder]  write .hivemux/worktree-report.md for the project's Claudes to go through
   hivemux worktree sweep [folder]   remove only those that are safe (clean, merged or pushed, idle) and say which
-  hivemux worktree add <name> [--base REF] [folder]   make a worktree in the one place worktrees live (below) and register who made it
+  hivemux worktree add <name> [--base REF] [--no-share] [folder]   make a worktree in the one place worktrees live (below) and register who made it;
+                                              node_modules links to an install with the same lockfile unless --no-share
   hivemux worktree status [--json]  every project's worktrees and Claude scratch folders in one view: size, age, owner, and
                                     the ones that are strays (outside the place; legacy: a team's old .hivemux/worktrees), ownerless, stale or gone ("zombies")
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
@@ -506,11 +507,53 @@ def print_status(rows, scr, js):
              f"Zombie candidates: {len(z)} (`worktree sweep`); outside the place: {len(m)} (`worktree adopt`); scratch: `worktree scratch sweep`"))
 
 
+LOCKS = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
+
+
+def share_node_modules(main, dest):
+    """Link dest/node_modules to the install of the main checkout or a sibling worktree that has the same lockfile.
+    A real install writes a new path per file and macOS fseventsd never frees a path (deleting frees nothing); the link is one path.
+    Returns the folder linked, or "". / 같은 잠금 파일을 가진 주 체크아웃이나 다른 워크트리의 설치로 node_modules 를 잇는다.
+    설치는 파일마다 새 경로를 만들고 macOS fseventsd 는 경로를 풀어 주지 않는다 (지워도 안 줄어듦). 링크는 경로 하나다"""
+    lock = next((l for l in LOCKS if os.path.isfile(os.path.join(dest, l))), "")
+    if not lock or os.path.lexists(os.path.join(dest, "node_modules")):
+        return ""
+    try:
+        mine = open(os.path.join(dest, lock), "rb").read()
+    except OSError:
+        return ""
+    for d in [main] + [w[0] for w in worktrees_of(main)]:
+        nm = os.path.join(d, "node_modules")
+        if os.path.realpath(d) == os.path.realpath(dest) or os.path.islink(nm) or not os.path.isdir(nm):
+            continue                                  # only a real install, never a link to a link / 진짜 설치만
+        try:
+            if open(os.path.join(d, lock), "rb").read() != mine:
+                continue
+        except OSError:
+            continue
+        os.symlink(nm, os.path.join(dest, "node_modules"))
+        # .gitignore's "node_modules/" does not match a link: keep git (and `worktree done`) from seeing it as new
+        # .gitignore 의 "node_modules/" 는 링크에 맞지 않는다: git (와 `worktree done`) 이 새 파일로 보지 않게
+        rc, ex = git(main, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        if rc == 0 and ex.strip():
+            try:
+                os.makedirs(os.path.dirname(ex.strip()), exist_ok=True)
+                cur = open(ex.strip()).read() if os.path.exists(ex.strip()) else ""
+                if "/node_modules\n" not in cur + "\n":
+                    open(ex.strip(), "a").write(("" if cur.endswith("\n") or not cur else "\n") + "/node_modules\n")
+            except OSError:
+                pass
+        return d
+    return ""
+
+
 def cmd_add(args):
-    name, base, folder, i = "", "HEAD", "", 0
+    name, base, folder, i, share = "", "HEAD", "", 0, True
     while i < len(args):
         if args[i] == "--base" and i + 1 < len(args):
             base, i = args[i + 1], i + 2
+        elif args[i] == "--no-share":
+            share, i = False, i + 1
         elif not name:
             name, i = args[i], i + 1
         else:
@@ -534,6 +577,10 @@ def cmd_add(args):
     os.makedirs(DATA, exist_ok=True)
     with open(REGISTRY, "a") as f:
         f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{os.environ.get('HIVEMUX_ROLE', '')}\t{int(time.time())}\n")
+    linked = share_node_modules(main, dest) if share else ""
+    if linked:
+        print(tr(f"node_modules 는 {linked} 의 것을 같이 씁니다 (여기서 npm install 을 하면 그쪽이 바뀝니다. 따로 두려면 링크를 지우고 설치)",
+                 f"node_modules is shared with {linked} (npm install here changes that one; to keep your own, delete the link and install)"), file=sys.stderr)
     print(dest)
     return 0
 
