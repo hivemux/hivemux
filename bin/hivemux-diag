@@ -78,7 +78,7 @@ def server_pid():
 def log_path(pid):
     if os.path.isdir(f"/proc/{pid}"):
         return os.path.join(os.readlink(f"/proc/{pid}/cwd"), f"tmux-server-{pid}.log")
-    out = subprocess.run(["lsof", "-p", str(pid), "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    out = subprocess.run(["lsof", "-p", str(pid), "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True, errors="replace").stdout
     cwd = next((l[1:] for l in out.splitlines() if l.startswith("n")), "")
     if not cwd:
         sys.exit("hivemux-diag: cannot find the server's folder (lsof)")

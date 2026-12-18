@@ -1,0 +1,167 @@
+"""hivemux reap revive on a real tmux server: a Claude pane back at a bare shell gets one try (hivemux-resume), a pane
+closed on purpose or clocked out is left, and a pane whose try is spent is not started again: the person gets a notice."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
+SOCK = f"hmrv{os.getpid()}"
+ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_TMPDIR", "TMUX_PANE", "HIVEMUX_REAP_FAKE",
+                                                         "HIVEMUX_NO_RESUME")}
+FAKE_CLAUDE = """#!/bin/bash
+echo "$TMUX_PANE" >> '{dir}/runs'
+printf '\\033[?1049h'
+exec sleep 60
+"""
+
+
+def tmux(*a):
+    return subprocess.run(["tmux", "-f", "/dev/null", "-L", SOCK, *a], capture_output=True, text=True, timeout=20, env=ENV)
+
+
+def load_reap():
+    loader = importlib.machinery.SourceFileLoader("hivemux_reap_t", os.path.join(BIN, "hivemux-reap"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    m = importlib.util.module_from_spec(spec)
+    loader.exec_module(m)
+    return m
+
+
+@unittest.skipUnless(shutil.which("tmux") and shutil.which("zsh"), "tmux or zsh missing")
+class ReviveRealPane(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cwd = os.path.join(self.tmp, "proj")
+        os.makedirs(self.cwd)
+        r = tmux("new-session", "-d", "-s", "proj", "-x", "120", "-y", "30", "-c", self.cwd, "env", "PS1=%% ", "zsh", "-f")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tmux("set", "-t", "=proj:", "@hivemux-folder", self.cwd)
+        self.panes = {}
+        for name in ("dead", "closed", "offwork", "spent"):
+            if name != "dead":
+                tmux("new-window", "-t", "proj", "-c", self.cwd, "env", "PS1=%% ", "zsh", "-f")
+            pane = tmux("display", "-p", "#{pane_id}").stdout.strip()
+            tmux("rename-window", "-t", pane, name)
+            tmux("set", "-w", "-t", pane, "automatic-rename", "off")
+            tmux("set", "-p", "-t", pane, "@claude_session", f"sid-{name}")
+            tmux("set", "-p", "-t", pane, "@claude_cwd", self.cwd)
+            self.panes[name] = pane
+        tmux("set", "-p", "-t", self.panes["closed"], "@claude_closed", "1")
+        tmux("set", "-p", "-t", self.panes["offwork"], "@claude_offwork", "1")
+        tmux("set", "-p", "-t", self.panes["spent"], "@hivemux-revive", str(int(time.time()) - 60))
+        for _ in range(40):
+            if all(tmux("capture-pane", "-p", "-t", p).stdout.strip() for p in self.panes.values()):
+                break
+            time.sleep(0.05)
+        claude = os.path.join(self.tmp, "hivemux-claude")
+        with open(claude, "w") as f:
+            f.write(FAKE_CLAUDE.format(dir=self.tmp))
+        os.chmod(claude, 0o755)
+        sock = tmux("display", "-p", "#{socket_path}").stdout.strip()
+        self.env = {**ENV, "TMUX": f"{sock},0,0", "HOME": self.tmp, "XDG_DATA_HOME": self.tmp, "HIVEMUX_CLAUDE": claude,
+                    "HIVEMUX_LANG": "en"}
+
+    def tearDown(self):
+        tmux("kill-server")
+        # the resume started by the sweep is in its own session and still waits on its pane: it goes with the test
+        ps = subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,command="], capture_output=True, text=True).stdout
+        for l in ps.splitlines():
+            pid, _, cmd = l.strip().partition(" ")
+            if self.tmp in cmd and "hivemux-resume" in cmd:
+                try:
+                    os.kill(int(pid), 15)
+                except OSError:
+                    pass
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def sweep(self, *a):
+        return subprocess.run([os.path.join(BIN, "hivemux-reap"), "revive", *a], env=self.env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60)
+
+    def runs(self):
+        p = os.path.join(self.tmp, "runs")
+        if not os.path.exists(p):
+            return []
+        with open(p) as f:
+            return f.read().split()
+
+    def opt(self, pane, name):
+        return tmux("show", "-pqv", "-t", pane, name).stdout.strip()
+
+    def test_dry_run_starts_nothing(self):
+        r = self.sweep()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l.split("\t")[0] for l in r.stdout.splitlines()], [self.panes["dead"]], r.stdout)
+        time.sleep(1)
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.opt(self.panes["dead"], "@hivemux-revive"), "")
+
+    def test_dead_revived_once_others_left(self):
+        # a second session in the same folder, its Claude up: it must not clear the first one's notice
+        tmux("new-session", "-d", "-s", "proj2", "-c", self.cwd, "cat")
+        tmux("set", "-t", "=proj2:", "@hivemux-folder", self.cwd)
+        tmux("set", "-p", "-t", "=proj2:", "@claude_session", "sid-other")
+        r = self.sweep("--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for _ in range(100):
+            if self.runs():
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.runs(), [self.panes["dead"]])
+        self.assertTrue(self.opt(self.panes["dead"], "@hivemux-revive").isdigit())
+        with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
+            reap_log = f.read()
+        self.assertIn(f"revive {self.panes['dead']}", reap_log)
+        # the spent one: not started, the person told once
+        self.assertEqual(self.opt(self.panes["spent"], "@hivemux-revive").split()[1:], ["told"])
+        with open(os.path.join(self.tmp, "hivemux", "notices", "revive.json")) as f:
+            notice = json.load(f)
+        text = next(iter(notice.values()))["text"]
+        self.assertIn("spent", text)
+        self.assertNotIn("dead", text)
+        # a second sweep: the revived Claude is up; nothing starts again
+        for _ in range(50):
+            if tmux("display", "-p", "-t", self.panes["dead"], "#{alternate_on}").stdout.strip() == "1":
+                break
+            time.sleep(0.1)
+        self.sweep("--apply")
+        time.sleep(1.5)
+        self.assertEqual(self.runs(), [self.panes["dead"]])
+
+
+class DeadRules(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.reap = load_reap()
+
+    def row(self, **kw):
+        p = {f: "" for f in self.reap.FIELDS}
+        p.update({"pane_id": "%5", "pane_pid": "100", "pane_current_command": "zsh", "@claude_session": "s"})
+        p.update(kw)
+        return p
+
+    def test_rules(self):
+        dead, now = self.reap.dead, str(int(time.time()))
+        self.assertEqual(dead(self.row(), {}, set()), "")
+        self.assertEqual(dead(self.row(**{"@claude_session": ""}), {}, set()), "no claude")
+        self.assertEqual(dead(self.row(**{"@claude_session": "", "@hivemux-role": "qa"}), {}, set()), "")
+        self.assertEqual(dead(self.row(pane_current_command="claude"), {}, set()), "up")
+        self.assertEqual(dead(self.row(pane_current_command="-zsh"), {}, set()), "")
+        self.assertEqual(dead(self.row(), {7: {"ppid": 100, "cmd": "bash x"}}, set()), "shell busy")
+        self.assertEqual(dead(self.row(**{"@claude_closed": "1"}), {}, set()), "closed on purpose")
+        self.assertEqual(dead(self.row(), {}, {"%5"}), "clocked out")
+        self.assertEqual(dead(self.row(**{"@hivemux-role": "qa", "@hivemux-role-at": now}), {}, set()), "starting")
+        busy = {7: {"ppid": 1, "cmd": "bash /x/bin/hivemux-resume %5 sid /p"}}
+        self.assertEqual(dead(self.row(), busy, set()), "hivemux at work")
+        other = {7: {"ppid": 1, "cmd": "bash /x/bin/hivemux-resume %50 sid /p"}}
+        self.assertEqual(dead(self.row(), other, set()), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

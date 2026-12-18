@@ -6,6 +6,8 @@
   hivemux reap pane <pane id>                      a pane just closed: what it started goes now (hooks call this)
   hivemux reap servers [--apply]                   servers a Claude started and left: no Claude where it was started, idle SERVER_IDLE
   hivemux reap worktrees [--apply]                 the worktrees nobody uses (hivemux worktree sweep, which checks nothing is lost)
+  hivemux reap revive [--apply]                    a Claude that died in its pane (at a bare shell, not closed on purpose, not
+                                                   clocked out) comes back: one try, then a notice to the person
   hivemux reap status                              counts
 
 Who owns a process: tmux gives every process started in a pane TMUX_PANE (%12) and TMUX (socket,server pid,...), and a child
@@ -380,7 +382,7 @@ def team_folders():
 
 
 def cwd_of(pid):
-    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, errors="replace").stdout
     return next((l[1:] for l in r.splitlines() if l.startswith("n/")), "")
 
 
@@ -521,6 +523,131 @@ def due_worktrees():
         return True
 
 
+# ── revive: a Claude that died in its pane comes back ──
+SHELLS = re.compile(r"^-?(zsh|bash|fish|sh|dash|tcsh|ksh|login)$")
+REVIVE_MOST = 3          # starts per sweep, a second apart (many dead at once must not starve the server)
+REVIVE_RESET = 1800      # a try is spent until the Claude has been seen up this long after it
+BUSY = re.compile(r"hivemux-(resume|account|shift|claude-update|team)\b")
+FIELDS = ("pane_id", "pane_pid", "pane_current_command", "session_name", "window_name", "@hivemux-role",
+          "@claude_session", "@claude_cwd", "@claude_offwork", "@claude_closed", "@hivemux-revive", "@hivemux-role-at")
+
+
+def say(ko, en):
+    """The person's language: tmux @hivemux-lang first (a hook's LANG may be unset)"""
+    v = os.environ.get("HIVEMUX_LANG") or subprocess.run(["tmux", "show", "-gqv", "@hivemux-lang"], capture_output=True,
+                                                         text=True).stdout.strip() or os.environ.get("LANG", "")
+    return ko if v.startswith("ko") else en
+
+
+def revive_rows():
+    r = subprocess.run(["tmux", "list-panes", "-a", "-F", "\t".join("#{%s}" % f for f in FIELDS)],
+                       capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        return None
+    return [dict(zip(FIELDS, l.split("\t"))) for l in r.stdout.splitlines() if l.count("\t") == len(FIELDS) - 1]
+
+
+def offwork_panes():
+    try:
+        return {l.split("\t")[0] for l in open(os.path.join(DATA, "offwork.tsv"))}
+    except OSError:
+        return set()
+
+
+def dead(p, t, off):
+    """Why the pane is not one to bring back ('' when it is): a Claude or role pane at a bare shell, not closed on
+    purpose, not clocked out, and nothing of hivemux working on it now"""
+    if not (p["@claude_session"] or p["@hivemux-role"]):
+        return "no claude"
+    if not SHELLS.match(p["pane_current_command"]):
+        return "up"
+    shell = int(p["pane_pid"]) if p["pane_pid"].isdigit() else 0
+    if any(v["ppid"] == shell for v in t.values()):
+        return "shell busy"               # a starting Claude (a bash wrapper), or the person's own command
+    if p["@claude_closed"]:
+        return "closed on purpose"
+    if p["@claude_offwork"] or p["pane_id"] in off:
+        return "clocked out"
+    at = p["@hivemux-role-at"]
+    if at.isdigit() and time.time() - int(at) < 60:
+        return "starting"
+    pane = p["pane_id"]
+    if any(BUSY.search(v["cmd"]) and re.search(r"\s%s(\s|$)" % re.escape(pane), v["cmd"]) for v in t.values()):
+        return "hivemux at work"          # a resume (and its retries), an account move, a clock in, an update
+    return ""
+
+
+def tell_person(sessions, gave_up):
+    """One notice per project folder naming the Claudes that did not come back; none clears it. By folder, not by
+    session: two sessions in one folder must not clear each other's"""
+    by_folder = {}
+    for session in sessions:
+        folder = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", session], capture_output=True,
+                                text=True).stdout.strip()
+        if folder:
+            by_folder.setdefault(folder, []).extend(f"{session} {n}" for n in gave_up.get(session, []))
+    sys.path.insert(0, HERE)
+    import hivemux_notice
+    for folder, names in by_folder.items():
+        if not names:
+            hivemux_notice.clear("revive", folder)
+            continue
+        text = say(f"{', '.join(names)} 창의 Claude 가 멈췄고 다시 띄우지 못했어요. 그 창에서 다시 시작해 주세요",
+                   f"The Claude in {', '.join(names)} stopped and did not come back. Start it again there")
+        hivemux_notice.put("revive", folder, text, ask=True, mark="!", label="hivemux")
+
+
+def revive(apply=False):
+    """Bring back a Claude that died in its pane (a crash, a kill, a restart that did not stay up): one try, then a
+    notice to the person. Runs with every save (auto)"""
+    if os.environ.get("HIVEMUX_REAP_FAKE") is not None or os.environ.get("HIVEMUX_NO_RESUME"):
+        return 0
+    if "HIVEMUX_NO_RESUME=" in subprocess.run(["tmux", "show-environment", "-g", "HIVEMUX_NO_RESUME"],
+                                              capture_output=True, text=True).stdout:
+        return 0
+    rows = revive_rows()
+    if not rows:
+        return 0                          # tmux does not answer: nothing is judged
+    t, off, now, started = table(), offwork_panes(), int(time.time()), 0
+    gave_up, seen = {}, set()
+    for p in rows:
+        pane, mark = p["pane_id"], p["@hivemux-revive"].split()
+        name = p["window_name"] or pane
+        why = dead(p, t, off)
+        if why == "up" and mark and mark[0].isdigit() and now - int(mark[0]) > REVIVE_RESET:
+            subprocess.run(["tmux", "set", "-pu", "-t", pane, "@hivemux-revive"], capture_output=True)
+        if p["@claude_session"] or p["@hivemux-role"]:
+            seen.add(p["session_name"])
+        if why:
+            continue
+        if mark:                          # its one try is spent
+            gave_up.setdefault(p["session_name"], []).append(name)
+            if "told" not in mark:
+                log(f"revive {pane} ({p['session_name']} {name}): still at its shell after a try; the person is told")
+                if apply:
+                    subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", f"{mark[0]} told"], capture_output=True)
+            continue
+        if started >= REVIVE_MOST:
+            continue
+        sid, role = p["@claude_session"], p["@hivemux-role"]
+        how = f"team up {role}" if role else f"resume {sid}"
+        log(f"revive {pane} ({p['session_name']} {name}): at a bare shell; {how}" + ("" if apply else " (dry run)"))
+        print(f"{pane}\t{p['session_name']}\t{name}\t{how}")
+        if not apply:
+            continue
+        subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", str(now)], capture_output=True)
+        cmd = ([os.path.join(HERE, "hivemux-team"), "up", "-s", p["session_name"], "--role", role] if role else
+               [os.path.join(HERE, "hivemux-resume"), pane, sid, p["@claude_cwd"]])
+        env = {k: v for k, v in os.environ.items() if k != "TMUX_PANE"}
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=env, start_new_session=True)
+        started += 1
+        time.sleep(1)
+    if apply and (gave_up or os.path.exists(os.path.join(DATA, "notices", "revive.json"))):
+        tell_person(seen, gave_up)
+    return 0
+
+
 def main(a):
     apply = "--apply" in a
     grace = int(a[a.index("--grace") + 1]) if "--grace" in a and a.index("--grace") + 1 < len(a) else GRACE
@@ -533,11 +660,17 @@ def main(a):
         return worktrees(apply)
     if cmd == "servers":
         return servers(apply)
+    if cmd == "revive":
+        return revive(apply)
     if cmd == "auto":           # what the five-minute save runs: the sweep, and now and then the worktrees / 5분마다 저장이 돌리는 것
         if not os.environ.get("HIVEMUX_REAP_FAKE"):
             watch_tmux()
         sweep(True, grace)
         servers(True)
+        try:
+            revive(True)
+        except Exception as e:            # its own: a fault here must not stop the rest of the save
+            log(f"revive failed: {e!r}")
         # messages to other sessions not yet seen taken: typed again into a resting receiver (bin/hivemux_native.py)
         try:
             subprocess.run([sys.executable, os.path.join(HERE, "hivemux_native.py"), "check"], capture_output=True, timeout=300)
