@@ -80,6 +80,25 @@ class HivemuxSwitch(unittest.TestCase):
         self.t("run-shell", "-t", "A", "printf '%s' #{q:session_id} > " + out)
         self.assertEqual(open(out).read(), self.t("display", "-p", "-t", "A", "#{session_id}").strip())
 
+    def test_sidebar_keeps_width_in_split_window(self):
+        """A window with the sidebar and two more panes: growing it scales the sidebar too; it must be given back before the
+        switch shows the window (no tmux hooks here, so nothing else can fix it)"""
+        t = self.t
+        t("-f", "/dev/null", "new-session", "-d", "-s", "A", "-x", "200", "-y", "50", "sleep 1000")
+        t("new-session", "-d", "-s", "B", "-x", "120", "-y", "40", "sleep 1000")
+        t("split-window", "-hbdf", "-l", "32", "-t", "B:0.0", "sleep 1000")
+        t("select-pane", "-t", "B:0.0", "-T", "hivemux-sidebar")
+        t("split-window", "-h", "-t", "B:0.1", "sleep 1000")
+        log = self.D + "/w"
+        t("set-hook", "-g", "client-session-changed", "run-shell \"tmux list-panes -t B:0 -F '##{pane_title} ##{pane_width}' > " + log + "\"")
+        self.attach("B", 40, 120)
+        big_i = self.attach("A", 50, 200)
+        self.drain(1.5)
+        big = [l.split()[1] for l in self.t("list-clients", "-F", "#{client_width} #{client_name}").splitlines() if l.startswith("200 ")][0]
+        subprocess.run([SW, "-c", big, "B"], env=self.env)
+        self.drain(1)
+        self.assertIn("hivemux-sidebar 32", open(log).read())
+
     def test_prev_next_last_and_window(self):
         big, _ = self.build()
         self.t("new-session", "-d", "-s", "C", "sleep 1000")
