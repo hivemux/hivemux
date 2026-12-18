@@ -120,7 +120,22 @@ if ! [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]]; th
 fi
 # a leading space keeps it out of the shell history (zsh hist_ignore_space, bash ignorespace)
 # 앞의 공백은 셸 기록에서 뺀다 (zsh hist_ignore_space, bash ignorespace)
-t send-keys -t "$pane" " ${cwd:+cd $(printf '%q' "$cwd") && }$run${role:+ $role}" Enter
+# The keys can be lost (the shell redrawing its prompt right after Claude exited): then nothing is on the screen and
+# nothing runs. Look for the command on the screen or Claude up (alternate screen, or not a shell any more); if neither
+# shows, clear the line and type again, up to 3 times. Typing again into a running Claude is avoided by that look.
+typed=" ${cwd:+cd $(printf '%q' "$cwd") && }$run${role:+ $role}"
+for try in 1 2 3; do
+  [ "$try" = 1 ] || { log "retype $pane: keys were lost (try $try)"; t send-keys -t "$pane" C-u; }
+  t send-keys -t "$pane" "$typed" Enter
+  seen=
+  for _ in $(seq "${HIVEMUX_RESUME_LOOKS:-8}"); do
+    sleep "${HIVEMUX_RESUME_LOOK_EVERY:-0.4}"
+    [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]] || { seen=1; break; }
+    [ "$(t display -p -t "$pane" '#{alternate_on}')" = 1 ] && { seen=1; break; }
+    t capture-pane -p -J -t "$pane" -S -30 | grep -qF -- "$claude_cmd" && { seen=1; break; }
+  done
+  [ -n "$seen" ] && break
+done
 
 # still up ten seconds on, in the same shell (a pane started over since is someone else's)? What it said is what
 # came after the command, without the prompt it left / 10초 뒤에도 같은 셸에서 떠 있나 (그사이 다시 띄운 칸은 남의 것).
