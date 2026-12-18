@@ -1,7 +1,8 @@
 # Copy mode in hivemux is only for looking back (wheel, drag to copy). It must never trap the person:
 # tmux's default keys there open prompts ("(goto line)", "(jump forward)", "(repeat)", search) that look like
 # a stopped pane. So no key here opens a prompt: typing (printable keys, Enter, Backspace, and C-r C-s M-1..M-9
-# of the emacs table) leaves copy mode and goes to the pane; Esc and C-c just leave.
+# of the emacs table) leaves copy mode and goes to the pane; Esc and C-c just leave. Any other key with no binding
+# here (Korean and other non-ASCII, Tab, C-u) does the same through Any; mouse events (mouse_x set) are left alone.
 # Wheel, drag-copy, arrows and PageUp/PageDown keep tmux's defaults. Sourced by share/hivemux.tmux;
 # tests/test_copy_mode_no_trap.py checks it.
 
@@ -115,6 +116,7 @@ bind -T copy-mode    M-8 { send-keys -X cancel; send-keys -H 1b 38 }
 bind -T copy-mode    M-9 { send-keys -X cancel; send-keys -H 1b 39 }
 bind -T copy-mode    Escape send-keys -X cancel
 bind -T copy-mode    C-c send-keys -X cancel
+bind -T copy-mode    Any { if -F "#{!=:#{mouse_x},}" {} { send-keys -X cancel; send-keys } }
 bind -T copy-mode-vi Space { send-keys -X cancel; send-keys -H 20 }
 bind -T copy-mode-vi '!' { send-keys -X cancel; send-keys -H 21 }
 bind -T copy-mode-vi '"' { send-keys -X cancel; send-keys -H 22 }
@@ -214,3 +216,4 @@ bind -T copy-mode-vi Enter { send-keys -X cancel; send-keys -H 0d }
 bind -T copy-mode-vi BSpace { send-keys -X cancel; send-keys -H 7f }
 bind -T copy-mode-vi Escape send-keys -X cancel
 bind -T copy-mode-vi C-c send-keys -X cancel
+bind -T copy-mode-vi Any { if -F "#{!=:#{mouse_x},}" {} { send-keys -X cancel; send-keys } }

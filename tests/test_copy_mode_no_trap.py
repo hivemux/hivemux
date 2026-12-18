@@ -65,6 +65,51 @@ class CopyModeNoTrap(unittest.TestCase):
                 time.sleep(0.05)
             self.assertEqual(tmux("capture-pane", "-p", "-t", w).stdout.count(TYPED), 2, t)
 
+    def test_unbound_keys_through_a_client(self):
+        # Any only fires for keys a client types (not for send-keys): Korean and Tab leave copy mode and reach the
+        # pane; mouse motion does not leave it
+        import pty
+        import select
+        tmux("set", "-g", "mouse", "on")
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvpe("tmux", ["tmux", "-L", SOCK, "attach"], {**ENV, "TERM": "xterm-256color", "LANG": "en_US.UTF-8"})
+
+        def drain(wait):
+            end = time.time() + wait
+            while time.time() < end:
+                if select.select([fd], [], [], 0.05)[0]:
+                    try:
+                        os.read(fd, 65536)
+                    except OSError:
+                        return
+
+        try:
+            drain(0.8)
+            for t, mode in TABLES.items():
+                tmux("set", "-g", "mode-keys", mode)
+                for data in ("한".encode(), b"\t"):
+                    tmux("copy-mode")
+                    drain(0.1)
+                    os.write(fd, data)
+                    drain(0.3)
+                    self.assertEqual(tmux("display", "-p", "#{pane_in_mode}").stdout.strip(), "0", f"{t} {data!r}")
+                tmux("copy-mode")
+                os.write(fd, b"\x1b[<35;10;5M")  # mouse motion, no button
+                drain(0.3)
+                self.assertEqual(tmux("display", "-p", "#{pane_in_mode}").stdout.strip(), "1", f"{t} motion")
+                tmux("send-keys", "-X", "cancel")
+            tmux("send-keys", "Enter")
+            for _ in range(40):
+                if "한\t한\t" in tmux("capture-pane", "-p").stdout:
+                    break
+                drain(0.05)
+            self.assertIn("한\t한\t", tmux("capture-pane", "-p").stdout)
+        finally:
+            tmux("kill-server")
+            os.close(fd)
+            os.waitpid(pid, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
