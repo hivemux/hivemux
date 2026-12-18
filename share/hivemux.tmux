@@ -205,6 +205,9 @@ bind S-Down run-shell -b "#{@hivemux-bin}/hivemux-order step down '#{pane_id}'"
 bind -n MouseDown1Status if -F "#{m/r:^hm[0-9]+$,#{mouse_status_range}}" "run-shell -b \"#{@hivemux-bin}/hivemux-agents go '#{mouse_status_range}' '#{client_name}'\"" "select-window -t ="
 # Right-click menus of the tab bar stay open after the button is released (-O); they closed at once
 run-shell 'for k in MouseDown3Status MouseDown3StatusLeft; do tmux list-keys -T root $k 2>/dev/null | sed -E "s/display-menu (-O )*/display-menu -O /g" | tmux source-file -; done; true'
+# the menus' "Switch To" goes through hivemux-switch too (windows grown to this screen first)
+# 메뉴의 "Switch To" 도 hivemux-switch 로 (창을 이 화면 크기로 먼저 키운다)
+run-shell -b "#{@hivemux-bin}/hivemux-menu-switch"
 
 # ── Mouse: border and sidebar grip resize ────────────────────────────────
 # tmux has no mouse-move events, so feedback starts on press, not on hover.

@@ -26,6 +26,8 @@ case "$sess" in
     fi
     [ -n "$sess" ] || exit 0 ;;
 esac
+# a session id ($3, from the status-line menu) is a target as it is; a name needs the exact-match "="
+case "$sess" in \$*) tgt="$sess" ;; *) tgt="=$sess" ;; esac
 cw=0; ch=0
 if [ -n "$client" ]; then
   read -r cw ch <<<"$(t list-clients -F '#{client_name} #{client_width} #{client_height} #{status}' | awk -v c="$client" '$1==c { print $2, $3 - ($4 == "off" ? 0 : 1) }')"
@@ -37,10 +39,10 @@ if [ "${cw:-0}" -gt 0 ] && [ "${ch:-0}" -gt 0 ]; then
     ny=$wh; [ "$ch" -gt "$ny" ] && ny=$ch
     [ "$nx" = "$ww" ] && [ "$ny" = "$wh" ] && continue
     t resize-window -t "$w" -x "$nx" -y "$ny" && wins="$wins $w"
-  done < <(t list-windows -t "=$sess" -F '#{window_id} #{window_width} #{window_height}')
+  done < <(t list-windows -t "$tgt" -F '#{window_id} #{window_width} #{window_height}')
 fi
-t switch-client ${client:+-c "$client"} -t "=$sess"; rc=$?
+t switch-client ${client:+-c "$client"} -t "$tgt"; rc=$?
 # resize-window made them manual: give the size back to tmux (largest of the screens on the session)
 for w in $wins; do t set -wu -t "$w" window-size; done
-[ -n "$win" ] && t select-window -t "=$sess:$win"
+[ -n "$win" ] && t select-window -t "$tgt:$win"
 exit $rc

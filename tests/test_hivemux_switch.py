@@ -66,6 +66,16 @@ class HivemuxSwitch(unittest.TestCase):
         self.assertEqual(list(offs), [28], offs)        # 28 blanks + SSSS = the 32-wide sidebar, every time
         self.assertEqual(self.t("display", "-p", "-t", "B:0", "#{window_width}").strip(), "120")
 
+    def test_session_id_target_and_menu_rebind(self):
+        big, _ = self.build()
+        sid = self.t("display", "-p", "-t", "B", "#{session_id}").strip()
+        subprocess.run([SW, "-c", big, sid], env=self.env)
+        self.assertEqual(self.t("display", "-p", "-t", big, "#{client_session}").strip(), "B")
+        # the status-line menu's "Switch To" is rebound to hivemux-switch (bin/hivemux-menu-switch)
+        time.sleep(1)
+        self.assertIn("hivemux-switch -c", self.t("list-keys", "-T", "root", "MouseDown3StatusLeft"))
+        self.assertNotIn("switch-client -t=", self.t("list-keys", "-T", "root", "MouseDown3StatusLeft"))
+
     def test_prev_next_last_and_window(self):
         big, _ = self.build()
         self.t("new-session", "-d", "-s", "C", "sleep 1000")
