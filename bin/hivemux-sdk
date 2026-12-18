@@ -586,6 +586,21 @@ def record_role_conversation(pane, sid):
             pass
 
 
+def record_role_sdk(pane, sdk_sid):
+    """A team role's Agent SDK conversation goes on the list its report counts (bin/hivemux-team record_sdk); a failure
+    is logged, never breaks the conversation / 팀 역할의 SDK 대화를 리포트가 세는 목록에. 실패는 기록만"""
+    try:
+        if pane and tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip():
+            team_module().record_sdk(pane, sdk_sid)
+    except Exception as e:
+        try:
+            os.makedirs(os.path.join(DATA, "sdk"), exist_ok=True)
+            with open(os.path.join(DATA, "sdk", "record.log"), "a") as f:
+                f.write("%s record-sdk %s %s: %r\n" % (time.strftime("%F %T"), pane, sdk_sid, e))
+        except OSError:
+            pass
+
+
 def plain_notes(sid):
     """The notes of a Claude that is no team role / 팀 역할이 아닌 Claude 의 노트"""
     return {"notes": os.path.join(HANDOFF, f"{sid or 'new'}.notes.md"), "ref": os.path.join(HANDOFF, f"{sid or 'new'}.notes-ref.md"),
@@ -2483,6 +2498,9 @@ async def run(argv):
                 note_back(sid, "\n\n".join(st["asked"]), "\n\n".join(st["shown"][-2:]), cost)
                 st["sdk_sid"] = m.session_id or st.get("sdk_sid", "")
                 if sid and m.session_id:
+                    if m.session_id != st.get("sdk_listed"):
+                        st["sdk_listed"] = m.session_id
+                        record_role_sdk(pane, m.session_id)
                     with open(sdk_file(sid), "w") as f:
                         f.write(m.session_id + "\n")
                 last = st["shown"][-1] if st["shown"] else ""
