@@ -1685,7 +1685,7 @@ def stop_old(port):
     except OSError:
         pids = []
     for pid in pids:
-        if "hivemux-office" not in subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout:
+        if "hivemux-office" not in subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
             continue
         try:
             os.kill(int(pid), signal.SIGTERM)
