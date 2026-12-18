@@ -14,7 +14,11 @@ Nothing here knows a git host, a CI or a language: the test, ship and ready step
 [queue] in team.toml: test, ship, ready, sync, base, url, lane, qa (roles), tip (worktree path), trailer, ready_timeout, test_timeout,
 batch + every (minutes): ship at `batch` stacked pieces or `every` minutes after the last ship started (off when batch is 0/absent),
 keep_branches (never deleted), branch_prefix (the only branches that may be deleted). A ship command may write the branch names
-it pushed (one per line) to $QUEUE_BRANCHES: they are deleted on the remote once the ship succeeded (guard: default, keep_branches, protected)
+it pushed (one per line) to $QUEUE_BRANCHES: they are deleted on the remote once the ship succeeded (guard: default, keep_branches, protected).
+generated (globs): files no piece brings, they are left out when a piece is applied; regen: a command run on the stacked tip,
+its changes committed as "Regenerate generated files" (a failing regen counts as a failing test).
+A failing test pulls the piece it points at (else the newest); a failing ship pulls the one piece whose file the end of its
+output names and ships the rest, only when `sync` + `base` show the base has not moved (nothing went out); else the batch waits (retry_after).
 """
 import fcntl, json, os, re, shlex, shutil, subprocess, sys, time
 
@@ -144,10 +148,12 @@ class Queue:
         """Apply each piece on `start` in order; one that conflicts goes back to its role. Returns the ones applied / 쌓는다"""
         self.ensure_tip(start)
         applied = []
+        excl = [f"--exclude={g}" for g in self.generated()]
         for e in entries:
             role, task, patch, msg = e
-            subject, body, checks = parse_msg(open(msg).read())
-            rc, out = git(self.tip, "apply", "--3way", "--index", patch)
+            with open(msg) as f:
+                subject, body, checks = parse_msg(f.read())
+            rc, out = git(self.tip, "apply", "--3way", "--index", *excl, patch)
             if rc:
                 git(self.tip, "reset", "--hard", "-q")
                 self.put_away(e, "rejected", out)
@@ -163,13 +169,76 @@ class Queue:
             applied.append({"e": e, "subject": subject, "checks": checks, "files": files})
         return applied
 
+    def generated(self):
+        """The globs, read as .gitignore does: one without '/' matches at any depth"""
+        g = self.cfg.get("generated") or []
+        g = g.split() if isinstance(g, str) else [x for x in g if x]
+        return [y for x in g for y in ([x] if "/" in x else [x, "**/" + x])]
+
+    def regen(self):
+        """Run `regen` on the tip and commit what it changed: only the `generated` files when they are named, else all
+        that git does not ignore. (rc, output)"""
+        cmd = self.cfg.get("regen")
+        if not cmd:
+            return 0, ""
+        rc, out = sh(cmd, self.tip, int(self.cfg.get("regen_timeout", 1800)))
+        if rc:
+            return rc, out
+        for spec in [":(glob)" + x for x in self.generated()] or ["."]:   # one by one: a glob that matches nothing fails the whole add
+            git(self.tip, "add", "-A", "--", spec)
+        if git(self.tip, "diff", "--cached", "--quiet")[0]:
+            rc, err = git(self.tip, "-c", "user.name=hivemux", "-c", "user.email=queue@hivemux.local", "commit", "-q", "-m",
+                          normalize("Regenerate generated files", "", self.cfg.get("trailer", "")))
+            if rc:
+                return rc, out + "\n" + err
+        return 0, out
+
+    def named(self, applied, output, only=False):
+        """The newest piece that changed a file the output names, else None. only: None unless exactly one piece is named"""
+        out = output.replace(os.path.realpath(self.tip) + "/", "").replace(self.tip.rstrip("/") + "/", "")
+        out = re.sub(r"(?<![\w.])\./", "", out)
+        # the whole path, not a part of a longer one (node_modules/x/package.json is not package.json)
+        hit = [a for a in applied if any(f and re.search(r"(?<![\w./-])" + re.escape(f) + r"(?![\w/-])", out) for f in a["files"])]
+        if not hit or (only and len(hit) > 1):
+            return None
+        return hit[-1]
+
+    def base_moved(self, start):
+        """After a failed ship: did the base move from where the batch started (a push that went through before the
+        failure)? None unless `sync` and `base` let it see the remote: then nothing is pulled"""
+        b = self.cfg.get("base")
+        if not b or not self.cfg.get("sync"):
+            return None
+        sh(self.cfg["sync"], self.folder, 300)
+        rc, sha = git(self.folder, "rev-parse", b)
+        return None if rc else sha != start
+
     def culprit(self, applied, output):
-        """The piece a failed test points at: the newest one that changed a file the output names, else the newest
-        失敗が指す一つ: 出力が名指しするファイルを変えた最新のもの。なければ最新のもの"""
-        for a in reversed(applied):
-            if any(f and f in output for f in a["files"]):
-                return a
-        return applied[-1]
+        """The piece a failed test points at: the one it names, else the newest"""
+        return self.named(applied, output) or applied[-1]
+
+    def pull(self, bad, entries, out, why):
+        """Take a piece out of the batch and tell its role; returns the entries left"""
+        tail = out.strip()[-400:]
+        self.put_away(bad["e"], "rejected", tail)
+        self.result(bad["e"][0], f"queue: {bad['e'][1]} was pulled from the batch, {why}: …{tail}")
+        return [e for e in entries if e is not bad["e"] and os.path.exists(e[2])]
+
+    def build(self, start, entries):
+        """Stack, regenerate, test; a failing piece is pulled and the rest stacked again. (applied, entries, why)"""
+        for _ in range(len(entries) + 1):
+            applied = self.stack(start, entries)
+            if not applied:
+                return None, entries, "nothing applied"
+            rc, out = self.regen()
+            if rc == 0 and self.cfg.get("test"):
+                rc, out = sh(self.cfg["test"], self.tip, int(self.cfg.get("test_timeout", 3600)))
+            if rc == 0:
+                return applied, entries, ""
+            entries = self.pull(self.culprit(applied, out), entries, out, "the tip test failed with it")
+            if not entries:
+                return None, entries, "all pulled"
+        return None, entries, "test kept failing"
 
     def run(self):
         lock = open(os.path.join(self.q, "run.lock"), "a")
@@ -188,26 +257,20 @@ class Queue:
         start = self.tip_base()
         if start == "HEAD":
             start = git(self.folder, "rev-parse", "HEAD")[1]
-        timeout_t = int(self.cfg.get("test_timeout", 3600))
-        for _ in range(len(entries) + 1):
-            applied = self.stack(start, entries)
+        while True:      # ends: each pass that does not return pulls a piece
+            applied, entries, why = self.build(start, entries)
             if not applied:
-                return "nothing applied"
-            test = self.cfg.get("test")
-            if not test:
-                break
-            rc, out = sh(test, self.tip, timeout_t)
-            if rc == 0:
-                break
-            bad = self.culprit(applied, out)
-            tail = out.strip()[-400:]
-            self.put_away(bad["e"], "rejected", tail)
-            self.result(bad["e"][0], f"queue: {bad['e'][1]} was pulled from the batch, the tip test failed with it: …{tail}")
-            entries = [e for e in entries if e is not bad["e"] and os.path.exists(e[2])]
+                return why
+            r = self.ship(start, applied)
+            if isinstance(r, str):
+                return r
+            entries = self.pull(r[0], entries, r[1], "shipping failed on a file it changed")
             if not entries:
                 return "all pulled"
-        else:
-            return "test kept failing"
+
+    def ship(self, start, applied):
+        """Ship the stacked tip, wait for the build, run the pieces' checks. A string says how it ended; (piece, output)
+        when the ship failed on a piece's file"""
         tip = git(self.tip, "rev-parse", "HEAD")[1]
         # the same pieces, not the same sha: the commit time makes a new sha at each stacking / 같은 조각들인지로 본다, sha 는 쌓을 때마다 바뀐다
         batch = ",".join(f"{a['e'][0]}__{a['e'][1]}:{int(os.path.getmtime(a['e'][3]))}" for a in applied)
@@ -233,13 +296,22 @@ class Queue:
             rc, out = sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
             if rc:
                 self.deploy(lane, rel, "deploy", "fail", detail=out.strip()[-160:])
+                # the error is at the end; a log listing every uploaded file must not blame anyone
+                bad = self.named(applied, "\n".join(out.strip().splitlines()[-40:]), only=True)
+                moved = self.base_moved(start)
+                if bad and moved is False:
+                    return bad, out
                 st = self.state()
                 st["ship_failed"] = {"batch": batch, "tip": tip, "at": int(time.time()), "out": out.strip()[-400:]}
                 self.save_state(st)
                 for r in self.cfg.get("qa", []):
                     self.result(r, f"queue: shipping {rel} failed: …{out.strip()[-200:]}")
                 for a in applied:
-                    self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
+                    if a is bad:      # named, but it may be live: the base moved, or the queue cannot see the remote
+                        how = "the base moved while shipping" if moved else "the queue cannot see the remote (no sync + base)"
+                        self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed on a file it changed; {how}, so it may be live already: …{out.strip()[-200:]}")
+                    else:
+                        self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
                 return "ship failed"
         self.cleanup_branches(branches_out)
         build = rel

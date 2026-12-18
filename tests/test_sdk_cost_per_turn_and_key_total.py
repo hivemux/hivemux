@@ -28,9 +28,9 @@ class CostTest(unittest.TestCase):
         end = next(i for i in range(start, len(lines)) if lines[i].strip() == "add_cost(key, cost, sid)")
         snippet = textwrap.dedent("\n".join(lines[start:end + 1]))
         # the toolbar under the input shows the per-key total
-        self.assertTrue(any("all_ = key_total(key)" in l for l in lines))
+        self.assertTrue(any("hivemux_credit.words(key, tr)" in l for l in lines))
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp}):
             sdk = load_sdk(tmp)
             st = {"conn_cost": 0.0, "total": 0.0}
             turns = []
@@ -47,7 +47,7 @@ class CostTest(unittest.TestCase):
             self.assertAlmostEqual(st["total"], 0.40)
             # the per-key total across sessions is the sum of per-turn costs, not of cumulative values
             sdk.add_cost("k1", 0.05, "other-session")
-            self.assertAlmostEqual(sdk.key_total("k1"), 0.45, places=5)
+            self.assertAlmostEqual(sdk.hivemux_credit.read("k1")["spent"], 0.45, places=5)
 
 
 if __name__ == "__main__":

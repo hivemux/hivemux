@@ -1108,6 +1108,8 @@ def build_prompt(session, folder, team, role):
     역할 파일과 팀 블록: 다른 역할, 메시지를 보낼 이름, 넘기는 방법, 노트"""
     lead = next((r for r in team["role"] if r["lead"]), None)
     me = f"{session}-{role['id']}"
+    gen = (team.get("queue") or {}).get("generated") or []
+    gen = gen if isinstance(gen, str) else " ".join(gen)
     lines = [role_text(team, role), "", "## Team (hivemux)", talk_line()]
     lines.append(f"Project: {session} ({folder})")
     lines.append(f"You: {me} ({label(role)}" + (", lead)" if role["lead"] else ")"))
@@ -1180,6 +1182,7 @@ def build_prompt(session, folder, team, role):
               "- Finished work goes to the team's queue, not straight to the shared branch: from your worktree, `hivemux team queue submit <task> -m 'Fix: <subject>' [--check '<command to run once the build is live>']`. "
               "hivemux stacks pieces in arrival order, runs the full test suite once at the tip, ships a batch, runs each piece's checks and messages only the role a result is about.",
               "- Before submitting, run only the tests related to what you changed; the full suite is the queue's job. A failure the queue reports is yours to fix and submit again."]
+              + ([f"- Generated files ({gen}) are left out of what you submit and rebuilt once at the tip: do not resolve conflicts in them."] if gen else [])
               if (team.get("queue") or {}).get("test") else []) + [
               "", "## Checks",
               "- When the expected result fits in one line (a page answers, a field or button is there and in order, a text or number equals what was set, no console errors), a script checks it, not you. Look yourself only where judging needs seeing: a new feature against the spec the first time, whether a flow is clear, whether wording reads right, why something failed.",

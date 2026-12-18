@@ -58,6 +58,7 @@ os.environ["PATH"] = ":".join(dict.fromkeys([d for d in os.environ.get("PATH", "
 # 언어 (tr) 와, 계정 팝업의 색과 그리기: 다른 팝업과 함께 쓴다
 # (before the import: the shared module looks tmux up on PATH / import 앞: 공통 모듈이 PATH 에서 tmux 를 찾는다)
 import hivemux_logs
+import hivemux_credit       # an API key's ledger: spent, ran out, recharged / API 키 장부: 쓴 돈, 소진, 충전
 import hivemux_type         # the one way to type into a Claude / Claude 에 치는 단 하나의 길
 from hivemux_popup import tr, TEXT, T2, T3, ACC, OK, BAD, SEL_BG, BG, RST, BOLD, fg, bg, width, cut_left, frame, read_keys
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
@@ -766,30 +767,14 @@ def saved_state(name):
     return s if s.get("state") else {}
 
 
-def reset_cost(name):
-    """The key has no credit: its spending count (bin/hivemux-sdk, <data>/sdk/cost/<name>.tsv) starts again from 0,
-    so it shows what was spent since the next top-up. Once per running out: not while the last line is a reset"""
-    path = os.path.join(DATA, "sdk", "cost", f"{name}.tsv")
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 200))
-            if (f.read().decode(errors="replace").strip().splitlines() or [""])[-1].split("\t")[1:2] == ["reset"]:
-                return
-    except OSError:
-        pass
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a") as f:
-            f.write(f"{int(time.time())}\treset\t-\n")
-    except OSError:
-        pass
-
-
 def keep_state(name, k, state, why):
     """What was found for the account's key k, kept with when / 그 계정의 키 k 에 대해 알아낸 것을 시각과 함께 남긴다"""
+    # refused on credit: ran out; usable after that: recharged, the count starts now (bin/hivemux_credit.py)
+    # 크레딧으로 거절: 소진. 그 뒤 쓸 수 있으면 충전, 거기서부터 센다
     if state == "credit":
-        reset_cost(name)
+        hivemux_credit.ran_out(name)
+    elif state == "ok":
+        hivemux_credit.usable(name)
     s = {"at": time.time(), "state": state, "why": why, "key": k[-4:]}
     try:
         os.makedirs(KEY_STATES, exist_ok=True)
@@ -827,9 +812,28 @@ def state_text(name, checking=False):
     if not s:
         return (tr("확인 중…", "checking…"), T3) if checking else ("", None)
     return {"ok": (tr("✓ 사용 가능", "✓ usable"), OK),
-            "credit": (tr("✗ 크레딧 없음", "✗ no credit"), BAD),
+            "credit": (credit_out(name), BAD),
             "bad": (tr("✗ 키가 맞지 않음", "✗ key not accepted"), BAD)}.get(
         s["state"], (tr("? 확인하지 못함", "? could not check"), T3))
+
+
+def credit_out(name):
+    """"✗ 소진 12-19": the key's credit is gone, since when this computer saw it / 크레딧 소진, 이 컴퓨터가 본 날"""
+    r = hivemux_credit.read(name) or {}
+    return tr("✗ 소진", "✗ ran out") + (f" {hivemux_credit.day(r['out'])}" if r.get("out") else "")
+
+
+def credit_sub(name):
+    """What the account screen shows under an API key account's name: spent on this computer since recharged, and when
+    it was last used ("" when nothing). Its run-out is in its state ("✗ 소진 12-19")
+    API 키 계정 이름 옆에 보이는 것: 충전 뒤 이 컴퓨터에서 쓴 돈, 마지막으로 쓴 날. 소진은 상태에 ("✗ 소진 12-19")"""
+    r = hivemux_credit.read(name)
+    if not r:
+        return ""
+    parts = [] if r["out"] else [hivemux_credit.words(name, tr)]
+    if r["last"]:
+        parts.append(tr(f"마지막 사용 {hivemux_credit.day(r['last'])}", f"last used {hivemux_credit.day(r['last'])}"))
+    return " · ".join(p for p in parts if p)
 
 
 _checking = {}           # account → its check's thread, while the popup is open / 팝업이 열린 동안 계정 → 확인 스레드
@@ -1344,8 +1348,9 @@ def ui(session):
             for a in ["default", *names()]:
                 w = who(a)
                 wk = week_used(a)
+                cr = credit_sub(a) if api_key(a) else ""
                 rows.append((a, label(a), (w.get("email") or tr("로그인되어 있지 않습니다", "Not logged in"))
-                             + (tr(f"  · 주간 {wk}", f"  · week {wk}") if wk else "")))
+                             + (tr(f"  · 주간 {wk}", f"  · week {wk}") if wk else "") + (f"  · {cr}" if cr else "")))
             rows.append(("+", tr("계정 추가…", "Add account…"), ""))
             rows.append(("+key", tr("API 키 계정 추가…", "Add API key account…"), ""))
             # the account Claudes go on with at a usage limit: for all projects, or this project's own
@@ -1588,7 +1593,8 @@ def main(argv):
                   + (tr("   (앱에 숨김)", "   (hidden from the app)") if r["hidden"] else "")
                   + (tr("   (한도 시 이어 감)", "   (goes on at a limit)") if r["name"] == fallback() else "")
                   + (tr(f"   주간 {week_used(r['name'])}", f"   week {week_used(r['name'])}") if week_used(r["name"]) else "")
-                  + (f"   {state_text(r['name'])[0]}" if r.get("key") else ""))
+                  + (f"   {state_text(r['name'])[0]}" if r.get("key") else "")
+                  + (f"   {credit_sub(r['name'])}" if r.get("key") and credit_sub(r["name"]) else ""))
         for p_, n in sorted(fallbacks()[1].items()):
             print(tr(f"  프로젝트 {p_}: 한도 시 {'넘어가지 않음' if n == 'off' else n + ' 로 이어 감'}",
                      f"  project {p_}: at a limit {'stays' if n == 'off' else 'goes on with ' + n}"))
