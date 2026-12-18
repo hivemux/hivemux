@@ -1212,7 +1212,7 @@ function renderProgress(m) {
     <section class="col" aria-label="${tr('목표', 'Goal')}" title="${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}">${goalCard(t)}</section>
     <div class="nums" id="p-nums" role="group" aria-label="${tr('역할 상태', 'Role states')}"></div>
     <section class="col" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('기다리는 역할이 먼저 · 누르면 구성에서 열림', 'Waiting first · click a row to open it in Setup')}</em></h2><div class="card tblwrap" id="p-roles"></div></section>
-    <div class="pair"><div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></div>
+    <div class="pair"><section class="fcol" id="p-flow" aria-live="off"></section><section class="fcol" id="p-watch" hidden></section></div>
     <section class="col" id="p-tidy" aria-labelledby="h-tidy" hidden><h2 class="sec" id="h-tidy">${tr('정리할 것', 'To tidy')}<em>${tr('급하지 않은 관리', 'Not urgent')}</em></h2><div class="stack" id="p-tidyb"></div></section>`;
   bindGoal();
 }
@@ -1329,10 +1329,10 @@ function progFlow(t) {
     <li class="${step === 1 ? 'now' : 'ok'}"><b>${step === 1 ? 1 : '✓'}</b><div><b>${waiting ? tr('폴더 확인', 'Trust the folder') : tr('팀 시작', 'Start the team')}</b><span>${waiting ? tr('처음 여는 폴더라 역할이 이 폴더를 신뢰할지 묻습니다. 내 차례 탭에서 확인하십시오.', 'The folder is new to the roles, so they ask whether to trust it; confirm it on the My turn tab.') : tr('팀을 시작하면 역할마다 창이 열립니다.', 'Starting the team opens a window per role.')}</span></div></li>
     <li class="${step === 2 ? 'now' : ''}"><b>2</b><div><b>${lead ? tr(`리드(${esc(lead.name)})에게 목표 전달`, `Give the lead (${esc(lead.name)}) a goal`) : tr('리드에게 목표 전달', 'Give the lead a goal')}</b><span>${tr('리드가 계획을 세우고 업무를 나누어 팀원에게 배분합니다. 다른 역할에게 따로 지시할 필요는 없으며, 필요하면 각 역할의 창에 직접 지시할 수도 있습니다.', 'The lead plans the work and assigns it; there is no need to instruct each role separately. You may still address any role in its window.')}</span></div></li>
     <li><b>3</b><div><b>${tr('진행 확인', 'Monitoring')}</b><span>${tr('업무가 전달되면 이 목록과 사이드바의 ✉ 줄에 기록되고, 벌 사무실에 편지가 날아갑니다. 역할이 질문하면 내 차례 탭에 표시됩니다. 대화가 커지면 자동으로 다이어트합니다.', 'Hand-offs are listed here and as a ✉ line in the sidebar, and a letter flies in the bee office. A role with a question shows on the My turn tab. Large conversations are reduced automatically.')}</span></div></li></ol>`;
-  return `<div class="ch"><b>${tr('오가는 일', 'Hand-offs')}</b><span>${tr('지금 일이 있는 곳', 'Where the work is now')}</span></div>
+  return `<h2 class="sec">${tr('오가는 일', 'Hand-offs')}<em>${tr('지금 일이 있는 곳', 'Where the work is now')}</em></h2><div class="card flowcard">
     ${roles.length ? `<ol class="steps" style="--n:${Math.min(roles.length, 8)}">${roles.map(r => `<li class="${kOf(r)}" title="${esc(r.name)} · ${tr(...STATE[kOf(r)])}">${esc(r.name)}${mark(r)}<span class="sr"> · ${tr(...STATE[kOf(r)])}</span></li>`).join('')}</ol>` : ''}
     ${hand.length ? `<ol class="handoffs" aria-label="${tr('최근 업무 전달', 'Recent hand-offs')}">${hand.slice(0, 6).map(li).join('')}</ol>
-      ${hand.length > 6 ? `<details class="more"><summary>${tr(`이전 업무 전달 ${hand.length - 6}건`, `${hand.length - 6} earlier hand-offs`)}</summary><ol class="handoffs">${hand.slice(6).map(li).join('')}</ol></details>` : ''}` : guide}`;
+      ${hand.length > 6 ? `<details class="more"><summary>${tr(`이전 업무 전달 ${hand.length - 6}건`, `${hand.length - 6} earlier hand-offs`)}</summary><ol class="handoffs">${hand.slice(6).map(li).join('')}</ol></details>` : ''}` : guide}</div>`;
 }
 // the checks roles left to hivemux (bin/hivemux-team watch): what each watches, its last result, when it ends, a stop button
 // 역할이 hivemux 에 맡긴 확인 (bin/hivemux-team watch): 무엇을 보나, 마지막 결과, 언제 끝나나, 멈추기 단추
@@ -1363,12 +1363,12 @@ function progWatch(t) {
     const what = [w.mark ? tr(`바뀌면 확인 · ${sched}`, `checks on change · ${sched}`) : sched, end].join(' · ');
     return `<li class="${w.on ? '' : 'off'}"><div class="wh"><b>${esc(w.name)}</b><span class="muted">${esc(r ? r.name : w.role)}</span>
         ${how ? `<span class="wst ${how[2]}">${tr(how[0], how[1])}</span>` : `<span class="wst">${tr('아직 안 돌았음', 'Not run yet')}</span>`}
-        ${w.on ? `<button class="btn small" type="button" data-act="wstop" data-name="${esc(w.name)}">${tr('멈추기', 'Stop')}</button>` : ''}</div>
+        ${w.on ? `<button class="btn small ghost" type="button" data-act="wstop" data-name="${esc(w.name)}">${tr('멈추기', 'Stop')}</button>` : ''}</div>
       <div class="wl">${esc(what)}${w.checked ? ` · ${tr('마지막 확인', 'last checked')} ${when(w.checked)}` : ''}</div>
       ${w.line ? `<div class="wl"><code title="${esc(w.result)}">${esc(w.line)}</code></div>` : ''}</li>`;
   };
-  return `<div class="ch"><b>${tr('감시', 'Watches')}</b><span>${tr('역할이 맡겨 둔 되풀이 확인. 실패할 때만 역할을 깨웁니다', 'Checks roles left to repeat; a role is woken only when one fails')}</span></div>
-    <ol class="watches">${ws.map(li).join('')}</ol>`;
+  return `<h2 class="sec" title="${tr('실패할 때만 역할을 깨웁니다', 'A role is woken only when one fails')}">${tr('감시', 'Watches')}<em>${tr('역할이 맡겨 둔 되풀이 확인', 'Checks roles left to repeat')}</em></h2><div class="card flowcard">
+    <ol class="watches">${ws.map(li).join('')}</ol></div>`;
 }
 // what waits on you: the folder to trust, questions in .hivemux/questions.md, roles waiting, diets coming
 // 나를 기다리는 것: 신뢰할 폴더, .hivemux/questions.md 의 질문, 기다리는 역할, 다가오는 다이어트
