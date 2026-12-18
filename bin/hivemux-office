@@ -1076,7 +1076,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(403, "{}")
         path = self.path.split("?", 1)[0]
         if path == "/ping":       # with where its files are: a server left from before an upgrade has none
-            return self.send(200, f"hivemux-office {SHARE} {STAMP}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
+            return self.send(200, f"hivemux-office {SHARE} {STAMP} id={mac_id()}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
         # the API (it runs tmux and ssh, consumes the page to go to, writes the artifacts' copies): only for
         # trusted() / API (tmux 와 ssh 를 돌리고, 갈 페이지를 가져가고, 아티팩트 사본을 쓴다): trusted() 만
         if path == "/alive":      # for hivemux-office itself: is a page open, and has it taken the page asked of it / 열린 페이지가 있나, 요청한 페이지를 가져갔나
@@ -1085,7 +1085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({"seen": round(min(ages), 1) if ages else None, "pages": len(ages), "nav": bool(Handler.nav)}))
         if path == "/heartbeat" and self.trusted():     # a page with no poll of its own (Docs) / 따로 묻지 않는 페이지 (문서)
             self.page_asked()
-            return self.send(200, json.dumps({"nav": take_nav()}))
+            return self.send(200, json.dumps(take_nav()))
         if path in ("/state", "/artifacts/list", "/ext/list") or path.startswith("/team/") or EXT_DATA.fullmatch(path):
             if not self.trusted():
                 return self.send(403, "{}")
@@ -1096,7 +1096,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # what extensions show beside the building, for this Mac's office only
             # 확장이 건물 옆에 보이는 것. 이 Mac 의 사무실에만
             local["ext"] = merged_ext(Handler.exts.state(), Handler.remotes)
-            return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), "nav": take_nav(),
+            return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), **take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
         # extensions' pages: an entry each in the nav (share/office/ext.js), the office's frame round it
@@ -1300,7 +1300,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             p = str(req.get("path", ""))
             if not p:                   # nothing took it: do not let a page go there later / 아무도 가져가지 않았다: 나중에 어느 페이지가 가지 않게
                 Handler.nav = None
-            if p.startswith("/") and not p.startswith("//") and "\\" not in p:    # a path here, not //another.site / 여기의 경로. //다른사이트 가 아니다
+            # a path here, not //another.site; or "home": a page about another computer goes to this one's building (share/office/project.js)
+            if p == "home" or p.startswith("/") and not p.startswith("//") and "\\" not in p:    # 여기의 경로. //다른사이트 가 아니다
                 Handler.nav = (p, time.time())
             return self.send(200, "{}")
         if self.path == "/settings":    # the building page's settings: the weather's place / 건물 화면 설정: 날씨 위치
@@ -1361,9 +1362,12 @@ def query(path):
 
 
 def take_nav():
-    """A page the window should go to, once (asked in the last 10 s) / 창이 갈 페이지, 한 번만 (10초 안에 요청된 것)"""
+    """{"nav": a page the window should go to, "home": true from this computer's office button (share/office/project.js
+    follow)}, once (asked in the last 10 s). home is a field of its own: a page from before it took any nav as a path
+    {"nav": 창이 갈 페이지, "home": 이 컴퓨터 사무실 버튼이면 true}, 한 번만 (10초 안에 요청된 것). home 은 따로: 그 전 페이지는 nav 를 경로로 갔다"""
     nav, Handler.nav = Handler.nav, None
-    return nav[0] if nav and time.time() - nav[1] < 10 else None
+    p = nav[0] if nav and time.time() - nav[1] < 10 else None
+    return {"nav": None, "home": True} if p == "home" else {"nav": p}
 
 
 REPORTS = {}     # (project, date) -> (when, body): past days' reports / 지난 날의 리포트
@@ -1588,7 +1592,7 @@ def local_team_state(project):
     for p in projects:
         p["marks"] = marks.get(p["folder"], [])
         p["turn"] = my_turn(p["folder"]) if p["team"] else 0
-    out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}
+    out = {"lang": lang(), "projects": projects, "templates": teams.templates(), **take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)
         out["project"] = st if ok else None
@@ -1672,9 +1676,17 @@ def team_post(action, req):
     return {"ok": ok, "say": msg if isinstance(msg, str) else "", "id": msg if action in ("role/add", "assist/role") and ok else None}
 
 
+def mac_id(s=None):
+    """Who this computer's office is, from its secret (made before a server answers): another Mac's server forwarded
+    here by hivemux-ports answers with its own / 이 컴퓨터 사무실의 표, 비밀에서: hivemux-ports 로 이어진 다른 Mac 서버는 제 것을 답한다"""
+    s = secret() if s is None else s
+    return hashlib.sha256(("hivemux-office " + s).encode()).hexdigest()[:16] if s else ""
+
+
 def ping(port):
     """"ours" when our server answers on port, "old" when one of another install (one left running from
-    before an upgrade: brew removed its files, so its page no longer loads), else None
+    before an upgrade: brew removed its files, so its page no longer loads), "other" when another computer's
+    (forwarded by hivemux-ports: never ours, never stopped), else None
     port 에서 우리 서버가 답하면 "ours", 다른 설치본 서버면 (업그레이드 전부터 돌던 것: brew 가 파일을 지워
     페이지가 안 열린다) "old", 아니면 None"""
     try:
@@ -1684,11 +1696,15 @@ def ping(port):
         return None
     if not body.startswith("hivemux-office"):
         return None
-    return "ours" if body == f"hivemux-office {SHARE} {STAMP}" else "old"
+    m = re.search(r" id=([0-9a-f]*)$", body)
+    if m and m.group(1) != mac_id():
+        return "other"
+    return "ours" if body == f"hivemux-office {SHARE} {STAMP} id={mac_id()}" else "old"
 
 
 def stop_old(port):
-    """Stop the server of another install listening on port / port 에서 듣는 다른 설치본 서버를 끈다"""
+    """Stop the server of another install listening on port; only an office server, not the ssh forwarding another
+    Mac's (an older one answers with no id) / port 에서 듣는 다른 설치본 서버를 끈다. 사무실 서버만, 다른 Mac 것을 잇는 ssh 는 아니다"""
     lsof = shutil.which("lsof") or next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if os.path.exists(p)), "")
     try:
         if lsof:
@@ -1698,6 +1714,8 @@ def stop_old(port):
     except OSError:
         pids = []
     for pid in pids:
+        if "hivemux-office" not in subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
+            continue
         try:
             os.kill(int(pid), signal.SIGTERM)
         except (OSError, ValueError):
@@ -1933,7 +1951,12 @@ def opening_now(now=None):
         return False
 
 
-def reuse_window(port, page, go=True):
+def post_nav(port, path):
+    urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
+                           data=json.dumps({"path": path}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+
+
+def reuse_window(port, page, go=True, home=False):
     """An office window is open somewhere (a page asked lately, whatever kind of window and page it shows, or one was
     just started): do not open another; send it to page and bring it forward. True when it took the page; if none
     does within a few seconds (it was closed a moment ago), the caller opens one.
@@ -1948,8 +1971,7 @@ def reuse_window(port, page, go=True):
 
     def nav(path):
         try:
-            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
-                                   data=json.dumps({"path": path}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+            post_nav(port, path)
             return True
         except OSError:
             return False
@@ -1962,7 +1984,9 @@ def reuse_window(port, page, go=True):
                 break
     if st.get("seen") is None or st["seen"] > PAGE_ALIVE:
         return False
-    if not go:                               # the office button: bring the window forward, whatever page it shows
+    if not go:                               # the office button: bring the window forward, on the page it shows, but
+        if home:                             # from this computer's screen not on another computer's / 이 컴퓨터 화면에서면 다른 컴퓨터 페이지는 아니다
+            nav("home")
         front_browser(port)
         return True
     if not nav(page):
@@ -1997,7 +2021,9 @@ def front_browser(port):
         return
 
 
-def open_window(popup=False, page="/", go=True):
+def open_window(popup=False, page="/", go=True, home=False):
+    """home: pressed on this computer's own screen, so a page about another computer goes to this one's building
+    home: 이 컴퓨터 화면에서 눌렀다. 다른 컴퓨터를 보는 페이지는 이 컴퓨터 건물로 간다"""
     port = start_server()
     url = f"http://127.0.0.1:{port}{page}"
     try:                                        # already open: bring it to the front / 이미 열려 있으면 앞으로
@@ -2005,14 +2031,13 @@ def open_window(popup=False, page="/", go=True):
         if APP_NAME in subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
             # it goes there at its next poll; the office button (go=False) only brings it forward, on the page it shows
             # 다음 읽기 때 그리로 간다. 사무실 버튼 (go=False) 은 앞으로만 가져온다, 보던 페이지 그대로
-            if go:
-                urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/nav", method="POST",
-                                       data=json.dumps({"path": page}).encode(), headers={"X-Hivemux-Office": secret()}), timeout=2).read()
+            if go or home:
+                post_nav(port, page if go else "home")
             os.kill(pid, signal.SIGUSR1)
             return
     except (OSError, ValueError):
         pass
-    if reuse_window(port, page, go):           # any window of ours, native or a browser's, whatever page it shows / 우리 창이면 어떤 것이든, 어느 페이지를 보든
+    if reuse_window(port, page, go, home):           # any window of ours, native or a browser's, whatever page it shows / 우리 창이면 어떤 것이든, 어느 페이지를 보든
         return
     app, _, ready = app_state()
     if not ready:
@@ -2081,7 +2106,7 @@ def from_tmux(client):
                      f"🐝 No desktop here. Connect with hivemux connect and it opens there (http://127.0.0.1:{port}/)"))
         return
     if app_state()[2] or not swiftc() or not client or running_window():
-        open_window(go=False)
+        open_window(go=False, home=True)
         return
     # hivemux-modal pauses the sidebars under it / hivemux-modal 이 그 아래 사이드바를 멈춘다
     subprocess.run([os.path.join(HERE, "hivemux-modal"), client, "-E", "-w", "66", "-h", "11", "-b", "rounded",
@@ -2259,13 +2284,15 @@ def main(argv):
             port = int(open(PORT_FILE).read())
         except (OSError, ValueError):
             port = None
-        if port and ping(port):
+        if port and ping(port) in ("ours", "old"):
             stop_old(port)
             start_server()
     elif argv[:1] == ["--build"]:
         sys.exit(0 if build() else 1)
-    elif not argv:
+    elif argv[:1] == ["--from"]:     # the other computer's office button, via hivemux-ports: its pages stay / 상대 컴퓨터의 사무실 버튼: 그 페이지는 그대로
         open_window(go=False)
+    elif not argv:                   # this computer's own: a page about another computer goes home / 이 컴퓨터의 것: 다른 컴퓨터 페이지는 집으로
+        open_window(go=False, home=True)
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         sys.exit(2)

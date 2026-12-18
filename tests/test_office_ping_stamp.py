@@ -1,6 +1,6 @@
 """A server left running from before a change to the office's code is told apart ("old") from the current one
 ("ours"), so the next open replaces it."""
-import http.server, importlib.machinery, importlib.util, os, sys, threading, unittest
+import http.server, importlib.machinery, importlib.util, os, socket, subprocess, sys, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
@@ -29,12 +29,36 @@ class PingStamp(unittest.TestCase):
 
     @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
     def test_same_code_is_ours(self):
-        self.assertEqual(self.check(f"hivemux-office {O.SHARE} {O.STAMP}"), "ours")
+        self.assertEqual(self.check(f"hivemux-office {O.SHARE} {O.STAMP} id={O.mac_id()}"), "ours")
 
     @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
     def test_older_code_or_no_stamp_is_old(self):
         self.assertEqual(self.check(f"hivemux-office {O.SHARE} 0.0.0.1"), "old")
         self.assertEqual(self.check(f"hivemux-office {O.SHARE}"), "old")
+        self.assertEqual(self.check(f"hivemux-office {O.SHARE} {O.STAMP}"), "old")      # before ids / id 이전
+
+    @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
+    def test_another_macs_office_is_other(self):
+        # hivemux-ports forwarded the other Mac's office to this port: same install and code, its own id
+        other = O.mac_id("x" * 64)
+        self.assertNotEqual(other, O.mac_id())
+        self.assertEqual(self.check(f"hivemux-office {O.SHARE} {O.STAMP} id={other}"), "other")
+
+
+class StopOld(unittest.TestCase):
+    @unittest.skipUnless(envprobe.loopback(), "this environment does not allow loopback networking")
+    def test_a_listener_that_is_not_an_office_is_left(self):
+        # the ssh forwarding another Mac's older office (it answers with no id): stopping it cut the connection
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        p = subprocess.Popen([sys.executable, "-c", "import http.server, sys; h = http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler); h.serve_forever()", str(port)])
+        self.addCleanup(p.kill)
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close(); break
+            except OSError:
+                time.sleep(.1)
+        O.stop_old(port)
+        self.assertIsNone(p.poll())
 
     def test_stamp_follows_the_newest_file(self):
         self.assertRegex(O.STAMP, r"^[^.]*\.?[\d.]*\.\d+$")
