@@ -111,6 +111,10 @@ def python_for_venv():
     return None
 
 
+class NoPython(SystemExit):
+    """No Python 3.10+ to make the SDK's venv on / SDK 의 venv 를 만들 파이썬 3.10 이상이 없다"""
+
+
 def install():
     py = os.path.join(VENV, "bin", "python")
     if os.path.exists(py) and subprocess.run([py, "-c", "import claude_agent_sdk, prompt_toolkit"],
@@ -124,7 +128,7 @@ def install():
         return py
     base = python_for_venv()
     if not base:
-        raise SystemExit(tr("파이썬 3.10 이상이 필요합니다: brew install python", "Needs Python 3.10 or newer: brew install python"))
+        raise NoPython(tr("파이썬 3.10 이상이 필요합니다: brew install python", "Needs Python 3.10 or newer: brew install python"))
     print(tr("Agent SDK 를 준비합니다 (처음 한 번)…", "Preparing the Agent SDK (once)…"), flush=True)
     os.makedirs(os.path.dirname(VENV), exist_ok=True)
     if shutil.which("uv"):
@@ -3040,7 +3044,14 @@ def main(argv):
     if argv[:1] == ["back"]:        # from bin/hivemux-claude / bin/hivemux-claude 에서
         vals, _, _ = parse(argv[1:])
         go_back(vals.get("--resume") or vals.get("-r") or "", argv[1:])
-    py = install()
+    try:
+        py = install()
+    except NoPython as e:
+        # a missing prerequisite must not stop the work: Claude Code goes on the key as it is, without the SDK
+        # 없는 것 때문에 일이 멈추면 안 된다: SDK 없이 Claude Code 가 그 키로 그대로 간다
+        print(f"hivemux: {e} — " + tr("지금은 SDK 없이 Claude Code 로 이어 갑니다", "going on with plain Claude Code, without the SDK"), file=sys.stderr, flush=True)
+        os.environ["HIVEMUX_NO_SDK"] = "1"
+        os.execv(os.path.join(os.path.dirname(os.path.realpath(__file__)), "hivemux-claude"), ["hivemux-claude", *argv])
     # in the venv is told by sys.prefix: its python is a link to the Python it was made from, so the same file run
     # outside it (uv's python3.12 on PATH) looked like it and went on without the SDK
     # venv 안인지는 sys.prefix 로 안다: venv 의 python 은 만든 파이썬으로 가는 링크라, 밖에서 그 파일을 실행해도
