@@ -654,10 +654,40 @@ class Motion:
 PANES = []      # the panes of the last snapshot (see paint_resting) / 마지막 스냅숏의 칸들 (paint_resting 참고)
 
 
+FRESH = threading.Event()     # set when a wake or click asked for a read now: skip the shared pane list once
+PANE_CACHE_TTL = 0.8
+
+
+def pane_list(fmt):
+    """list-panes -a, shared by every sidebar of this server for PANE_CACHE_TTL s (125 sidebars each asking is the
+    server's biggest steady cost); a wake or click reads fresh and refreshes the shared copy
+    list-panes -a 를 이 서버의 모든 사이드바가 짧게 나눠 쓴다 (125개가 각자 부르면 서버의 가장 큰 상시 비용)"""
+    tag = re.sub(r"\W", "_", ",".join(os.environ.get("TMUX", "").split(",")[:2]))[-60:]
+    path = os.path.join(DATA_DIR, f"panes-{tag}.cache")
+    fresh = FRESH.is_set()
+    FRESH.clear()
+    try:
+        if not fresh and tag and 0 <= time.time() - os.stat(path).st_mtime < PANE_CACHE_TTL:
+            with open(path) as f:
+                return f.read()
+    except OSError:
+        pass
+    out = tmux("list-panes", "-a", "-F", fmt)
+    if tag and out:
+        try:
+            tmp = f"{path}.{os.getpid()}"
+            with open(tmp, "w") as f:
+                f.write(out)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return out
+
+
 def snapshot():
     global PANES
     fmt = US.join("#{%s}" % f for f in FIELDS)
-    panes = [dict(zip(FIELDS, l.split(US))) for l in tmux("list-panes", "-a", "-F", fmt).splitlines()]
+    panes = [dict(zip(FIELDS, l.split(US))) for l in pane_list(fmt).splitlines()]
     PANES = [p for p in panes if len(p) == len(FIELDS)]
     return view(PANES, ME)
 
@@ -2440,6 +2470,7 @@ def main():
         첫 읽기 (창에 들어와 깨어남): 칸과 설정만, tmux 두 번. 그래서 첫 화면이 바로 나온다 (화면 확인이 든
         전체 읽기는 poller 가 뒤이어). 다른 Mac 의 화면이 붙어 있으면 전체 읽기가 필요해 None"""
         nonlocal shared
+        FRESH.set()
         got = {"snap": snapshot()}
         if got["snap"] is None:
             return got
@@ -2462,7 +2493,8 @@ def main():
             # every second while a Claude runs or waits; every 3 s when all rest (a hook's wake still comes at once):
             # each poll is a list-panes -a of every pane with 37 fields, the server's biggest steady cost after the status line
             busy = any(p.get("@claude_state") in ("run", "wait") for p in PANES)
-            want.wait(1.0 if busy else 3.0)
+            if want.wait(1.0 if busy else 3.0):
+                FRESH.set()
             want.clear()
             try:
                 got = poll_once(scrolled)
