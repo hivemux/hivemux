@@ -76,11 +76,11 @@ def table():
     """{pid: {ppid, age, rss, cmd, pane, server}}: one ps for the commands, one with the environment (readable for our own
     processes that are not system binaries) / {pid: {...}}: 명령은 ps 한 번, 환경은 한 번 더 (시스템 바이너리가 아닌 우리 프로세스만 읽힌다)"""
     t = {}
-    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,ppid=,etime=,rss=,command="], capture_output=True, text=True).stdout.splitlines():
+    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,ppid=,etime=,rss=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         m = re.match(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)", l)
         if m:
             t[int(m[1])] = {"ppid": int(m[2]), "age": secs(m[3]), "rss": int(m[4]), "cmd": m[5], "pane": "", "server": "", "claude": 0}
-    for l in subprocess.run(["ps", "eww", "-U", str(os.getuid()), "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
+    for l in subprocess.run(["ps", "eww", "-U", str(os.getuid()), "-o", "pid=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         m = re.match(r"\s*(\d+)\s+(.*)", l)
         if not m or int(m[1]) not in t:
             continue
@@ -112,7 +112,7 @@ def tmux_state():
     # the pid must be a running tmux: an answer from anything else (a stand-in in a test) would make every real process
     # look like it came from an earlier server / pid 는 돌고 있는 tmux 여야 한다: 다른 것의 답 (시험의 대역) 이면 모든 진짜 프로세스가
     # 이전 서버에서 온 것처럼 보인다
-    chk = subprocess.run(["ps", "-p", a.stdout.strip(), "-o", "command="], capture_output=True, text=True).stdout
+    chk = subprocess.run(["ps", "-p", a.stdout.strip(), "-o", "command="], capture_output=True, text=True, errors="replace").stdout
     if "tmux" not in chk:
         return None
     return a.stdout.strip(), set(b.stdout.split())
@@ -248,7 +248,7 @@ def watch_tmux():
     try:
         a = subprocess.run(["tmux", "display-message", "-p", "#{pid}"], capture_output=True, text=True, timeout=10)
         pid = a.stdout.strip() if not a.returncode else ""
-        start = subprocess.run(["ps", "-p", pid, "-o", "lstart="], capture_output=True, text=True).stdout.strip() if pid else ""
+        start = subprocess.run(["ps", "-p", pid, "-o", "lstart="], capture_output=True, text=True, errors="replace").stdout.strip() if pid else ""
     except (OSError, subprocess.SubprocessError):
         pid = start = ""
     try:
@@ -283,7 +283,7 @@ CPU_REST = 0.3      # cpu seconds between two looks that still count as resting 
 def cputimes():
     """{pid: (cpu seconds, start time as ps says it)} of our processes: pid + start is one process, a reused pid is another"""
     out = {}
-    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,time=,lstart="], capture_output=True, text=True).stdout.splitlines():
+    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,time=,lstart="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         f = l.split(None, 2)
         if len(f) == 3 and f[0].isdigit():
             d, _, r = f[1].rpartition("-")
