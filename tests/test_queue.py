@@ -82,6 +82,44 @@ class QueueTest(unittest.TestCase):
         self.assertIn("FAILED", q.status_line())
         self.assertTrue(os.path.exists(os.path.join(q.q, "r1__t1.msg")))   # stays queued
 
+    def test_generated_files_left_out_then_regenerated(self):
+        open(os.path.join(self.repo, "gen.txt"), "w").write("1\n2\n3\n")
+        g(self.repo, "add", "."), g(self.repo, "commit", "-qm", "gen")
+        q = self.q(generated=["none/*", "gen.*"], regen="cat a.txt b.txt > gen.txt; echo cache > stray.log", trailer="Co-Authored-By: X")
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n", "gen.txt": "stale r1\n"}, "Fix: a")
+        self.submit(q, "r2", {"b.txt": "B\n2\n3\n", "gen.txt": "stale r2\n"}, "Fix: b")
+        self.assertTrue(q.run().startswith("shipped"))
+        self.assertEqual(g(q.tip, "log", "--format=%s", "main..HEAD").splitlines(), ["Regenerate generated files", "Fix: b", "Fix: a"])
+        self.assertEqual(open(os.path.join(q.tip, "gen.txt")).read(), "1\n2\nA\nB\n2\n3\n")
+        self.assertEqual(g(q.tip, "show", "--name-only", "--format=", "HEAD").split(), ["gen.txt"])   # stray.log not taken
+        self.assertEqual(g(q.tip, "diff", "--name-only", "HEAD~2", "HEAD~1").split(), ["b.txt"])
+        self.assertIn("Co-Authored-By: X", g(q.tip, "log", "-1", "--format=%b"))
+        self.assertFalse(any("rejected" in t or "pulled" in t for r, t in self.said))
+
+    def test_failing_regen_pulls_culprit(self):
+        q = self.q(regen="! grep -q BAD b.txt")
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: ok")
+        self.submit(q, "r2", {"b.txt": "BAD\n"}, "Fix: bad")
+        self.assertTrue(q.run().startswith("shipped"))
+        self.assertTrue(os.path.exists(os.path.join(q.q, "rejected", "r2__t1.patch")))
+
+    def test_ship_failure_on_a_piece_file_ships_the_rest(self):
+        q = self.q(ship='if grep -q BAD b.txt; then echo "error: b.txt line 1"; exit 1; fi', qa=["qa"])
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: ok")
+        self.submit(q, "r2", {"b.txt": "BAD\n"}, "Fix: bad")
+        self.assertTrue(q.run().startswith("shipped"))
+        self.assertTrue(os.path.exists(os.path.join(q.q, "rejected", "r2__t1.patch")))
+        self.assertTrue(os.path.exists(os.path.join(q.q, "done", "r1__t1.patch")))
+        self.assertTrue(any(r == "r2" and "shipping failed" in t for r, t in self.said))
+        self.assertEqual(g(q.tip, "log", "--format=%s", "main..HEAD").splitlines(), ["Fix: ok"])
+
+    def test_ship_failure_naming_several_pieces_waits(self):
+        q = self.q(ship="echo uploading a.txt b.txt; false", qa=["qa"])
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        self.submit(q, "r2", {"b.txt": "B\n2\n3\n"}, "Fix: b")
+        self.assertEqual(q.run(), "ship failed")
+        self.assertEqual(os.listdir(os.path.join(q.q, "rejected")), [])
+
     def test_submit_rejects_dirty_or_empty(self):
         q = self.q()
         w = self.work("r1", {"a.txt": "1\n2\nA\n"}, "x")

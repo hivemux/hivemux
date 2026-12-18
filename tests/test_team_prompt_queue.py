@@ -17,6 +17,9 @@ class QueuePrompt(unittest.TestCase):
             self.assertIn("## Shipping (queue)", text)
             self.assertIn("run only the tests related to what you changed", text)
             self.assertIn("One task, one turn", text)
+            self.assertNotIn("Generated files", text)
+            team["queue"]["generated"] = ["dist/*", "*.lock"]
+            self.assertIn("Generated files (dist/* *.lock) are left out", T.build_prompt("p", d, team, r))
 
 
 if __name__ == "__main__":
