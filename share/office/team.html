@@ -1209,7 +1209,7 @@ function renderProgress(m) {
   const t = team(), lead = leadOf(t);
   m.className = 'cols prog';
   m.innerHTML = `
-    <section class="col" aria-labelledby="h-goal"><h2 class="sec" id="h-goal">${lead ? tr(`리드(${esc(lead.name)})에게 목표`, `A goal for the lead (${esc(lead.name)})`) : tr('목표', 'Goal')}<em>${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}</em></h2>${goalCard(t)}</section>
+    <section class="col" aria-label="${tr('목표', 'Goal')}" title="${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}">${goalCard(t)}</section>
     <div class="nums" id="p-nums" role="group" aria-label="${tr('역할 상태', 'Role states')}"></div>
     <section class="col" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('기다리는 역할이 먼저 · 누르면 구성에서 열림', 'Waiting first · click a row to open it in Setup')}</em></h2><div class="card tblwrap" id="p-roles"></div></section>
     <div class="pair"><div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></div>
@@ -1232,7 +1232,7 @@ S.pf = '';
 function progNums(t) {
   const n = { run: 0, wait: 0, idle: 0, off: 0 }; t.roles.forEach(r => n[PGROUP[kOf(r)]]++);
   const td = t.today || { honey: 0, done: {}, doneTotal: 0 }, qaDone = t.roles.filter(r => r.id === 'qa' || r.kind === 'qa').reduce((a, r) => a + (td.done[r.id] || 0), 0);
-  const tile = (k, big, ko, en, sub, filter) => `<${filter ? 'button type="button" data-act="pfilter" data-k="' + k + '" aria-pressed="' + (S.pf === k) + '"' : 'div'} class="num tile ${k}"><b>${big}</b><span>${tr(ko, en)}</span><em>${sub}</em></${filter ? 'button' : 'div'}>`;
+  const tile = (k, big, ko, en, sub, filter) => `<${filter ? 'button type="button" data-act="pfilter" data-k="' + k + '" aria-pressed="' + (S.pf === k) + '"' : 'div'} class="num tile ${k}"><span>${tr(ko, en)}</span><b>${big}</b><em>${sub}</em></${filter ? 'button' : 'div'}>`;
   return tile('run', n.run, '일하는 중', 'Working', tr(`기다림 ${n.wait} · 꺼짐 ${n.off}`, `Waiting ${n.wait} · Off ${n.off}`), true)
     + tile('idle', n.idle, '쉬는 중', 'Resting', tr('다음 일을 기다립니다', 'Ready for the next task'), true)
     + tile('done', td.doneTotal, '오늘 끝낸 일', 'Finished today', tr(`QA 검증 ${qaDone}건`, `QA checks ${qaDone}`))
@@ -1289,8 +1289,8 @@ function goalCard(t) {
   if (waiting.length) return `<div class="card goal"><span class="muted">${tr(`${esc(waiting.map(r => r.name).join(', '))}이(가) 이 폴더를 신뢰할지 확인을 기다립니다. 확인하면 목표를 전달할 수 있습니다.`, `${esc(waiting.map(r => r.name).join(', '))} wait for you to trust this folder; then you can send a goal.`)}</span>
     <div><button class="btn primary" type="button" data-act="trust">${tr('이 폴더를 신뢰하고 시작', 'Trust it and start')}</button></div></div>`;
   return `<form class="card goal" id="goalform">
-    <div class="in"><label class="sr" for="goal">${tr(`${esc(lead.name)}에게 보낼 목표`, `Goal for ${esc(lead.name)}`)}</label>
-      <textarea id="goal" rows="1" placeholder="${tr('원하는 결과를 한두 줄로 입력하십시오', 'Describe the result you want in a line or two.')}">${esc(S.goal)}</textarea>
+    <div class="in"><label class="lbl glbl" for="goal">${/^(리드|lead)$/i.test(lead.name) ? tr('리드에게 목표', 'A goal for the lead') : tr(`${esc(lead.name)}(리드)에게 목표`, `A goal for ${esc(lead.name)} (lead)`)}</label>
+      <textarea id="goal" rows="1" placeholder="${tr('원하는 결과를 한두 줄로 입력하십시오 (Enter 보내기, Shift+Enter 줄바꿈)', 'Describe the result you want in a line or two (Enter sends, Shift+Enter breaks the line)')}">${esc(S.goal)}</textarea>
       <button class="btn primary" type="submit">${tr(`${esc(lead.name)}에게 보내기`, `Send to ${esc(lead.name)}`)}</button></div>
     ${starters.length ? `<div class="starters">${starters.map((s, i) => `<button type="button" data-start="${i}">${esc(s)}</button>`).join('')}</div>` : ''}
   </form>`;
