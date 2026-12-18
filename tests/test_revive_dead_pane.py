@@ -109,7 +109,7 @@ class ReviveRealPane(unittest.TestCase):
         tmux("set", "-p", "-t", "=proj2:", "@claude_session", "sid-other")
         r = self.sweep("--apply")
         self.assertEqual(r.returncode, 0, r.stderr)
-        for _ in range(100):
+        for _ in range(600):              # up to 60 s: a resume starts slowly on a loaded Mac (qa saw 10 s fail at load 15)
             if self.runs():
                 break
             time.sleep(0.1)
