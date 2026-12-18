@@ -14,11 +14,12 @@ FAKES = {
     "killall": "#!/bin/sh\necho \"$@\" >> \"$FAKE_KILLED\"\n",
     "sudo": "#!/bin/sh\n[ \"$1\" = -u ] && shift 2\nexec \"$@\"\n",
     "dscl": "#!/bin/sh\necho \"NFSHomeDirectory: $FAKE_HOME\"\n",
+    "logger": "#!/bin/sh\necho \"$@\" >> \"$FAKE_LOGGED\"\n",
 }
 
 
 class FsGuard(unittest.TestCase):
-    def run_check(self, fp):
+    def run_check(self, fp, home_writable=True):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         fakes = os.path.join(tmp, "fakes")
@@ -29,13 +30,26 @@ class FsGuard(unittest.TestCase):
             os.chmod(os.path.join(fakes, n), 0o755)
         home = os.path.join(tmp, "home")
         os.makedirs(home)
+        if not home_writable:
+            os.chmod(home, 0o500)
+            self.addCleanup(os.chmod, home, 0o700)
         killed = os.path.join(tmp, "killed")
-        env = dict(os.environ, HIVEMUX_FSGUARD_PATH=fakes + ":/usr/bin:/bin", FAKE_FP=fp, FAKE_HOME=home, FAKE_KILLED=killed)
+        self.logged = os.path.join(tmp, "logged")
+        env = dict(os.environ, HIVEMUX_FSGUARD_PATH=fakes + ":/usr/bin:/bin", FAKE_FP=fp, FAKE_HOME=home,
+                   FAKE_KILLED=killed, FAKE_LOGGED=self.logged)
         r = subprocess.run(["/bin/sh", os.path.join(BIN, "hivemux-fsguard"), "check", "someone"], env=env,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         diag = os.path.join(home, ".local", "share", "hivemux", "diag")
         return os.path.exists(killed), diag
+
+    def test_unwritable_home_restarts_without_a_root_written_folder(self):
+        restarted, diag = self.run_check("5.2 GB", home_writable=False)
+        self.assertTrue(restarted)
+        self.assertFalse(os.path.exists(diag))
+        self.assertIn("no diagnostics", open(self.logged).read())
+        with open(os.path.join(BIN, "hivemux-fsguard")) as f:
+            self.assertNotIn("/var/tmp", f.read())
 
     def test_above_the_limit_saves_diagnostics_then_restarts(self):
         restarted, diag = self.run_check("5.2 GB")

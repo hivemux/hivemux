@@ -41,9 +41,13 @@ check() {
   home=$(home_of "$user")
   base=$home/.local/share/hivemux/diag
   as() { sudo -u "$user" "$@"; }
-  as mkdir -p "$base" 2>/dev/null || { base=/var/tmp/hivemux-fsguard; as() { "$@"; }; mkdir -p "$base"; }
   dir=$base/fseventsd-$(date +%Y%m%d-%H%M%S)
-  as mkdir -p "$dir"
+  if ! as mkdir -p "$dir" 2>/dev/null; then
+    # no root-written fallback folder: restart without diagnostics, note it in the system log
+    logger -t hivemux-fsguard "fseventsd pid $pid ${mb}MB > ${LIMIT_MB}MB: restarting, no diagnostics ($base not writable)"
+    killall fseventsd
+    exit 0
+  fi
   put() { name=$1; shift; "$@" 2>&1 | as tee "$dir/$name" > /dev/null; }
   put why.txt echo "$(date '+%F %T') fseventsd pid $pid ${mb}MB > ${LIMIT_MB}MB: restarting"
   put footprint.txt footprint -p "$pid"
