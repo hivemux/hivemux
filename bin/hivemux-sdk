@@ -1718,7 +1718,7 @@ async def run(argv):
     key = os.environ.get("HIVEMUX_SDK_KEY_ACCOUNT", "")
     if pane:
         # the account the status line shows for this pane; no mod reads the pane's inbox here (bin/hivemux-mod)
-        tmux("set", "-p", "-t", pane, "@hivemux-mod-account", key or "default", ";", "refresh-client", "-S")
+        tmux("set", "-p", "-t", pane, "@hivemux-mod-account", key or "default")
         tmux("set", "-pu", "-t", pane, "@hivemux-mod")
     if sid:
         settle(sid)     # back here after a way back: go on with the SDK conversation unless Claude Code answered

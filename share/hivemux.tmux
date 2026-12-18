@@ -39,10 +39,10 @@ set -g status on
 # tmux 기본 줄 구성: 전에 다른 구성을 쓴 서버는 되돌리기 전까지 그것을 유지한다
 set -gu status-format
 set -g status-position top
-# 30 s: only the clock and the #() jobs need the timer; every writer of a status input (state, board, spinner, remote
-# screens, account, Mac name) pushes with `refresh-client -S`, so a change shows at once. Each redraw expands the long
+# 30 s: only the clock and the #() jobs need the timer; a `set` of an @option redraws every screen by itself (no
+# refresh-client -S after it: that only respawns the #() jobs). Each redraw expands the long
 # status-right for every screen and the window list for every window.
-# 30초: 시계와 #() 작업만 타이머가 필요하다. 상태줄에 들어가는 값을 쓰는 쪽은 모두 refresh-client -S 로 바로 알린다
+# 30초: 시계와 #() 작업만 타이머가 필요하다. @옵션을 set 하면 모든 화면이 저절로 다시 그려진다 (뒤에 refresh-client -S 를 붙이지 않는다)
 set -g status-interval 30
 set -g status-style "bg=#16181d,fg=#9aa3b2"
 set -g status-left-length 120

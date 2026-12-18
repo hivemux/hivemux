@@ -1287,9 +1287,7 @@ def badges(w, names, text):
             _badge_clean.add(s)
             tmux("set", "-qu", "-t", f"={s}:", "@hivemux-badge", ";", "set", "-qu", "-t", f"={s}:", "@hivemux-badge-bg")
             changed = True
-    if changed:
-        for c in tmux("list-clients", "-F", "#{client_name}").split():
-            tmux("refresh-client", "-S", "-t", c)
+    # a set of an @option redraws every client by itself / @옵션을 set 하면 모든 client 가 저절로 다시 그려진다
 
 
 def active_client(sess):
@@ -1890,7 +1888,6 @@ def set_state(p, new, now):
     tmux("set", "-w", "-t", pid, "@claude_state", new)
     if new != "wait":
         tmux("set", "-pu", "-t", pid, "@claude_wait")
-    tmux("refresh-client", "-S")
     p["@claude_state"], p["@claude_state_at"] = new, ts
     wake_others()
 
@@ -2236,7 +2233,7 @@ def paint_resting(painted, scroll):
     frame it left grew old, so the window you went back to after a while showed it and then jumped to the
     new one. One visible sidebar (the lowest pane number) draws them into their panes, only the rows
     that changed, and only when what it shows changed or its ages are 30 seconds old (drawing all of them
-    every second took a third of a core) (painted: pane -> (size, rows, what it showed, when))
+    every second took a third of a core) (painted: pane -> (size, rows, what it showed, when, when last whole))
     쉬는 사이드바(REST_SH 참고)의 화면을 최신으로 둔다: 쉬는 사이드바는 그리지 못해서 남긴 화면이 낡았고,
     한참 만에 돌아간 창이 그 화면을 보이다가 새 화면으로 튀었다. 보이는 사이드바 하나(칸 번호가 가장
     작은 것)가 그 칸들에 그려 준다. 보여 줄 것이 바뀌었거나 시간 표시가 30초 지났을 때만, 바뀐 줄만
@@ -2292,11 +2289,15 @@ def paint_resting(painted, scroll):
         # what the pane shows (the sidebar drew there itself while awake)
         # 바뀐 줄만, 단 30초마다 모두: 안 바뀌었다고 본 줄이 칸에 보이는 것과 다를 수 있다 (깨어 있던
         # 사이드바가 직접 그렸다)
-        if old and old[0] == size and now - old[3] < 30:
+        # (a whole frame was ~89% of the server's pane output: now only when new, resized, or 10 minutes old)
+        # (통째로 그리는 것이 서버 칸 출력의 약 89% 였다: 이제 처음, 크기가 바뀜, 10분 지남일 때만)
+        if old and old[0] == size and now - old[4] < 600:
             frame = "".join(f"\x1b[{i + 1};1H{ln}" for i, ln in enumerate(lines) if i >= len(old[1]) or old[1][i] != ln)
+            full_at = old[4]
         else:
             frame = "\x1b[H" + "\r\n".join(lines)
-        painted[pid] = size, lines, sig, now
+            full_at = now
+        painted[pid] = size, lines, sig, now, full_at
         if frame:
             ready.append((p, frame))
     if not ready:
@@ -2567,7 +2568,7 @@ def main():
             if visible:
                 spin = SPIN[int(NOW_T * 2) % len(SPIN)] if animating and not REMOTE_ON and any(look_of(p) == "run" for p in items) else ""
                 if spin != last_spin:
-                    later.put(lambda spin=spin: tmux("set", *(("-g", "@claude_spin", spin) if spin else ("-gu", "@claude_spin")), ";", "refresh-client", "-S"))
+                    later.put(lambda spin=spin: tmux("set", *(("-g", "@claude_spin", spin) if spin else ("-gu", "@claude_spin"))))
                     last_spin = spin
             if visible and not (still and not board_blink):
                 # a finished task you are looking at becomes "seen": on the screen that has the keyboard
@@ -2609,8 +2610,6 @@ def main():
                     def put_board(b=b):
                         if b != tmux("show", "-gqv", "@hivemux-board").rstrip("\n"):
                             tmux("set", "-g", "@hivemux-board", b)
-                            for c in tmux("list-clients", "-F", "#{client_name}").split():
-                                tmux("refresh-client", "-S", "-t", c)
                     later.put(put_board)
                     last_board = b
             # draw while visible; a hidden sidebar draws its first frame, when woken (a project closed, a state

@@ -150,7 +150,6 @@ def apply(key, value):
                 os.remove(os.path.join(DATA, "mac-name"))
             except OSError:
                 pass
-        tmux("refresh-client", "-S")
     elif key in ("early-week", "early-5h"):
         tmux("set", "-g", "@hivemux-" + key, value)
         save(key, value)

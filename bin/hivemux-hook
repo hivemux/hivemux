@@ -162,7 +162,6 @@ state() { # state <run|wait|done|idle>
   # a team role: its day for the team's report (bin/hivemux-team report) / 팀 역할: 팀 리포트에 쓸 하루
   teamlog states.log "$1"
   [ "$1" = done ] && { honey; ( "$(dirname "$0")/hivemux-bees" honey "$TMUX_PANE" >/dev/null 2>&1 & ); }
-  "$TMUX_BIN" list-clients -F '#{client_name}' 2>/dev/null | while read -r c; do t refresh-client -t "$c" -S; done
   wake
 }
 
@@ -589,7 +588,6 @@ case "$event" in
         t set -pu -t "$TMUX_PANE" @claude_launch
         t set -pu -t "$TMUX_PANE" @claude_cwd ;;
     esac
-    "$TMUX_BIN" list-clients -F '#{client_name}' 2>/dev/null | while read -r c; do t refresh-client -t "$c" -S; done
     wake
     ;;
 esac
