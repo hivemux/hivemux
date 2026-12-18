@@ -103,8 +103,39 @@ class QueueTest(unittest.TestCase):
         self.assertTrue(q.run().startswith("shipped"))
         self.assertTrue(os.path.exists(os.path.join(q.q, "rejected", "r2__t1.patch")))
 
+    def test_ship_blame_needs_the_whole_path(self):
+        q = self.q(ship='echo "npm ERR! enoent node_modules/left-pad/package.json"; false', qa=["qa"])
+        self.submit(q, "r1", {"package.json": "{}\n"}, "Fix: deps")
+        self.submit(q, "r2", {"b.txt": "B\n2\n3\n"}, "Fix: b")
+        self.assertEqual(q.run(), "ship failed")
+        self.assertEqual(os.listdir(os.path.join(q.q, "rejected")), [])
+        # a path given as ./ or under the tip's absolute path still names the piece
+        self.assertIsNotNone(q.named([{"files": ["b.txt"]}], "./b.txt:1: error"))
+        self.assertIsNotNone(q.named([{"files": ["b.txt"]}], f"{q.tip}/b.txt: error"))
+        self.assertIsNone(q.named([{"files": ["b.txt"]}], "sub/b.txt: error"))
+
+    def test_ship_that_moved_the_base_pulls_nothing(self):
+        q = self.q(sync="true", ship='git update-ref refs/heads/main HEAD; if grep -q BAD b.txt; then echo "error: b.txt"; exit 1; fi', qa=["qa"])
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: ok")
+        self.submit(q, "r2", {"b.txt": "BAD\n"}, "Fix: bad")
+        self.assertEqual(q.run(), "ship failed")
+        self.assertEqual(os.listdir(os.path.join(q.q, "rejected")), [])
+        self.assertTrue(any(r == "r2" and "may be live already" in t for r, t in self.said))
+        self.assertFalse(any(r == "r1" for r, t in self.said))
+
+    def test_generated_glob_without_slash_matches_any_depth(self):
+        os.makedirs(os.path.join(self.repo, "web"))
+        for n in ("lock.json", "web/lock.json"):
+            open(os.path.join(self.repo, n), "w").write("0\n")
+        g(self.repo, "add", "."), g(self.repo, "commit", "-qm", "locks")
+        q = self.q(generated="lock.json", regen="echo new > lock.json; echo new > web/lock.json; echo x > stray")
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n", "lock.json": "r1\n", "web/lock.json": "r1\n"}, "Fix: a")
+        self.assertTrue(q.run().startswith("shipped"))
+        self.assertEqual(g(q.tip, "diff", "--name-only", "HEAD~2", "HEAD~1").split(), ["a.txt"])
+        self.assertEqual(sorted(g(q.tip, "show", "--name-only", "--format=", "HEAD").split()), ["lock.json", "web/lock.json"])
+
     def test_ship_failure_on_a_piece_file_ships_the_rest(self):
-        q = self.q(ship='if grep -q BAD b.txt; then echo "error: b.txt line 1"; exit 1; fi', qa=["qa"])
+        q = self.q(sync="true", ship='if grep -q BAD b.txt; then echo "error: b.txt line 1"; exit 1; fi', qa=["qa"])
         self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: ok")
         self.submit(q, "r2", {"b.txt": "BAD\n"}, "Fix: bad")
         self.assertTrue(q.run().startswith("shipped"))
