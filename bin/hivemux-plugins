@@ -33,15 +33,18 @@ case "$1" in
     d="$(plugin_dir)" || { t display -d 4000 "hivemux: run 'hivemux setup' to install tmux-resurrect/continuum"; exit 0; }
     [ -n "$(t show -gqv @resurrect-save-script-path)" ] || "$d/tmux-resurrect/resurrect.tmux"
     [ -n "$(t show -gqv @hivemux-continuum-loaded)" ] || { "$d/tmux-continuum/continuum.tmux"; t set -g @hivemux-continuum-loaded 1; }
-    t set -g @hivemux-continuum-save "$d/tmux-continuum/scripts/continuum_save.sh"
     # the plugin's `ps` strategy runs one ps per pane (150 s of system time per save with 231 panes, every five minutes):
     # ours reads one for all. The plugin falls back to its own when the file is missing. / 플러그인의 `ps` 방식은 칸마다 ps 를 돌린다
     # (칸 231개에서 저장 한 번에 시스템 시간 150초, 5분마다): 우리 것은 모든 칸에 하나만 읽는다. 파일이 없으면 플러그인이 제 것을 쓴다
     ln -sfn "$(cd "$(dirname "$(realpath "$0")")" && pwd)/hivemux-save-command" "$d/tmux-resurrect/save_command_strategies/hivemux.sh" 2>/dev/null &&
       t set -g @resurrect-save-command-strategy hivemux
-    # First autosave after one interval, so a fresh server never overwrites the snapshot before restoring it
+    # continuum prepends its own #() save job to status-right: drop it (a #() job reruns on every redraw); one timer saves instead
+    # continuum 이 status-right 앞에 제 #() 저장 작업을 붙인다: 뺀다 (#() 는 다시 그릴 때마다 돈다). 대신 타이머 하나가 저장한다
+    sr="$(t show -gqv status-right)"
+    case "$sr" in *continuum_save.sh\)*) t set -g status-right "${sr#*continuum_save.sh)}" ;; esac
+    # first autosave after one interval, so a fresh server never overwrites the snapshot before restoring it
     # 처음 자동 저장은 한 주기 뒤에: 갓 띄운 서버가 복원 전에 저장본을 덮어쓰지 않게
-    t show -gqv @continuum-save-last-timestamp | grep -q . || t set -g @continuum-save-last-timestamp "$(date +%s)" ;;
+    "$(dirname "$(realpath "$0")")/hivemux-autosave" --arm ;;
   dir) plugin_dir ;;
   *) echo "usage: $0 install|load|dir" >&2; exit 2 ;;
 esac

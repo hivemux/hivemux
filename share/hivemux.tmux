@@ -39,7 +39,11 @@ set -g status on
 # tmux 기본 줄 구성: 전에 다른 구성을 쓴 서버는 되돌리기 전까지 그것을 유지한다
 set -gu status-format
 set -g status-position top
-set -g status-interval 5
+# 30 s: only the clock and the #() jobs need the timer; a `set` of an @option redraws every screen by itself (no
+# refresh-client -S after it: that only respawns the #() jobs). Each redraw expands the long
+# status-right for every screen and the window list for every window.
+# 30초: 시계와 #() 작업만 타이머가 필요하다. @옵션을 set 하면 모든 화면이 저절로 다시 그려진다 (뒤에 refresh-client -S 를 붙이지 않는다)
+set -g status-interval 30
 set -g status-style "bg=#16181d,fg=#9aa3b2"
 set -g status-left-length 120
 # the logo's hexagon and hivemux's name on a block as wide as the sidebar, so the window list starts above the work
@@ -48,16 +52,15 @@ set -g status-left-length 120
 # (@hivemux-badge, bin/hivemux-sidebar-view 의 status_text 가 적는다)
 set -g status-left "#[bg=#282c34,fg=#e6e9ef]#{?@hivemux-badge,#{E:@hivemux-badge},#[fg=#e6e9ef]  ⬡ #[bold]hivemux  }#[default]"
 set -g status-right-length 160
-# (hivemux-autosave takes its values quoted: an empty option must stay an argument, not vanish from the command)
-# continuum autosave is triggered from status-right (see Persistence below); not on a server that
-# started without restoring (@hivemux-nosave, bin/hivemux-attach): it would replace the snapshot with an empty one
-# continuum 자동 저장은 status-right 에서 돈다 (아래 Persistence). 복원 없이 뜬 서버(@hivemux-nosave,
-# bin/hivemux-attach)에서는 하지 않는다: 저장본을 빈 상태로 덮어쓰게 되므로
+# no #() job here: autosave is one timer (bin/hivemux-autosave --arm, started by hivemux-plugins load); it does not save on a
+# server that started without restoring (@hivemux-nosave, bin/hivemux-attach): it would replace the snapshot with an empty one
+# 여기 #() 작업은 없다: 자동 저장은 타이머 하나 (bin/hivemux-autosave --arm, hivemux-plugins load 가 건다). 복원 없이 뜬 서버
+# (@hivemux-nosave, bin/hivemux-attach)에서는 저장하지 않는다: 저장본을 빈 상태로 덮어쓰게 되므로
 # the pickup board (@hivemux-board, written by bin/hivemux-sidebar-view): tasks that need input or finished;
 # then, on a terminal attached from another Mac (bin/hivemux-attach lists it in @hivemux-remote-clients), this Mac's name
 # 호출판 (@hivemux-board, bin/hivemux-sidebar-view 가 적는다): 입력이 필요하거나 끝난 작업.
 # 그다음, 다른 Mac 에서 붙은 터미널 (bin/hivemux-attach 가 @hivemux-remote-clients 에 적음)이면 이 Mac 의 이름
-set -g status-right "#{?@hivemux-nosave,,#(#{@hivemux-bin}/hivemux-autosave '#{@continuum-save-interval}' '#{@continuum-save-last-timestamp}' '#{@hivemux-continuum-save}')}#{E:@hivemux-board}#{?#{m:* #{client_name} *,#{@hivemux-remote-clients}},#[bg=#{?#{e|>:#{s/^.* #{client_name}=([0-9]+) .*$/\\1/:@hivemux-rtt},150},#d9822b,#7c4dff}#,fg=#ffffff#,bold] ⇄ #{?@hivemux-mac-name,#{@hivemux-mac-name},#h}#{?#{m:* #{client_name}=*,#{@hivemux-rtt}},#[nobold] #{s/^.* #{client_name}=([0-9]+) .*$/\\1/:@hivemux-rtt}ms,} #[default] ,}#{?client_prefix,#[bg=#f5a524 fg=#16181d bold] PREFIX #[default] ,}#{?@hivemux-mod-account,#{?#{==:#{@hivemux-mod-account},#{?@hivemux-account,#{@hivemux-account},default}},#{?#{!=:#{@hivemux-mod-account},default},#[fg=#c9a0ff]◉ #{@hivemux-mod-account}#[default]  ,},#[fg=#c9a0ff]◉ #{@hivemux-mod-account} → #{?@hivemux-account,#{@hivemux-account},default}#[default]  },#{?@hivemux-account,#[fg=#c9a0ff]◉ #{@hivemux-account}#[default]  ,}}#[fg=#626a78]%m-%d  %H:%M  "
+set -g status-right "#{E:@hivemux-board}#{?#{m:* #{client_name} *,#{@hivemux-remote-clients}},#[bg=#{?#{e|>:#{s/^.* #{client_name}=([0-9]+) .*$/\\1/:@hivemux-rtt},150},#d9822b,#7c4dff}#,fg=#ffffff#,bold] ⇄ #{?@hivemux-mac-name,#{@hivemux-mac-name},#h}#{?#{m:* #{client_name}=*,#{@hivemux-rtt}},#[nobold] #{s/^.* #{client_name}=([0-9]+) .*$/\\1/:@hivemux-rtt}ms,} #[default] ,}#{?client_prefix,#[bg=#f5a524 fg=#16181d bold] PREFIX #[default] ,}#{?@hivemux-mod-account,#{?#{==:#{@hivemux-mod-account},#{?@hivemux-account,#{@hivemux-account},default}},#{?#{!=:#{@hivemux-mod-account},default},#[fg=#c9a0ff]◉ #{@hivemux-mod-account}#[default]  ,},#[fg=#c9a0ff]◉ #{@hivemux-mod-account} → #{?@hivemux-account,#{@hivemux-account},default}#[default]  },#{?@hivemux-account,#[fg=#c9a0ff]◉ #{@hivemux-account}#[default]  ,}}#[fg=#626a78]%m-%d  %H:%M  "
 set -g window-status-separator ""
 # a window whose Claude only waits on background shells (@claude_bg "0 <shells>", bin/hivemux-hook Stop): ◌, not the spinner
 # Claude 가 배경 셸만 기다리는 창 (@claude_bg "0 <셸 수>"): 스피너 대신 ◌

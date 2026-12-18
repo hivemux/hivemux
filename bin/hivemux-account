@@ -925,8 +925,6 @@ def env():
         e = effective(proj.get(s, g), lim, s)
         if n is not None or e != glabel:
             tmux("set", "-t", f"={s}:", "@hivemux-account", "" if e == "default" else e)
-    for c in tmux("list-clients", "-F", "#{client_name}").splitlines():
-        tmux("refresh-client", "-t", c, "-S")
 
 
 def process_kids():

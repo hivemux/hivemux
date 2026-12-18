@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
-# Autosave gate for status-right: tmux-continuum's script runs on every status refresh and asks tmux three times
-# whether a save is due (about 5 connections a second on a busy server). tmux hands the two values in, so the
-# answer costs no connection; only when a save is due does the real script run (it checks again, and locks).
-# status-right 용 자동 저장 문지기: continuum 스크립트는 상태줄을 그릴 때마다 돌며 저장할 때인지 tmux 에 세 번 묻는다
-# (바쁜 서버에서 초당 5번 안팎 접속). 두 값은 tmux 가 넘겨 주므로 접속 없이 답하고, 저장할 때가 되면 진짜 스크립트를 돌린다
-#   hivemux-autosave <interval minutes> <last save epoch> <continuum_save.sh>
-interval="$1" last="$2" script="$3"
-[ -x "$script" ] || exit 0
-case "$interval$last" in
-  *[!0-9]*) exec "$script" ;;                    # a value we cannot read: let the real script decide / 읽을 수 없으면 진짜 스크립트가 정한다
+# Autosave timer. A #() job in status-right is rerun on every status redraw (and killed and forked again by every
+# `refresh-client -S`): dozens of forks a minute for a save due every five minutes. One self-rescheduling
+# `run-shell -b -d` does the same with one process per interval.
+# 자동 저장 타이머. status-right 의 #() 작업은 상태줄을 다시 그릴 때마다 (`refresh-client -S` 마다 죽였다 다시) 도니,
+# 5분에 한 번이면 될 저장에 분당 수십 번 프로세스가 뜬다. 스스로 다시 거는 `run-shell -b -d` 하나가 같은 일을 한다
+#   hivemux-autosave --arm          start (or restart) the timer; the first save is one interval later, so a fresh
+#                                   server never overwrites the snapshot before it is restored
+#                                   타이머를 (다시) 건다. 첫 저장은 한 주기 뒤: 갓 뜬 서버가 복원 전에 저장본을 덮어쓰지 않게
+#   hivemux-autosave --tick <gen>   one round (run by the timer): reschedule, then save unless @hivemux-nosave
+#                                   한 번 (타이머가 돌린다): 다시 걸고, @hivemux-nosave 가 아니면 저장
+# <gen> names the timer: --arm makes a new one and an older chain ends at its next round, so a reloaded config never
+# leaves two timers. / <gen> 은 타이머 이름: --arm 이 새로 만들면 이전 줄은 다음 차례에 끝난다 (설정을 다시 읽어도 둘이 되지 않는다)
+self="$0"
+case "$self" in /*) ;; *) self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" ;; esac
+minutes() {                                       # the save interval, 5 when unreadable / 저장 주기 (읽을 수 없으면 5)
+  v="$(tmux show -gqv @continuum-save-interval)"
+  case "$v" in ''|*[!0-9]*) v=5 ;; esac
+  echo "$v"
+}
+case "$1" in
+  --arm)
+    gen="$(date +%s)$$"
+    tmux set -g @hivemux-autosave-gen "$gen"
+    m="$(minutes)"; [ "$m" -gt 0 ] || m=5
+    tmux run-shell -b -d $((m * 60)) "'$self' --tick $gen" ;;
+  --tick)
+    gen="$2"
+    [ -n "$gen" ] && [ "$(tmux show -gqv @hivemux-autosave-gen)" = "$gen" ] || exit 0    # an older timer / 이전 타이머
+    m="$(minutes)"
+    tmux run-shell -b -d $(( (m > 0 ? m : 5) * 60 )) "'$self' --tick $gen"
+    [ "$m" -gt 0 ] || exit 0                      # autosave off / 자동 저장 끔
+    [ -z "$(tmux show -gqv @hivemux-nosave)" ] || exit 0
+    save="$(tmux show -gqv @resurrect-save-script-path)"
+    [ -x "$save" ] || exit 0
+    lock="${TMPDIR:-/tmp}/hivemux-autosave-$(id -u).lock"                              # one save at a time / 한 번에 하나
+    if [ -d "$lock" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null; fi
+    mkdir "$lock" 2>/dev/null || exit 0
+    trap 'rmdir "$lock" 2>/dev/null' EXIT
+    "$save" quiet >/dev/null 2>&1
+    tmux set -g @continuum-save-last-timestamp "$(date +%s)" ;;
+  *) echo "usage: $0 --arm | --tick <gen>" >&2; exit 2 ;;
 esac
-[ -n "$interval" ] || exec "$script"
-[ "$interval" -gt 0 ] || exit 0                  # autosave off / 자동 저장 끔
-now=$(date +%s)                                   # macOS bash 3.2 has no printf %()T / macOS 의 bash 3.2 에는 printf %()T 가 없다
-[ "$now" -ge $(( ${last:-0} + interval * 60 )) ] || exit 0
-exec "$script"

@@ -4,55 +4,59 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUTOSAVE = os.path.join(ROOT, "bin", "hivemux-autosave")
 
 
-class AutosaveGate(unittest.TestCase):
-    def run_gate(self, interval, last):
-        with tempfile.TemporaryDirectory() as d:
-            script = os.path.join(d, "save.sh")
-            with open(script, "w") as f:
-                f.write("#!/bin/sh\ntouch %s/ran\n" % d)
-            os.chmod(script, 0o755)
-            subprocess.run([AUTOSAVE, str(interval), str(last), script], check=True)
-            return os.path.exists(os.path.join(d, "ran"))
+class AutosaveTimer(unittest.TestCase):
+    """bin/hivemux-autosave --tick against a private tmux server (TMUX_TMPDIR): no #() job, one self-rescheduling timer"""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(dir="/tmp")
+        self.env = dict(os.environ, TMUX_TMPDIR=self.d, TMPDIR=self.d)
+        self.env.pop("TMUX", None)
+        self.save = os.path.join(self.d, "save.sh")
+        with open(self.save, "w") as f:
+            f.write("#!/bin/sh\ntouch %s/ran\n" % self.d)
+        os.chmod(self.save, 0o755)
+        self.tmux("new-session", "-d", "-s", "t")
+        self.tmux("set", "-g", "@resurrect-save-script-path", self.save)
+        self.tmux("set", "-g", "@continuum-save-interval", "5")
+        self.tmux("set", "-g", "@hivemux-autosave-gen", "g1")
 
-    def test_not_due_does_not_run_the_real_script(self):
-        self.assertFalse(self.run_gate(5, int(time.time())))
+    def tearDown(self):
+        subprocess.run(["tmux", "kill-server"], env=self.env, capture_output=True)
+        import shutil
+        shutil.rmtree(self.d, ignore_errors=True)
 
-    def test_due_runs_it(self):
-        self.assertTrue(self.run_gate(5, int(time.time()) - 301))
+    def tmux(self, *a):
+        return subprocess.run(["tmux", *a], env=self.env, capture_output=True, text=True).stdout
 
-    def test_off_never_runs(self):
-        self.assertFalse(self.run_gate(0, 0))
+    def tick(self, gen="g1"):
+        subprocess.run([AUTOSAVE, "--tick", gen], check=True, env=self.env)
+        return os.path.exists(os.path.join(self.d, "ran"))
 
-    def test_missing_values_let_the_real_script_decide(self):
-        self.assertTrue(self.run_gate("", ""))
+    def test_tick_saves(self):
+        self.assertTrue(self.tick())
+        self.assertTrue(self.tmux("show", "-gqv", "@continuum-save-last-timestamp").strip().isdigit())
 
-    def test_the_status_right_command_keeps_empty_options_as_arguments(self):
-        """tmux runs the expanded #() through sh: an empty option must not vanish and shift the script path"""
-        import re
+    def test_an_older_timer_does_nothing(self):
+        self.assertFalse(self.tick("old"))
+
+    def test_nosave_server_does_not_save(self):
+        self.tmux("set", "-g", "@hivemux-nosave", "1")
+        self.assertFalse(self.tick())
+
+    def test_interval_zero_is_off(self):
+        self.tmux("set", "-g", "@continuum-save-interval", "0")
+        self.assertFalse(self.tick())
+
+    def test_arm_names_a_new_timer_and_the_tick_reschedules(self):
+        subprocess.run([AUTOSAVE, "--arm"], check=True, env=self.env)
+        gen = self.tmux("show", "-gqv", "@hivemux-autosave-gen").strip()
+        self.assertNotEqual(gen, "g1")
+        self.assertFalse(self.tick("g1"))              # the first chain ended / 첫 줄은 끝났다
+        self.assertTrue(self.tick(gen))
+
+    def test_status_right_has_no_command_job(self):
         conf = open(os.path.join(ROOT, "share", "hivemux.tmux")).read()
-        cmd = re.search(r"#\((#\{@hivemux-bin\}/hivemux-autosave [^)]*)\)", conf).group(1)
-        with tempfile.TemporaryDirectory() as d:
-            script = os.path.join(d, "save.sh")
-            with open(script, "w") as f:
-                f.write("#!/bin/sh\ntouch %s/ran\n" % d)
-            os.chmod(script, 0o755)
-            run = (cmd.replace("#{@hivemux-bin}", os.path.join(ROOT, "bin")).replace("#{@continuum-save-interval}", "")
-                   .replace("#{@continuum-save-last-timestamp}", "").replace("#{@hivemux-continuum-save}", script))
-            subprocess.run(["sh", "-c", run], check=True)
-            self.assertTrue(os.path.exists(os.path.join(d, "ran")))
-
-    def test_no_tmux_is_called(self):
-        with tempfile.TemporaryDirectory() as d:
-            fake = os.path.join(d, "tmux")
-            with open(fake, "w") as f:
-                f.write("#!/bin/sh\ntouch %s/called\n" % d)
-            os.chmod(fake, 0o755)
-            script = os.path.join(d, "save.sh")
-            with open(script, "w") as f:
-                f.write("#!/bin/sh\nexit 0\n")
-            os.chmod(script, 0o755)
-            subprocess.run([AUTOSAVE, "5", str(int(time.time())), script], check=True, env=dict(os.environ, PATH=d + ":" + os.environ["PATH"]))
-            self.assertFalse(os.path.exists(os.path.join(d, "called")))
+        line = [l for l in conf.splitlines() if l.startswith("set -g status-right ")][0]
+        self.assertNotIn("#(", line)
 
 
 class OfficeMenuCache(unittest.TestCase):

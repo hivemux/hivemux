@@ -10,7 +10,7 @@ bin/hivemux-sidebar 가 각 창 왼쪽 칸에서 실행한다.
 - click or press 1-9 to jump; double/right click to rename; q or Esc returns focus
   클릭하거나 1-9 를 누르면 이동, 더블/오른쪽 클릭은 이름 바꾸기, q 나 Esc 는 원래 칸으로
 """
-import errno, functools, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
+import errno, functools, zlib, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
 import hivemux_ext          # pages installed extensions give for a project (also the team page's tabs) / 확장이 프로젝트에 주는 페이지
 import hivemux_notice       # what extensions tell about a project, when it happens / 확장이 일이 생길 때 프로젝트에 대해 알려 주는 것
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
@@ -654,10 +654,40 @@ class Motion:
 PANES = []      # the panes of the last snapshot (see paint_resting) / 마지막 스냅숏의 칸들 (paint_resting 참고)
 
 
+FRESH = threading.Event()     # set when a wake or click asked for a read now: skip the shared pane list once
+PANE_CACHE_TTL = 0.8
+
+
+def pane_list(fmt):
+    """list-panes -a, shared by every sidebar of this server for PANE_CACHE_TTL s (125 sidebars each asking is the
+    server's biggest steady cost); a wake or click reads fresh and refreshes the shared copy
+    list-panes -a 를 이 서버의 모든 사이드바가 짧게 나눠 쓴다 (125개가 각자 부르면 서버의 가장 큰 상시 비용)"""
+    tag = re.sub(r"\W", "_", ",".join(os.environ.get("TMUX", "").split(",")[:2]))[-60:]
+    path = os.path.join(DATA_DIR, f"panes-{tag}-{zlib.crc32(fmt.encode()):08x}.cache")
+    fresh = FRESH.is_set()
+    FRESH.clear()
+    try:
+        if not fresh and tag and 0 <= time.time() - os.stat(path).st_mtime < PANE_CACHE_TTL:
+            with open(path) as f:
+                return f.read()
+    except OSError:
+        pass
+    out = tmux("list-panes", "-a", "-F", fmt)
+    if tag and out:
+        try:
+            tmp = f"{path}.{os.getpid()}"
+            with open(tmp, "w") as f:
+                f.write(out)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return out
+
+
 def snapshot():
     global PANES
     fmt = US.join("#{%s}" % f for f in FIELDS)
-    panes = [dict(zip(FIELDS, l.split(US))) for l in tmux("list-panes", "-a", "-F", fmt).splitlines()]
+    panes = [dict(zip(FIELDS, l.split(US))) for l in pane_list(fmt).splitlines()]
     PANES = [p for p in panes if len(p) == len(FIELDS)]
     return view(PANES, ME)
 
@@ -1287,9 +1317,7 @@ def badges(w, names, text):
             _badge_clean.add(s)
             tmux("set", "-qu", "-t", f"={s}:", "@hivemux-badge", ";", "set", "-qu", "-t", f"={s}:", "@hivemux-badge-bg")
             changed = True
-    if changed:
-        for c in tmux("list-clients", "-F", "#{client_name}").split():
-            tmux("refresh-client", "-S", "-t", c)
+    # a set of an @option redraws every client by itself / @옵션을 set 하면 모든 client 가 저절로 다시 그려진다
 
 
 def active_client(sess):
@@ -1890,7 +1918,6 @@ def set_state(p, new, now):
     tmux("set", "-w", "-t", pid, "@claude_state", new)
     if new != "wait":
         tmux("set", "-pu", "-t", pid, "@claude_wait")
-    tmux("refresh-client", "-S")
     p["@claude_state"], p["@claude_state_at"] = new, ts
     wake_others()
 
@@ -2236,7 +2263,7 @@ def paint_resting(painted, scroll):
     frame it left grew old, so the window you went back to after a while showed it and then jumped to the
     new one. One visible sidebar (the lowest pane number) draws them into their panes, only the rows
     that changed, and only when what it shows changed or its ages are 30 seconds old (drawing all of them
-    every second took a third of a core) (painted: pane -> (size, rows, what it showed, when))
+    every second took a third of a core) (painted: pane -> (size, rows, what it showed, when, when last whole))
     쉬는 사이드바(REST_SH 참고)의 화면을 최신으로 둔다: 쉬는 사이드바는 그리지 못해서 남긴 화면이 낡았고,
     한참 만에 돌아간 창이 그 화면을 보이다가 새 화면으로 튀었다. 보이는 사이드바 하나(칸 번호가 가장
     작은 것)가 그 칸들에 그려 준다. 보여 줄 것이 바뀌었거나 시간 표시가 30초 지났을 때만, 바뀐 줄만
@@ -2292,11 +2319,15 @@ def paint_resting(painted, scroll):
         # what the pane shows (the sidebar drew there itself while awake)
         # 바뀐 줄만, 단 30초마다 모두: 안 바뀌었다고 본 줄이 칸에 보이는 것과 다를 수 있다 (깨어 있던
         # 사이드바가 직접 그렸다)
-        if old and old[0] == size and now - old[3] < 30:
+        # (a whole frame was ~89% of the server's pane output: now only when new, resized, or 10 minutes old)
+        # (통째로 그리는 것이 서버 칸 출력의 약 89% 였다: 이제 처음, 크기가 바뀜, 10분 지남일 때만)
+        if old and old[0] == size and now - old[4] < 600:
             frame = "".join(f"\x1b[{i + 1};1H{ln}" for i, ln in enumerate(lines) if i >= len(old[1]) or old[1][i] != ln)
+            full_at = old[4]
         else:
             frame = "\x1b[H" + "\r\n".join(lines)
-        painted[pid] = size, lines, sig, now
+            full_at = now
+        painted[pid] = size, lines, sig, now, full_at
         if frame:
             ready.append((p, frame))
     if not ready:
@@ -2439,6 +2470,7 @@ def main():
         첫 읽기 (창에 들어와 깨어남): 칸과 설정만, tmux 두 번. 그래서 첫 화면이 바로 나온다 (화면 확인이 든
         전체 읽기는 poller 가 뒤이어). 다른 Mac 의 화면이 붙어 있으면 전체 읽기가 필요해 None"""
         nonlocal shared
+        FRESH.set()
         got = {"snap": snapshot()}
         if got["snap"] is None:
             return got
@@ -2458,7 +2490,11 @@ def main():
         """Polls every second, or at once when asked (a wake, a click), and wakes the loop to draw
         매초, 또는 부르면 바로 (깨움, 클릭) 읽고, 그리라고 루프를 깨운다"""
         while True:
-            want.wait(1.0)
+            # every second while a Claude runs or waits; every 3 s when all rest (a hook's wake still comes at once):
+            # each poll is a list-panes -a of every pane with 37 fields, the server's biggest steady cost after the status line
+            busy = any(p.get("@claude_state") in ("run", "wait") for p in PANES)
+            if want.wait(1.0 if busy else 3.0):
+                FRESH.set()
             want.clear()
             try:
                 got = poll_once(scrolled)
@@ -2564,7 +2600,7 @@ def main():
             if visible:
                 spin = SPIN[int(NOW_T) % len(SPIN)] if animating and not REMOTE_ON and any(look_of(p) == "run" for p in items) else ""
                 if spin != last_spin:
-                    later.put(lambda spin=spin: tmux("set", *(("-g", "@claude_spin", spin) if spin else ("-gu", "@claude_spin")), ";", "refresh-client", "-S"))
+                    later.put(lambda spin=spin: tmux("set", *(("-g", "@claude_spin", spin) if spin else ("-gu", "@claude_spin"))))
                     last_spin = spin
             if visible and not (still and not board_blink):
                 # a finished task you are looking at becomes "seen": on the screen that has the keyboard
@@ -2606,8 +2642,6 @@ def main():
                     def put_board(b=b):
                         if b != tmux("show", "-gqv", "@hivemux-board").rstrip("\n"):
                             tmux("set", "-g", "@hivemux-board", b)
-                            for c in tmux("list-clients", "-F", "#{client_name}").split():
-                                tmux("refresh-client", "-S", "-t", c)
                     later.put(put_board)
                     last_board = b
             # draw while visible; a hidden sidebar draws its first frame, when woken (a project closed, a state
