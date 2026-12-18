@@ -435,3 +435,27 @@ html.hm-scrolled .hdr .tab { min-height: 38px; }
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-mode { display: none; }
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme { display: inline-flex; }
 @media (max-width: 1199px) { .rail .foot .hm-mode { display: none; } .rail .foot .hm-theme { display: inline-flex; } }
+
+/* My turn as the canvas (TA1): compact filters, list rows dot / kind / title / index, the lit choice in ink / 내 차례: 캔버스대로 */
+.trow .seg { width: max-content; }
+.trow .seg > * { flex: none; min-width: 34px; min-height: 32px; padding: 0 10px; font: 600 12.5px/1 var(--f-body); }
+.tlist .lbl { padding: 14px 16px 10px; font: 600 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tlist .li { display: grid; grid-template-columns: 10px 64px minmax(0, 1fr) auto; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line); position: relative; }
+.tlist .li > .chip { justify-self: start; }
+.tlist .li.on { background: var(--wait-bg); box-shadow: none; }
+.tlist .li.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--honey); }
+.tlist .lt { gap: 2px; } .tlist .lt .small { font-size: 12.5px; }
+.tdot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.tdot.wait { background: var(--honey); } .tdot.run { background: var(--run); } .tdot.alert { background: var(--alert); } .tdot.done { background: var(--done, var(--muted)); }
+.tlist .tn { font: 400 12px/1 var(--f-mono); color: var(--muted); }
+.tkeys kbd { font: 500 11px/1 var(--f-mono); }
+.bq .qh { display: flex; align-items: center; gap: 10px; } .bq .qh .tpos { margin-left: auto; }
+.bq .opt { gap: 12px; padding: 11px 14px; min-height: 48px; border-color: var(--edge); background: var(--panel); font-weight: 500; }
+.bq .opt .ok { width: 24px; height: 24px; border-radius: 7px; border: 0; background: var(--hover); font: 700 12px/1 var(--f-body); }
+.bq .opt[aria-pressed="true"] { border: 2px solid var(--fg); padding: 10px 13px; background: var(--soft); box-shadow: none; }
+.bq .opt[aria-pressed="true"] .ok { background: var(--fg); color: var(--bg); }
+.bq .opt .rec { margin-left: auto; border: 0; padding: 4px 8px; font: 700 11px/1 var(--f-body); color: var(--wait-fg); background: var(--wait-bg); }
+.btn kbd { font: 500 11px/1 var(--f-mono); opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 2px 5px; background: none; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--fg2); }
+.btn.ghost:hover { background: var(--hover); }
+.hdr #chips .chip.idle { background: var(--hover); color: var(--fg2); }

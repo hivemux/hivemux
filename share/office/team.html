@@ -461,7 +461,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .tlist .li.on { background: var(--soft); box-shadow: inset 3px 0 0 var(--honey, var(--accent)); }
 .tlist .lt { display: flex; flex-direction: column; min-width: 0; } .tlist .lt b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tlist .bempty, .tlist .tkeys { padding: 14px 16px; } .tkeys { border-top: 1px solid var(--edge); display: flex; gap: 12px; }
-.tfilter { align-self: flex-start; } .tfilter > * { min-width: 84px; }
+.tfilter { align-self: flex-start; }
 @media (max-width: 520px) { .tfilter { max-width: 100%; flex-wrap: wrap; } .tfilter > * { min-width: 0; flex: 1 1 auto; } }
 .qmain { font-size: 18px; line-height: 1.5; }
 .qtitle { margin: 0; font-size: 20px; line-height: 1.4; }
@@ -899,7 +899,7 @@ function drawTop() {
   if (!t) { put('#chips', ''); put('#topact', ''); return; }
   const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => PGROUP[kOf(r)] === 'idle').length;
   { const sub = running ? tr(`일하는 중 ${work}/${t.roles.length}`, `Working ${work}/${t.roles.length}`) : '', h = document.documentElement; if ((h.dataset.hmSub || '') !== sub) { h.dataset.hmSub = sub; dispatchEvent(new Event('hm-sub')); } }
-  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
+  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip idle"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
 }
@@ -912,7 +912,7 @@ function drawTitle() {
     return;
   }
   const lead = t.roles.find(r => r.lead);
-  const line = [lead ? tr(`리드 ${lead.name}`, `Lead: ${lead.name}`) : '', tr(`역할 ${t.roles.length}`, `${t.roles.length} roles`),
+  const line = [lead && !/^(리드|lead)$/i.test(lead.name) ? tr(`리드 ${lead.name}`, `Lead: ${lead.name}`) : '', tr(`역할 ${t.roles.length}개`, `${t.roles.length} roles`),
     t.mode ? tr(`${word(MODE_NAMES, t.mode)} 운영`, `${word(MODE_NAMES, t.mode)} mode`) : tr('역할별 조정', 'Adjusted per role'),
     HONEY.key === KEY() && HONEY.n !== null ? tr(`오늘 꿀 ${HONEY.n}`, `${HONEY.n} honey today`) : ''].filter(Boolean).map(esc).join(' · ');
   const tn = $('#tname');
@@ -1434,7 +1434,7 @@ function qParse(body) {
   let want = 'A', inRun = false;
   for (const l of lines) {
     const m = l.match(OPT), letter = m && (m[2] || m[3] || m[4]);
-    if (m && letter.toUpperCase() === want) { opts.push({ k: want, text: m[6].trim(), rec: !!(m[1] || m[5]) }); want = String.fromCharCode(want.charCodeAt(0) + 1); inRun = true; }
+    if (m && letter.toUpperCase() === want) { opts.push({ k: want, text: m[6].trim().replace(new RegExp('^' + want + '[.):：]\\s*', 'i'), ''), rec: !!(m[1] || m[5]) }); want = String.fromCharCode(want.charCodeAt(0) + 1); inRun = true; }
     else if (inRun && opts.length && /^\s{2,}\S/.test(l)) opts[opts.length - 1].text += ' ' + l.trim();
     else (inRun ? post : pre).push(l);
   }
@@ -1526,7 +1526,7 @@ function turnStep(d) {
 }
 function qDetail(t, x) {
   const q = x.q, pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t);
-  return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')}${x.pos ? ' · ' + esc(D.project.name || S.project || '') + ' · ' + x.pos : ''}</span></div>
+  return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
     ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${q.i}" data-v="${o.k}" aria-pressed="${S.picks[q.i] === o.k}"><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
@@ -1535,7 +1535,7 @@ function qDetail(t, x) {
     <div class="ans"><label class="sr" for="qa${q.i}">${tr('의견', 'Your words')}</label><textarea id="qa${q.i}" data-q="${q.i}" rows="2" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[q.i] || '')}</textarea></div>
     <div class="iacts"><button class="btn primary" type="button" data-act="qsend" data-q="${q.i}">${tr('보내기', 'Send')} <kbd>⌘↵</kbd></button><span style="flex:1"></span>
       ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
-      <button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button><button class="btn" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
+      <button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button><button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
 }
 function rpDetail(t, x) {
   const r = x.rp;
@@ -1555,7 +1555,7 @@ function apDetail(t, x) {
     <p>${tr('권한 요청이나 질문에 답을 기다리고 있습니다. 창에서 답하면 이어서 일합니다.', 'It waits for an answer to a permission request or a question; answer in its window and it carries on.')}</p>
     <div class="iacts">${x.r.pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc(x.r.pane)}">${tr('창으로 이동', 'Go to window')}</button>` : ''}</div></div>`;
 }
-const scopeSeg = () => `<span class="seg" role="group" aria-label="${tr('범위', 'Scope')}"><button type="button" data-act="tscope" data-k="one" aria-pressed="${S.tscope !== 'all' && S.tscope !== 'past'}">${tr('이 프로젝트', 'This project')}</button><button type="button" data-act="tscope" data-k="all" aria-pressed="${S.tscope === 'all'}">${tr('모든 프로젝트', 'All projects')} ${(D.projects || []).reduce((n, p) => n + (p.turn || 0), 0)}</button><button type="button" data-act="tscope" data-k="past" aria-pressed="${S.tscope === 'past'}">${tr('지난 것 7일', 'Past 7 days')}</button></span>`;
+const scopeSeg = () => `<span class="seg" role="group" aria-label="${tr('범위', 'Scope')}"><button type="button" data-act="tscope" data-k="one" aria-pressed="${S.tscope !== 'all' && S.tscope !== 'past'}">${tr('이 프로젝트', 'This project')}</button><button type="button" data-act="tscope" data-k="all" aria-pressed="${S.tscope === 'all'}">${tr('모든 프로젝트', 'All projects')} ${(D.projects || []).reduce((n, p) => n + (p.turn || 0), 0)}</button><button type="button" data-act="tscope" data-k="past" aria-pressed="${S.tscope === 'past'}" title="${tr('지난 7일', 'The past 7 days')}">${tr('지난 것', 'Past')}</button></span>`;
 // every project with something waiting, most first; a row opens that project's My turn / 기다리는 것이 있는 모든 프로젝트, 많은 순. 누르면 그 프로젝트의 내 차례
 function turnAll() {
   const ps = D.projects.filter(p => p.turn > 0).sort((a, b) => b.turn - a.turn);
@@ -1574,8 +1574,8 @@ function turnLive(t) {
   if (S.tscope === 'all') return turnAll();
   put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${k}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
   put('#t-scope', scopeSeg());
-  put('#t-list', its.length ? its.map(x => { const c = TCHIP[x.kind];
-    return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span></span></button>`; }).join('')
+  put('#t-list', its.length ? its.map((x, i) => { const c = TCHIP[x.kind];
+    return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="tdot ${c[0]}"></span><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span></span><span class="tn">${i + 1}</span></button>`; }).join('')
     : `<div class="bempty muted">${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</div>`);
   // the detail is drawn again only when the item or its content changes, so typing is not lost / 항목이나 내용이 바뀔 때만 다시 그려 입력이 사라지지 않게
   const sel = its.find(x => x.id === S.tsel); if (sel) sel.pos = (its.indexOf(sel) + 1) + ' / ' + its.length; const key = KEY() + '|' + (sel ? sel.id + (sel.q ? sel.q.head : sel.rp ? sel.rp.thread.length + ':' + sel.rp.at : sel.r ? sel.r.pane + (sel.r.since || '') : sel.trust.length) : '-');

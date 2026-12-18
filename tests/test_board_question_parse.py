@@ -32,6 +32,12 @@ class QParse(unittest.TestCase):
         self.assertTrue(p["opts"][0]["rec"])
         self.assertFalse(p["opts"][1]["rec"])
 
+    def test_letter_written_twice_shows_once(self):
+        # questions.md: "(recommended) A. A. 배포 — …" drew "A  A. 배포"
+        p = self.parse("q?\n(recommended) A. A. 배포 — 지금\nB. B. 보류\nC. Also fine")
+        self.assertEqual([o["text"] for o in p["opts"]], ["배포 — 지금", "보류", "Also fine"])
+        self.assertTrue(p["opts"][0]["rec"])
+
     def test_plain_questions_and_out_of_order_stay_plain(self):
         self.assertEqual(self.keys("이름을 알려 주세요."), [])
         self.assertEqual(self.keys("q?\n- (b) 하나\n- (c) 둘"), [])
