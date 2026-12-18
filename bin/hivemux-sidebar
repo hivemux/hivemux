@@ -6,7 +6,7 @@
 #   hivemux-sidebar fix                  reset every sidebar to @hivemux-sidebar-width
 #                                        모든 사이드바 폭을 @hivemux-sidebar-width 로 되돌린다
 #   hivemux-sidebar sizer                the largest screen sizes windows (window-size largest)
-#                                        마지막으로 초점을 받은 클라이언트만 창 크기를 정한다
+#                                        가장 큰 화면이 창 크기를 정한다 (window-size largest)
 #   hivemux-sidebar reap [window_id]     close windows that only contain a sidebar (that window, or all)
 #                                        사이드바만 남은 창을 닫는다
 #   hivemux-sidebar rebuild              after restore: drop sidebars restored as shells, recreate
@@ -242,6 +242,6 @@ case "$1" in
     else
       t set -g @hivemux-sidebar on; ON=on; "$0" ensure
     fi ;;
-  *) echo "usage: $0 ensure [win]|fix|sizer [in client]|reap|rebuild|respawn|toggle" >&2; exit 2 ;;
+  *) echo "usage: $0 ensure [win]|fix|sizer|reap|rebuild|respawn|toggle" >&2; exit 2 ;;
 esac
 exit 0
