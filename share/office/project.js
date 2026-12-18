@@ -141,11 +141,11 @@
     sel.addEventListener('change', drawBtn);
     drawBtn();
   };
-  // a page the office sends this window to (bin/hivemux-office /nav): a path, or "home" from the office button on this computer's own
-  // screen, which takes a page about another computer (away) to this one's building and leaves the rest. True when it goes.
-  // 사무실이 이 창을 보내는 페이지: 경로, 또는 이 컴퓨터 화면의 사무실 버튼이 보낸 "home": 다른 컴퓨터를 보는 페이지만 이 컴퓨터 건물로
-  const follow = (nav, away = !!get().ssh) => {
-    const to = nav === 'home' ? (away ? '/' : '') : nav || '';
+  // where the office sends this window (bin/hivemux-office take_nav, d = its answer): d.nav a path, or d.home from the office button
+  // on this computer's own screen, which takes a page about another computer (away) to this one's building and leaves the rest.
+  // True when it goes. / 사무실이 이 창을 보내는 곳: d.nav 경로, 또는 이 컴퓨터 화면의 사무실 버튼이 보낸 d.home: 다른 컴퓨터를 보는 페이지만 이 컴퓨터 건물로
+  const follow = (d, away = !!get().ssh) => {
+    const to = d && d.home ? (away ? '/' : '') : (d && d.nav) || '';
     if (!to || to === location.pathname + location.search) return false;
     location.href = to; return true;
   };

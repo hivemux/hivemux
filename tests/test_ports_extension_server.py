@@ -22,6 +22,7 @@ exit 0
 FAKE_PS = r'''#!/bin/sh
 case "$*" in
   *"-o uid="*) echo "200 ${FAKE_PPID:-1} $(id -u) $FAKE_COMM" ;;
+  *"pid= -o command="*) echo "200 $FAKE_ARGS" ;;
   *command=*) echo "$FAKE_ARGS" ;;
   *) echo "200 ${FAKE_PPID:-1}" ;;
 esac

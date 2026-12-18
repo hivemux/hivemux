@@ -122,7 +122,7 @@ words(); load();
 setInterval(() => { if (!document.hidden) load(); }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 // a page sent here (hivemux-office --team) / 여기로 보낸 페이지
-setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); hmProject.follow(d.nav); } catch (e) {} }, 5000);
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); hmProject.follow(d); } catch (e) {} }, 5000);
 </script>
 <script src="/shell.js"></script>
 </body>

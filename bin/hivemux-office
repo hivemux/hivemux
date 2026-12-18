@@ -1074,7 +1074,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({"seen": round(min(ages), 1) if ages else None, "pages": len(ages), "nav": bool(Handler.nav)}))
         if path == "/heartbeat" and self.trusted():     # a page with no poll of its own (Docs) / 따로 묻지 않는 페이지 (문서)
             self.page_asked()
-            return self.send(200, json.dumps({"nav": take_nav()}))
+            return self.send(200, json.dumps(take_nav()))
         if path in ("/state", "/artifacts/list", "/ext/list") or path.startswith("/team/") or EXT_DATA.fullmatch(path):
             if not self.trusted():
                 return self.send(403, "{}")
@@ -1085,7 +1085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # what extensions show beside the building, for this Mac's office only
             # 확장이 건물 옆에 보이는 것. 이 Mac 의 사무실에만
             local["ext"] = merged_ext(Handler.exts.state(), Handler.remotes)
-            return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), "nav": take_nav(),
+            return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), **take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
         # extensions' pages: an entry each in the nav (share/office/ext.js), the office's frame round it
@@ -1350,9 +1350,12 @@ def query(path):
 
 
 def take_nav():
-    """A page the window should go to, once (asked in the last 10 s) / 창이 갈 페이지, 한 번만 (10초 안에 요청된 것)"""
+    """{"nav": a page the window should go to, "home": true from this computer's office button (share/office/project.js
+    follow)}, once (asked in the last 10 s). home is a field of its own: a page from before it took any nav as a path
+    {"nav": 창이 갈 페이지, "home": 이 컴퓨터 사무실 버튼이면 true}, 한 번만 (10초 안에 요청된 것). home 은 따로: 그 전 페이지는 nav 를 경로로 갔다"""
     nav, Handler.nav = Handler.nav, None
-    return nav[0] if nav and time.time() - nav[1] < 10 else None
+    p = nav[0] if nav and time.time() - nav[1] < 10 else None
+    return {"nav": None, "home": True} if p == "home" else {"nav": p}
 
 
 REPORTS = {}     # (project, date) -> (when, body): past days' reports / 지난 날의 리포트
@@ -1565,7 +1568,7 @@ def local_team_state(project):
     marks = Handler.exts.marks_for([p["folder"] for p in projects if p["folder"]]) if Handler.exts else {}
     for p in projects:
         p["marks"] = marks.get(p["folder"], [])
-    out = {"lang": lang(), "projects": projects, "templates": teams.templates(), "nav": take_nav(), "project": None}
+    out = {"lang": lang(), "projects": projects, "templates": teams.templates(), **take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)
         out["project"] = st if ok else None
