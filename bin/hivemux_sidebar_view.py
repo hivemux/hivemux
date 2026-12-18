@@ -10,7 +10,7 @@ bin/hivemux-sidebar 가 각 창 왼쪽 칸에서 실행한다.
 - click or press 1-9 to jump; double/right click to rename; q or Esc returns focus
   클릭하거나 1-9 를 누르면 이동, 더블/오른쪽 클릭은 이름 바꾸기, q 나 Esc 는 원래 칸으로
 """
-import errno, functools, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
+import errno, functools, zlib, os, queue, re, shlex, socket, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
 import hivemux_ext          # pages installed extensions give for a project (also the team page's tabs) / 확장이 프로젝트에 주는 페이지
 import hivemux_notice       # what extensions tell about a project, when it happens / 확장이 일이 생길 때 프로젝트에 대해 알려 주는 것
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
@@ -663,7 +663,7 @@ def pane_list(fmt):
     server's biggest steady cost); a wake or click reads fresh and refreshes the shared copy
     list-panes -a 를 이 서버의 모든 사이드바가 짧게 나눠 쓴다 (125개가 각자 부르면 서버의 가장 큰 상시 비용)"""
     tag = re.sub(r"\W", "_", ",".join(os.environ.get("TMUX", "").split(",")[:2]))[-60:]
-    path = os.path.join(DATA_DIR, f"panes-{tag}.cache")
+    path = os.path.join(DATA_DIR, f"panes-{tag}-{zlib.crc32(fmt.encode()):08x}.cache")
     fresh = FRESH.is_set()
     FRESH.clear()
     try:
