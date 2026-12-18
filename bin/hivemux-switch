@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# hivemux-switch [-c <client>] <session>: switch-client, after the session's windows have been grown to the size of the
+# client that switches. A window grown by the switch itself is drawn once with a stretched sidebar before anything can
+# fix it; grown first (while hidden from that client) it arrives at its size. Never shrinks a window.
+# hivemux-switch [-c <클라이언트>] <세션>: switch-client 하되, 그 전에 세션의 창을 옮겨 오는 클라이언트 크기로 키워 둔다.
+# 전환이 창을 키우면 사이드바가 늘어난 채로 한 번 그려진 뒤에야 고칠 수 있다. 미리 키우면 제 크기로 나타난다. 창을 줄이지는 않는다.
+TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
+t() { "$TMUX_BIN" ${HIVEMUX_SOCKET:+-L "$HIVEMUX_SOCKET"} "$@" </dev/null; }
+client=""; [ "$1" = "-c" ] && { client="$2"; shift 2; }
+arg="${1#=}"; win=""
+[ -n "$arg" ] || exit 1
+# "session:window" (what choose-tree hands over): the window is selected after the switch
+case "$arg" in ?*:?*) win="${arg#*:}"; sess="${arg%%:*}" ;; *) sess="${arg%:}" ;; esac
+# no client named: the one switch-client would pick, the most recently active
+[ -n "$client" ] || client="$(t list-clients -F '#{client_activity} #{client_name}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
+# prev / next / last: the session switch-client -p / -n / -l would go to
+case "$sess" in
+  prev|next|last)
+    # from the client's own session (display -p -c would name the most recently used one)
+    read -r cur last <<<"$(t list-clients -F '#{client_name} #{client_session} #{client_last_session}' 2>/dev/null | awk -v c="$client" '$1==c {print $2, $3}')"
+    if [ "$sess" = last ]; then sess="$last"
+    else
+      list="$(t list-sessions -F '#{session_name}' | sort)"
+      if [ "$sess" = next ]; then sess="$(printf '%s\n' "$list" | awk -v c="$cur" 'f{print;exit} $0==c{f=1}')"; [ -n "$sess" ] || sess="$(printf '%s\n' "$list" | head -1)"
+      else sess="$(printf '%s\n' "$list" | awk -v c="$cur" '$0==c{print p;exit} {p=$0}')"; [ -n "$sess" ] || sess="$(printf '%s\n' "$list" | tail -1)"; fi
+    fi
+    [ -n "$sess" ] || exit 0 ;;
+esac
+cw=0; ch=0
+if [ -n "$client" ]; then
+  read -r cw ch <<<"$(t list-clients -F '#{client_name} #{client_width} #{client_height} #{status}' | awk -v c="$client" '$1==c { print $2, $3 - ($4 == "off" ? 0 : 1) }')"
+fi
+wins=""
+if [ "${cw:-0}" -gt 0 ] && [ "${ch:-0}" -gt 0 ]; then
+  while read -r w ww wh; do
+    nx=$ww; [ "$cw" -gt "$nx" ] && nx=$cw
+    ny=$wh; [ "$ch" -gt "$ny" ] && ny=$ch
+    [ "$nx" = "$ww" ] && [ "$ny" = "$wh" ] && continue
+    t resize-window -t "$w" -x "$nx" -y "$ny" && wins="$wins $w"
+  done < <(t list-windows -t "=$sess" -F '#{window_id} #{window_width} #{window_height}')
+fi
+t switch-client ${client:+-c "$client"} -t "=$sess"; rc=$?
+# resize-window made them manual: give the size back to tmux (largest of the screens on the session)
+for w in $wins; do t set -wu -t "$w" window-size; done
+[ -n "$win" ] && t select-window -t "=$sess:$win"
+exit $rc
