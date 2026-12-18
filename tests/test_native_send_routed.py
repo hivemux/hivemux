@@ -29,7 +29,8 @@ class RouteTest(unittest.TestCase):
         with mock.patch.object(team, "project", return_value=("hivemux", self.d)), mock.patch.object(team, "load", return_value=tm), \
              mock.patch.object(team, "team_dir", return_value=self.d), mock.patch.object(team, "panes", return_value=[]), \
              mock.patch.object(team, "role_of", return_value=found), mock.patch.object(team, "inbox_kick"), \
-             mock.patch.object(team, "handoff") as ho, contextlib.redirect_stdout(out):
+             mock.patch.object(team, "handoff") as ho, mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.d}), \
+             mock.patch("hivemux_native.LOG", os.path.join(self.d, "native.log")), contextlib.redirect_stdout(out):
             team.route_native("%1", {"tool_input": {"to": to, "message": message, "summary": "s"}})
             ib = team.inbox_of(None)[0]
             return out.getvalue(), ho, ib
@@ -41,6 +42,8 @@ class RouteTest(unittest.TestCase):
         self.assertEqual([m["body"] for m in ib.waiting("qa")], ["line one\nline two"])
         self.assertTrue(os.path.isdir(os.path.join(self.d, "inbox", "qa")) or ib.ids("qa"))
         ho.assert_called_once()
+        with open(os.path.join(self.d, "native.log")) as f:
+            self.assertRegex(f.read(), r"routed\tm\w+\thivemux-qa\ts\n")
 
     def test_others_go_the_native_way(self):
         for to in ("wooriga-community-planner", "user", "*", "hivemux-core"):
@@ -49,6 +52,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(ib.waiting("qa"), [])
         out, ho, ib = self.go("hivemux-qa", message={"type": "shutdown_request"})
         self.assertEqual(out, "")
+        self.assertFalse(os.path.exists(os.path.join(self.d, "native.log")))
 
 
 if __name__ == "__main__":

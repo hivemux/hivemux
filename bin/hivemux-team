@@ -3943,6 +3943,8 @@ def route_native(pane, hook):
     except SystemExit:
         return
     handoff(pane, to, inp.get("summary") or body)
+    import hivemux_native         # the native trace shows the routed ones too (why, id, to, summary)
+    hivemux_native.log(f"routed\tm{mid}\t{to}\t{' '.join((inp.get('summary') or body).split())[:80]}")
     why = tr(f"hivemux 받은편지함으로 보냈습니다 [m{mid}] ({'전달됨' if got else '보관됨, 받는 역할이 쉬면 전달'}). 기본 전송은 일부러 막았습니다. 다시 보내지 마십시오. 앞으로 팀원에게는 `hivemux team send <역할> \"글\"` 을 쓰십시오.",
              f"Sent through the hivemux inbox [m{mid}] ({'delivered' if got else 'kept, delivered when the role rests'}). The native send is blocked on purpose; do not send it again. To a teammate use `hivemux team send <role> \"text\"`.")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}, ensure_ascii=False))
