@@ -1,6 +1,7 @@
 """team.toml written with only tables must not start with a blank line."""
-import importlib.machinery, importlib.util, os, unittest
+import importlib.machinery, importlib.util, os, sys, unittest
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
 P = os.path.join(os.path.dirname(__file__), "..", "bin", "hivemux-team")
 
 
