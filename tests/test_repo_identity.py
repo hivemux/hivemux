@@ -101,6 +101,21 @@ class MarksByIdInTheOffice(unittest.TestCase):
         self.assertEqual(got[a], ["Autopilot"])
         self.assertEqual(got[plain], ["Swarm"])
 
+    def test_one_repo_marked_twice_shows_once(self):
+        # Autopilot marked the main folder and a worktree of the same repo: the picker showed "Autopilot Autopilot" and squeezed the name out
+        a = os.path.join(self.tmp, "repo")
+        os.makedirs(a)
+        git(a, "init", "-q")
+        git(a, "remote", "add", "origin", "git@github.com:O/a.git")
+        ex = self.office.Extensions.__new__(self.office.Extensions)
+        import threading
+        ex.lock = threading.Lock()
+        ex.got = {"autopilot": {"marks": [
+            {"folder": a, "label": "Autopilot", "id": "GitHub.com__O__a"},
+            {"folder": "/wt/a-fix", "label": "Autopilot", "id": "GitHub.com__O__a"},
+            {"folder": a, "label": "Autopilot", "id": ""}]}}
+        self.assertEqual(ex.marks_for([a])[a], ["Autopilot"])
+
 
 if __name__ == "__main__":
     unittest.main()
