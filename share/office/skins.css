@@ -58,7 +58,7 @@ html[data-skin="a"][data-mode="light"], html[data-skin="a"] { --muted: #5A564D; 
 html[data-skin="c"][data-mode="light"], html[data-skin="c"] { --muted: #565E80; }
 html[data-skin="d"][data-mode="light"], html[data-skin="d"] { --muted: #6B5128; }
 html[data-skin="d"][data-mode="light"] .drh .dpill.fail, html[data-skin="d"][data-mode="light"] .dpill.fail { color: #A8341F; }
-.broles .card.stale { opacity: 1; background: var(--soft); }
+.broles .card.stale { opacity: .94; background: var(--soft); --muted: var(--fg2); }
 html[data-mode="light"] .steps li.run, html[data-mode="light"] .dp .dhb.run { background: var(--run-fg); color: #fff; }
 html[data-mode="light"] .steps li.run .sr { color: #fff; }
 html[data-mode="dark"] .steps li.run, html[data-mode="dark"] .dp .dhb.run { background: var(--run-solid); }

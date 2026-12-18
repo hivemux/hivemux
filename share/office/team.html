@@ -439,9 +439,9 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bq .lk .lkn { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bq .lk button, .bq .lk a { border: 0; background: var(--soft); color: var(--fg); border-radius: 999px; padding: 2px 10px; min-height: 26px; font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
 .bq .lk button:hover, .bq .lk a:hover { background: var(--edge); }
-.qprev { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
+.qprev { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); display: flex; align-items: stretch; justify-content: flex-end; padding: 0; }
 .qprev[hidden] { display: none; }
-.qprev .qp { background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.qprev .qp { background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px 0 0 14px; border-right: 0; width: min(760px, 100%); height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .qprev .qph { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
 .qprev .qph span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qprev iframe { flex: 1; width: 100%; border: 0; background: #fff; }
@@ -485,7 +485,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .broles .rh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; } .broles .rh time { margin-left: auto; font-size: 12px; color: var(--muted); }
 .broles .lbl { font-size: 12px; color: var(--muted); margin-top: 6px; font-weight: 700; }
 .broles .md { max-height: 220px; overflow: auto; }
-.broles .card.stale { opacity: .6; }
+.broles .card.stale { opacity: .94; --muted: var(--fg2); }
 .trow { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .broles .card.clk { cursor: pointer; } .broles .card.clk:hover { border-color: var(--accent); }
 .ndrawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.18); z-index: 60; display: flex; flex-direction: column; }
@@ -935,7 +935,10 @@ document.querySelectorAll('.tab').forEach(b => {
     e.preventDefault(); const k = TABS[(j + TABS.length) % TABS.length]; setTab(k); $('#tab-' + k).focus();
   };
 });
-window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h)) setTab(h); });
+window.addEventListener('hashchange', () => { const h = oldTab(location.hash.slice(1)); if (TABS.includes(h)) setTab(h); });
+// the file preview is a drawer from the right: Esc or a click outside it closes it / 파일 미리보기는 오른쪽 서랍: Esc 나 바깥을 누르면 닫힌다
+addEventListener('keydown', e => { const x = $('#qprev'); if (e.key === 'Escape' && x && !x.hidden) ACT.qprevx(); });
+document.addEventListener('mousedown', e => { const x = $('#qprev'); if (x && !x.hidden && e.target === x) ACT.qprevx(); });
 // the title row sticks under the bar (as tall as it is now) and goes thinner once the page has scrolled
 // 제목 줄은 막대 (지금 높이) 아래에 붙고, 페이지가 스크롤되면 얇아진다
 new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $('.top').offsetHeight + 'px')).observe($('.top'));
