@@ -46,6 +46,20 @@ class Records(unittest.TestCase):
         self.assertEqual(R.search(self.d, "body", role="lead"), "")
         self.assertEqual(len([f for f in os.listdir(os.path.join(self.d, "archive")) if f.startswith("records-")]), 1)
 
+    def test_plain_claude_diet_leaves_handoff_alone(self):
+        # a non-team Claude's ref file (bin/hivemux-sdk) stays a file: no ingest, no `team ref` command in its ask
+        import importlib.machinery, importlib.util
+        l = importlib.machinery.SourceFileLoader("hm_team", os.path.join(BIN, "hivemux-team"))
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("hm_team", l))
+        l.exec_module(m)
+        ref = os.path.join(self.d, "s1.notes-ref.md")
+        open(ref, "w").write("## 12-01 a\nb\n")
+        ask = m.notes_ask(os.path.join(self.d, "s1.notes.md"), 3000, ref)
+        self.assertIn(ref, ask)
+        self.assertNotIn("team ref", ask)
+        self.assertEqual(open(ref).read(), "## 12-01 a\nb\n")
+        self.assertFalse(os.path.exists(os.path.join(self.d, "records.sqlite")))
+
 
 if __name__ == "__main__":
     unittest.main()

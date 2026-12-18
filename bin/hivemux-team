@@ -2740,11 +2740,16 @@ def notes_ask(path, most, ref, questions=""):
     """What a Claude is told to write before its conversation is cleared (bin/hivemux-sdk asks the same)
     대화를 비우기 전에 쓰게 하는 것 (bin/hivemux-sdk 도 같게 묻는다)"""
     n = len(_read(path))
-    rid = os.path.basename(ref)[:-len("-ref.md")]
-    try:
-        hivemux_records.ingest(os.path.dirname(ref))       # what old prompts appended to the ref file / 옛 프롬프트가 ref 파일에 붙인 것
-    except Exception:
-        pass
+    # only a team role's ref file has the records database; a plain Claude's (bin/hivemux-sdk, in the handoff folder) stays a file
+    # 기록 데이터베이스는 팀 역할의 것뿐. 일반 Claude (bin/hivemux-sdk, handoff 폴더) 의 ref 는 그대로 파일
+    team_ref = os.path.dirname(ref).endswith(os.sep + ".hivemux" + os.sep + "notes") and ref.endswith("-ref.md")
+    if team_ref:
+        rid = os.path.basename(ref)[:-len("-ref.md")]
+        try:
+            hivemux_records.ingest(os.path.dirname(ref))       # what old prompts appended to the ref file / 옛 프롬프트가 ref 파일에 붙인 것
+        except Exception:
+            pass
+    where = f"the records database: {ref_how(rid)}" if team_ref else ref
     q = (f"Questions waiting for the user's answer are carried over as they are when {questions} has them as (waiting for an answer). Add any it lacks, and do not copy them into the notes. "
          if questions else "Write questions to the user still unanswered word for word. ")
     name = talk_lang() or "the user's language"
@@ -2752,7 +2757,7 @@ def notes_ask(path, most, ref, questions=""):
           else "Write the notes in terse English, no prose; quote what the user must read word for word. ")
     return (f"(hivemux diet) The conversation is large, so it starts fresh soon. Bring {path} up to date within {most} letters (now {n}). "
             f"The fresh conversation reads all of it, so keep only what carries on: state, what comes next and the lines of the files it needs, decisions that still hold, the commands to start stopped background work again. {q}"
-            f"Move records of finished work and reasons of past decisions to the records database: {ref_how(rid)} Make no copies of the notes. Only that, nothing else.")
+            f"Move records of finished work and reasons of past decisions to {where} Make no copies of the notes. Only that, nothing else.")
 
 
 def fresh_ask(files, again=False):
