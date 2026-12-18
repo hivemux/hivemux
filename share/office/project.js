@@ -91,7 +91,7 @@
       const it = items().find(x => x.on) || items()[0];
       // dot + name + a line under it (the Mac, and how many roles work: the team page tells it in <html data-hm-sub>) / 점 + 이름 + 아래 줄 (Mac, 일하는 역할 수: 팀 화면이 <html data-hm-sub> 로 알린다)
       const sub = it ? [it.mac, it.on ? document.documentElement.dataset.hmSub || '' : ''].filter(Boolean).join(' \u00b7 ') : '';
-      btn.innerHTML = it ? `<span class="hm-dd-dot ${it.turn ? 'wait' : sub ? 'run' : ''}"></span><span class="hm-dd-txt"><span class="hm-dd-name">${it.mac ? '\u21c4 ' : ''}${esc(it.name)}</span>${sub ? `<span class="hm-dd-sub">${esc(sub)}</span>` : ''}</span>${chips(it, true)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg>` : '';
+      btn.innerHTML = it ? `<span class="hm-dd-dot ${it.turn ? 'wait' : it.on && document.documentElement.dataset.hmRun === '1' ? 'run' : ''}"></span><span class="hm-dd-txt"><span class="hm-dd-name">${it.mac ? '\u21c4 ' : ''}${esc(it.name)}</span>${sub ? `<span class="hm-dd-sub">${esc(sub)}</span>` : ''}</span>${chips(it, true)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg>` : '';
       btn.title = it ? it.name : '';
     };
     const close = () => { if (!pop) return; pop.remove(); pop = null; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', away, true); };

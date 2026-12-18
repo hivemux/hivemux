@@ -877,11 +877,13 @@ function render() {
 }
 // the top bar's right side: what waits on you, who works, and stopping or starting the team
 // 위 막대의 오른쪽: 나를 기다리는 것, 일하는 역할, 팀 멈추기나 시작
+// the picker's line under the project's name (share/office/project.js reads <html data-hm-sub>) / 고르개의 이름 밑 줄
+function setSub(sub, run) { const h = document.documentElement, r = run ? '1' : ''; if ((h.dataset.hmSub || '') !== sub || (h.dataset.hmRun || '') !== r) { h.dataset.hmSub = sub; h.dataset.hmRun = r; dispatchEvent(new Event('hm-sub')); } }
 function drawTop() {
   const t = team();
-  if (!t) { put('#chips', ''); put('#topact', ''); return; }
+  if (!t) { put('#chips', ''); put('#topact', ''); setSub(tr('팀 없음', 'No team'), false); return; }
   const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => PGROUP[kOf(r)] === 'idle').length;
-  { const sub = running ? tr(`일하는 중 ${work}/${t.roles.length}`, `Working ${work}/${t.roles.length}`) : '', h = document.documentElement; if ((h.dataset.hmSub || '') !== sub) { h.dataset.hmSub = sub; dispatchEvent(new Event('hm-sub')); } }
+  setSub(running ? tr(`일하는 중 ${work}/${t.roles.length}`, `Working ${work}/${t.roles.length}`) : '', running > 0);
   put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip idle"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
@@ -1074,31 +1076,32 @@ hmProject.onchange(p => { if (D && p.name && (p.name !== S.project || p.ssh !== 
 $('#project').addEventListener('change', e => { const p = D.projects[+e.target.value] || {}; S.project = p.name || ''; S.ssh = p.ssh || ''; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); });
 
 // ── no team yet: templates, the wizard and the assistant / 팀이 없을 때: 템플릿, 위저드, 도우미 ─────────────────
+// a role's mark in a template's chain: a short Latin name whole (QA), else its first letter (기획 → 기) / 템플릿 사슬의 역할 표시
+const initial = n => /^[A-Za-z]{1,3}$/.test(n) ? n : [...String(n)][0] || '?';
 function renderStart(m) {
   const cards = D.templates.map(t => `
     <article class="card tpl">
-      <div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between"><div><h3>${esc(t.name)}</h3><p>${esc(t.description || '')}</p></div>
-        <span class="tag ${t.builtin ? 'honey' : ''}">${t.builtin ? tr('기본', 'Built in') : tr('내 템플릿', 'My template')}</span></div>
-      <div class="flow">${t.flow.map((id, i) => icon(id, 28) + (i < t.flow.length - 1 ? ARROW : '')).join('')}</div>
-      <div class="tchips"><span>${tr(`역할 ${t.roles.length}`, `${t.roles.length} roles`)}</span><span>${modelsLine(t.roles)}</span></div>
-      <button class="btn primary" type="button" data-act="use" data-id="${esc(t.id)}">${tr('이 팀으로', 'Use this team')}</button>
+      <h3>${esc(t.name)}<span class="tag ${t.builtin ? 'honey' : 'mine'}">${t.builtin ? tr('기본', 'Built in') : tr('내 템플릿', 'My template')}</span></h3>${t.description ? `<p>${esc(t.description)}</p>` : ''}
+      <div class="chain">${t.flow.map(id => { const r = t.roles.find(x => x.id === id) || { name: id }; return `<span class="${r.lead ? 'lead' : ''}" title="${esc(r.name)}">${esc(initial(r.name))}</span>`; }).join('<i aria-hidden="true">→</i>')}</div>
+      <div class="tfoot"><div class="tchips"><span>${tr(`역할 ${t.roles.length}`, `${t.roles.length} roles`)}</span><span>${modelsLine(t.roles)}</span></div>
+      <button class="btn primary" type="button" data-act="use" data-id="${esc(t.id)}">${tr('이 팀으로', 'Use this team')}</button></div>
     </article>`).join('');
   m.className = 'cols start';
   m.innerHTML = `
-    <section class="col" aria-labelledby="h-tpl"><h2 class="sec" id="h-tpl">${tr('템플릿에서 시작', 'Start from a template')}</h2>
-      <div class="tgrid">${cards}
+    <section class="col" aria-labelledby="h-tpl"><h2 class="sec" id="h-tpl">${tr('템플릿에서 시작', 'Start from a template')}<em>${tr('이 프로젝트의 .hivemux/ 로 복사됩니다', "Copied into this project's .hivemux/")}</em></h2>
+      <div class="tplist">${cards}
         <article class="card tpl empty"><div><h3>${tr('빈 팀', 'Empty team')}</h3><p>${tr('역할을 하나씩 직접 추가합니다.', 'Add roles one at a time.')}</p></div>
           <button class="btn" type="button" data-act="use" data-id="empty">${tr('빈 팀으로 시작', 'Start empty')}</button></article></div>
-      <p class="foot">${tr('템플릿은 이 프로젝트의 .hivemux/ 로 복사되며, 수정해도 원래 템플릿은 그대로 유지됩니다.', "The template is copied into this project's .hivemux/; editing the team leaves the original as it was.")}</p>
+      <p class="foot">${tr('템플릿을 수정해도 원래 템플릿은 그대로 유지됩니다.', 'Editing the team leaves the original template as it was.')}</p>
     </section>
     <aside class="col" aria-labelledby="h-help"><h2 class="sec" id="h-help">${tr('추천받기', 'Get help choosing')}</h2>
       <div class="card offer">
         <b>${tr('적합한 팀 구성이 확실하지 않은 경우', 'Not sure which team fits?')}</b>
         <p>${tr('세 가지 질문에 답하시면 역할, 모델, 노력 수준을 근거와 함께 추천합니다.', 'Answer three questions to receive recommended roles, models and effort levels, with reasons.')}</p>
         <button class="btn primary" type="button" data-act="wizgo">${tr('추천 받기', 'Get a recommendation')}</button></div>
-      <div class="card offer"><b>${tr('AI 와 팀 구성', 'Build the team with AI')}</b>
-        <p>${tr('프로젝트의 README 와 파일 구성을 읽고 팀을 제안합니다. 바뀌는 내용을 확인한 뒤 적용합니다.', "Reads the project's README and files and proposes a team; review the changes, then apply them.")}</p>
-        <button class="btn" type="button" data-act="ai">${tr('AI 와 팀 구성', 'Build the team with AI')}</button></div>
+      <div class="card offer"><b>${tr('AI와 팀 구성', 'Build the team with AI')}</b>
+        <p>${tr('README와 파일을 읽고 팀을 제안합니다. 바뀌는 내용을 확인한 뒤 적용합니다.', "Reads the project's README and files and proposes a team; review the changes, then apply them.")}</p>
+        <button class="btn" type="button" data-act="ai">${tr('AI와 팀 구성', 'Build the team with AI')}</button></div>
     </aside>`;
 }
 function modelsLine(roles) {
@@ -1731,7 +1734,7 @@ function renderSetup(m) {
         </form>` : ''}
     <div class="setfoot">
       <div class="acts">
-          <button class="btn" type="button" data-act="ai">${tr('AI 와 팀 구성', 'Build the team with AI')}</button>
+          <button class="btn" type="button" data-act="ai">${tr('AI와 팀 구성', 'Build the team with AI')}</button>
           <button class="btn" type="button" data-act="tsave" title="${tr('다른 프로젝트에서도 이 팀을 고를 수 있게 합니다', 'Lets other projects pick this team')}">${tr('템플릿으로 저장', 'Save as template')}</button>
           ${running && off ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr(`나머지 역할 시작 · ${off}`, `Start the other roles · ${off}`)}</button>` : ''}
 </div>

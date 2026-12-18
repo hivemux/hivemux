@@ -764,7 +764,7 @@ def templates():
                     continue
                 out.append({"id": t.get("id") or d, "name": label(t), "description": label(t, "description"),
                             "builtin": builtin, "path": t["folder"], "flow": t.get("flow") or [r["id"] for r in t["role"]],
-                            "roles": [{"id": r["id"], "name": label(r), "model": r["model"], "effort": r["effort"]} for r in t["role"]]})
+                            "roles": [{"id": r["id"], "name": label(r), "model": r["model"], "effort": r["effort"], "lead": bool(r.get("lead"))} for r in t["role"]]})
     return out
 
 
