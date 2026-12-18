@@ -111,7 +111,7 @@ hk_opts() {
   addr="$(awk '$1=="hostname" { print $2; exit }' <<<"$cfg")"; port="$(awk '$1=="port" { print $2; exit }' <<<"$cfg")"
   [ -n "$addr" ] && HK_ADDR="$addr"
   case "$port" in ''|*[!0-9]*) ;; *) HK_PORT="$port" ;; esac
-  HK_KEY="$HK_NAME"; [ "$HK_PORT" != 22 ] && HK_KEY="[$HK_NAME]:$HK_PORT"
+  HK_KEY="$HK_NAME"  # with HostKeyAlias ssh looks up the bare alias, whatever the port
   hk_seed
   HK=(-o "HostKeyAlias=$HK_NAME" -o "UserKnownHostsFile=$HM_KNOWN" -o HashKnownHosts=no)
 }

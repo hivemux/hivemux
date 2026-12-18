@@ -24,16 +24,17 @@ class Sandbox:
         self.log = os.path.join(self.d, "ssh.log")
         self.mode = os.path.join(self.d, "mode")
         self.scan = os.path.join(self.d, "scan")
+        self.port = os.path.join(self.d, "port")
         self.ssh = os.path.join(self.d, "fakessh")
         with open(self.ssh, "w") as f:
             f.write('#!/bin/sh\n'
-                    'for a in "$@"; do [ "$a" = -G ] && { echo "hostname 192.0.2.4"; echo "port 22"; exit 0; }; done\n'
+                    'for a in "$@"; do [ "$a" = -G ] && { echo "hostname 192.0.2.4"; echo "port $(cat "%s" 2>/dev/null || echo 22)"; exit 0; }; done\n'
                     'echo "$@" >> "%s"\n'
                     'case "$(cat "%s" 2>/dev/null)" in\n'
                     '  changed) echo "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@" >&2; exit 255 ;;\n'
                     '  unknown) echo "Host key verification failed." >&2; exit 255 ;;\n'
                     '  *) echo "hivemux 0.1.126"; exit 0 ;;\n'
-                    'esac\n' % (self.log, self.mode))
+                    'esac\n' % (self.port, self.log, self.mode))
         os.chmod(self.ssh, 0o755)
         self.keyscan = os.path.join(self.d, "fakescan")
         with open(self.keyscan, "w") as f:
@@ -77,6 +78,16 @@ class ConnectHostKeysTest(unittest.TestCase):
         self.assertIn("pro-2 %s %s" % tuple(k), open(sb.known).read())
         # the user's file is not touched
         self.assertEqual(open(sb.user_known).read(), "192.0.2.4 %s %s\n" % tuple(k))
+
+    def test_non_22_port_is_stored_under_the_bare_alias(self):
+        sb = Sandbox(self)
+        k = keygen(sb.d, "a")
+        open(sb.port, "w").write("22022")
+        open(sb.user_known, "w").write("[192.0.2.4]:22022 %s %s\n" % tuple(k))
+        r = sb.run("--add", "Pro-2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("pro-2 %s %s" % tuple(k), open(sb.known).read())
+        self.assertNotIn("[pro-2]", open(sb.known).read())
 
     def test_losing_the_user_file_does_not_matter_afterwards(self):
         sb = Sandbox(self)
