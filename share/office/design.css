@@ -469,8 +469,8 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .goal .in { flex: 1 1 100%; align-items: center; }
 .goal .glbl { flex: none; width: 150px; font: 600 11px/1.3 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 @media (max-width: 767px) { .goal .glbl { width: 100%; } }
-.cols h2.sec, .cols .sec { height: auto; font: 600 18px/1.2 var(--f-body); color: var(--fg); letter-spacing: 0; text-transform: none; gap: 10px; }
-.cols .sec em { margin-left: 4px; font: 400 13px/1 var(--f-body); color: var(--muted); }
+main h2.sec, .cols h2.sec, .cols .sec { height: auto; font: 600 18px/1.2 var(--f-body); color: var(--fg); letter-spacing: 0; text-transform: none; gap: 10px; }
+main h2.sec em, .cols .sec em { margin-left: 4px; font: 400 13px/1 var(--f-body); color: var(--muted); }
 .rtbl th { padding: 10px 14px; background: var(--soft); font: 600 11px/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .rtbl td { height: 60px; font-size: 14px; }
 .rtbl .doing { color: var(--fg); }
@@ -487,3 +487,41 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .handoffs time { font-size: 11.5px; }
 .watches .wh .wst { margin-left: auto; } .watches .wh .btn { margin-left: 0; }
 .watches > li:first-child { border-top: 0; padding-top: 0; }
+/* Board as the canvas (TA3): the turn strip honey, a release's stages one strip with the names inside, a stuck one red, earlier records in one row / 상황판: 캔버스대로 */
+.bturn { padding: 12px 18px; border: 1px solid var(--honey-line, var(--honey)); background: var(--wait-bg); }
+.bturn .chip.lead { min-width: 32px; height: 32px; justify-content: center; border-radius: 50%; background: var(--honey); color: var(--honey-ink); font: 700 14px/1 var(--f-body); padding: 0; }
+.bturn b { font: 700 15px/1.3 var(--f-body); color: var(--wait-fg); }
+.dp .dlane > h3 { margin: 0 0 10px; font: 600 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.dp .drel { padding: 20px; border-radius: var(--r3); margin-bottom: 14px; display: flex; flex-direction: column; gap: 14px; }
+.dp .drh { margin: 0; gap: 8px 10px; }
+.dp .drv { font: 600 14px/1 var(--f-body); }
+.dp .dpill { font-size: 12px; padding: 4px 9px; }
+.dp .drel.stale { border-color: var(--alert); }
+.dp .drel.stale .dpill.fail { border: 0; background: var(--alert-bg, rgba(196,54,31,.1)); }
+.dp .drel.stale .drh .btn { margin-left: auto; } .dp .drel.stale .drh .btn ~ .muted[style] { display: none; }
+.dp .dpipe { gap: 0; }
+.dp .dst { position: relative; display: flex; align-items: center; justify-content: center; height: 34px; min-width: 0; overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge); }
+.dp .dst:first-child { border-radius: 10px 0 0 10px; } .dp .dst:last-child { border-radius: 0 10px 10px 0; }
+.dp .dst.done { background: var(--done-bg); box-shadow: none; color: var(--done-fg); }
+.dp .dst.run { background: var(--run-bg); box-shadow: none; color: var(--run-fg); }
+.dp .dst.fail { background: var(--alert-bg, rgba(196,54,31,.1)); box-shadow: none; color: var(--alert); }
+.dp .dst > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--run-bg); filter: saturate(1.6) brightness(.96); }
+.dp .dst .dsl { position: relative; margin: 0; padding: 0 8px; font: 600 12px/1 var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; }
+.dp .dst.wait .dsl, .dp .dst.todo .dsl { color: var(--fg2); font-weight: 500; }
+.dp .dhrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.dp .dhist { margin: 0; gap: 6px; }
+.dp .dhb { min-width: 0; height: 26px; padding: 0 10px; border-radius: 999px; font: 600 12px/26px var(--f-body); color: var(--done-fg); background: var(--done-bg); }
+.dp .dhb.fail { background: var(--alert-bg, rgba(196,54,31,.1)); color: var(--alert); } .dp .dhb.run { background: var(--run-bg); color: var(--run-fg); } .dp .dhb.wait, .dp .dhb.closed { background: var(--hover); color: var(--fg2); }
+.dp .dlegend { margin: 0; }
+#b-dpsec > h2.sec { margin-bottom: 14px; }
+.dp .dpill.fail { border: 0; background: var(--alert-bg, rgba(196,54,31,.1)); }
+/* the lead's board and the roles beside it (TA3): mono section labels, roles one line of Now and Next (the notes open on click) / 리드의 상황판과 역할: 한 줄씩 */
+.bboard .card, .broles .card { padding: 20px; gap: 10px; }
+.bboard h3 { margin: 0; font: 600 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bboard .card.me h3 { color: var(--wait-fg); }
+.bboard .md { font-size: 14.5px; }
+.broles .rh { margin: 0; gap: 8px; } .broles .rh .st { margin-left: 0; height: 24px; padding: 0 9px; border-radius: 99px; display: inline-flex; align-items: center; gap: 4px; background: var(--hover); }
+.broles .rh .st.run { background: var(--run-bg); } .broles .rh .st.wait { background: var(--wait-bg); } .broles .rh .st.done { background: var(--done-bg); }
+.broles .rnl { font: 400 14px/1.5 var(--f-body); color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.broles .rnl b { color: var(--fg); font-weight: 700; margin-right: 4px; }
+.broles .card.stale { background: var(--soft); }

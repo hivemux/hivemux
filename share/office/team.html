@@ -1596,7 +1596,7 @@ function turnLive(t) {
 function renderBoard(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
-    <a class="card bturn" id="b-turn" href="#turn" hidden><span class="chip lead" id="b-tn"></span><b id="b-tt"></b><span class="btn primary">${tr('내 차례로', 'Go to My turn')}</span></a>
+    <a class="card bturn" id="b-turn" href="#turn" hidden><span class="chip lead" id="b-tn"></span><b id="b-tt"></b><span class="btn primary small">${tr('처리하러 가기', 'Go and answer')}</span></a>
     <section aria-labelledby="h-dp" id="b-dpsec" hidden><h2 class="sec" id="h-dp">${tr('배포 현황', 'Deploys')}<em>${tr('리드가 단계가 바뀔 때 기록합니다 (hivemux team deploy)', 'The lead records each change (hivemux team deploy)')}</em></h2><div class="dp" id="b-dp"></div></section>
     <div class="bcols">
       <section aria-labelledby="h-bb"><h2 class="sec" id="h-bb">${tr('리드의 상황판', "The lead's board")}<em id="b-at"></em></h2><div id="b-board"></div></section>
@@ -1614,7 +1614,7 @@ function dpStages(lane, r) {
     const frac = s && s.of ? Math.min(1, s.n / s.of) : null;
     const w = st === 'done' ? 1 : st === 'run' ? (frac ?? 0.5) : st === 'fail' ? (frac ?? 1) : 0;
     const sub = s ? (s.detail || (s.of ? `${s.n}/${s.of}` : (st === 'done' ? when(s.at) : ''))) : '';
-    return { k, st, w, sub };
+    return { k, st, w, sub, nof: s && s.of ? `${s.n}/${s.of}` : '' };
   });
 }
 function dpState(sts, r) {
@@ -1635,13 +1635,13 @@ function deployCards(dep) {
     const lastDone = rels.findIndex(x => x.state[0] === 'done' || x.state[0] === 'closed');
     const cards = (lastDone < 0 ? rels : rels.slice(0, lastDone + 1)).slice(0, 4), hist = rels.filter(x => !cards.includes(x)).reverse();
     if (!rels.length) return `<div class="dlane"><h3>${esc(name)}</h3><div class="muted small">${tr('아직 배포 기록이 없습니다', 'No release yet')}</div></div>`;
-    return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel">
-      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+    return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel${staleDeploy(r, state) ? ' stale' : ''}">
+      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
-      <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"><div class="dbar"><i style="width:${Math.round(x.w * 100)}%"></i></div><div class="dsl">${esc(dpName(x.k))}</div><div class="dss">${esc(x.sub)}</div></div>`).join('')}</div>
+      <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
-      ${hist.length ? `<div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
-      <div class="dlegend"><span><i style="background:var(--done)"></i>${tr('통과', 'Passed')}</span><span><i style="background:var(--alert)"></i>${tr('실패', 'Failed')}</span><span><i style="background:var(--run-solid)"></i>${tr('진행 중', 'Running')}</span><span><i style="background:var(--sleep-bar)"></i>${tr('대기', 'Waiting')}</span></div>` : ''}</div>`;
+      ${hist.length ? `<div class="dhrow"><span class="lbl">${tr('지난 기록', 'Earlier')}</span><div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
+      <div class="dlegend"><span><i style="background:var(--done)"></i>${tr('통과', 'Passed')}</span><span><i style="background:var(--alert)"></i>${tr('실패', 'Failed')}</span><span><i style="background:var(--run-solid)"></i>${tr('진행 중', 'Running')}</span><span><i style="background:var(--sleep-bar)"></i>${tr('대기', 'Waiting')}</span></div></div>` : ''}</div>`;
   }).join('');
 }
 // the answers kept for the user (hivemux team reply): a thread each, until marked read; more can be asked in the same thread
@@ -1668,8 +1668,8 @@ function boardLive(t) {
   put('#b-roles', flowOf(t).map(r => {
     const n = r.notes, k = kOf(r), old = n && Date.now() / 1000 - n.at > 3 * 3600;
     return `<div class="card${old && k !== 'run' ? ' stale' : ''}${n ? ' clk' : ''}"${n ? ` tabindex="0" role="button" data-act="note" data-id="${esc(r.id)}"` : ''}><div class="rh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}${stateTag(r)}
-      ${n ? `<time title="${tr('노트를 고친 시각', 'Notes changed')}">${when(n.at)}</time>` : ''}</div>
-      ${n ? `<div class="lbl">${tr('지금 상태', 'Now')}</div><div class="md">${mdLite(n.now) || '—'}</div><div class="lbl">${tr('바로 이어 할 일', 'Next')}</div><div class="md">${mdLite(n.next) || '—'}</div>`
+      ${n ? `<time title="${tr('노트를 고친 시각', 'Notes changed')}">${tr(`노트 ${when(n.at)}`, `Notes ${when(n.at)}`)}</time>` : ''}</div>
+      ${n ? `<div class="rnl"><b>${tr('지금', 'Now')}</b> ${esc(firstLine(n.now)) || '—'}</div><div class="rnl"><b>${tr('다음', 'Next')}</b> ${esc(firstLine(n.next)) || '—'}</div>`
         : `<p class="muted small">${tr('노트가 아직 없습니다.', 'No notes yet.')}</p>`}</div>`;
   }).join(''));
 }
@@ -1679,6 +1679,7 @@ function boardLive(t) {
 const BOARD_HEADS = { 'now': ['지금', 'Now'], 'progress': ['진행 상황', 'Progress'], 'next': ['할 일', 'Next'], 'for the user': ['사용자에게', 'For the user'],
   'decisions': ['결정 기록', 'Decisions'], 'good to know': ['알아야 할 것', 'Good to know'] };
 const boardHead = h => { const k = BOARD_HEADS[h.toLowerCase()]; return k ? tr(...k) : h; };
+const firstLine = md => (String(md || '').split('\n').map(x => x.replace(/^[\s#>*\-\d.]+/, '').replace(/[*_`]/g, '').trim()).find(Boolean) || '');
 function boardCards(text) {
   const parts = []; let cur = null;
   for (const l of text.split('\n')) {
