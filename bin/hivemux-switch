@@ -45,7 +45,27 @@ if [ "${cw:-0}" -gt 0 ] && [ "${ch:-0}" -gt 0 ]; then
     else t resize-window -t "$w" -x "$nx" -y "$ny" && wins="$wins $w"; fi
   done < <(t list-windows -t "$tgt" -F '#{window_id} #{window_width} #{window_height}')
 fi
-t switch-client ${client:+-c "$client"} -t "$tgt"; rc=$?
+# leaving: the windows of the session we leave shrink to the largest screen still on it, and tmux scales the sidebar
+# with them until the hook puts it back (the small screen drew it narrow). Do that shrink ourselves in the same call as
+# the switch, sidebar back at its width, so its process only sees the final size
+leave=(); lwins=""
+if [ -n "$client" ]; then
+  read -r cur ow oh <<<"$(t list-clients -F '#{client_name} #{client_session} #{client_width} #{client_height} #{status}' | awk -v c="$client" '
+    $1==c { s = $2; next } { o[$1] = $2 " " $3 " " ($4 - ($5 == "off" ? 0 : 1)) }
+    END { for (k in o) { split(o[k], a, " "); if (a[1] == s) { if (a[2] + 0 > w) w = a[2] + 0; if (a[3] + 0 > h) h = a[3] + 0 } } print s, w + 0, h + 0 }')"
+  if [ -n "$cur" ] && [ "${ow:-0}" -gt 0 ] && [ "$cur" != "$sess" ]; then
+    while read -r w ww wh pid ptitle pw; do
+      nh=${oh:-0}; [ "$nh" -gt 0 ] || nh=$wh
+      [ "$ww" -gt "$ow" ] || [ "$wh" -gt "$nh" ] || continue
+      if [ "$ptitle" = hivemux-sidebar ]; then
+        tw=$pw; [ $((ow - 41)) -lt "$tw" ] && tw=$((ow - 41)); [ "$tw" -lt 16 ] && tw=16
+        leave+=(\; resize-window -t "$w" -x "$ow" -y "$nh" \; resize-pane -t "$pid" -x "$tw"); lwins="$lwins $w"
+      fi
+    done < <(t list-panes -s -t "=$cur" -F '#{window_id} #{window_width} #{window_height} #{pane_id} #{pane_title} #{pane_width}')
+  fi
+fi
+t switch-client ${client:+-c "$client"} -t "$tgt" "${leave[@]}"; rc=$?
+for w in $lwins; do t set -wu -t "$w" window-size; done
 # resize-window made them manual: give the size back to tmux (largest of the screens on the session)
 for w in $wins; do t set -wu -t "$w" window-size; done
 [ -n "$win" ] && t select-window -t "$tgt:$win"
