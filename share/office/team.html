@@ -1944,6 +1944,8 @@ function drawTips() {
 // role colors: checked for color-blind separation and contrast (dataviz validator); each mark is also labelled
 // 역할 색: 색약 구분과 대비를 검사했다 (dataviz 검사기). 모든 표시에 이름도 붙는다
 const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+// "6h 20m" from seconds: whole minutes first, so 3590 s is 1h 0m, never 0h 60m / 초를 "6h 20m" 로: 분부터 반올림
+const hmDur = s => { const m = Math.round(s / 60); return `${Math.floor(m / 60)}h ${m % 60}m`; };
 const dur = s => { const m = Math.round(s / 60); return m < 60 ? tr(`${m}분`, `${m}m`) : tr(`${Math.floor(m / 60)}시간 ${m % 60 ? m % 60 + '분' : ''}`, `${Math.floor(m / 60)}h ${m % 60 ? m % 60 + 'm' : ''}`).trim(); };
 const sec = (id, title, em = '') => `<h2 class="sec" id="${id}">${title}${em ? `<em>${em}</em>` : ''}</h2>`;
 function renderReport(m) {
@@ -2019,7 +2021,7 @@ function drawReport() {
         <div class="dayh"><div class="nav"><button class="btn sq noprint" type="button" id="prev" aria-label="${tr('이전 날', 'Previous day')}" ${R.first && R.date <= R.first ? 'disabled' : ''}>‹</button><h2>${esc(title)}${R.today ? ` <span class="tag honey">${tr('오늘', 'Today')}</span>` : ''}</h2><button class="btn sq noprint" type="button" id="next" aria-label="${tr('다음 날', 'Next day')}" ${R.today ? 'disabled' : ''}>›</button><span class="dmeta">${esc(R.team)} · ${hm(R.start)} – ${hm(R.end)} · ${tr(`역할 ${roles.length}`, `${roles.length} roles`)}</span></div>
           <div class="nav noprint"><button class="btn small" type="button" id="md">${tr('Markdown으로 복사', 'Copy as Markdown')}</button><button class="btn small" type="button" id="print">${tr('PDF로 저장', 'Save as PDF')}</button></div></div>
         <div class="tiles" role="group" aria-label="${tr('주요 지표', 'Key figures')}">
-          <div class="tile"><span>${tr('총 작업 시간', 'Total working time')}</span><b>${Math.floor(work / 3600)}h ${Math.round(work % 3600 / 60)}m</b><i>${top && top.work ? tr(`최장 작업: ${esc(top.name)} ${dur(top.work)}`, `Longest: ${esc(top.name)}, ${dur(top.work)}`) : tr('기록이 없습니다', 'No activity recorded')}</i></div>
+          <div class="tile"><span>${tr('총 작업 시간', 'Total working time')}</span><b>${hmDur(work)}</b><i>${top && top.work ? tr(`최장 작업: ${esc(top.name)} ${dur(top.work)}`, `Longest: ${esc(top.name)}, ${dur(top.work)}`) : tr('기록이 없습니다', 'No activity recorded')}</i></div>
           <div class="tile"><span>${tr('업무 전달', 'Hand-offs')}</span><b>${R.handoffs.length}</b><i>${hub && hub.n ? tr(`${esc(hub.r.name)} 관여 ${hub.n}건`, `${esc(hub.r.name)}: involved in ${hub.n}`) : ''}</i></div>
           <div class="tile"><span>${tr('완료 작업', 'Completed tasks')}</span><b>${honey}</b><i>${tr('꿀 장부 기준', 'Per the honey ledger')}</i></div>
           <div class="tile"><span>${tr('토큰', 'Tokens')}</span><b>${K(tok)}</b><i>${Object.entries(models).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v / Math.max(1, tok) * 100)}%`).join(' · ')}${cin ? ` · ${tr('캐시', 'cache')} ${Math.round(cread / cin * 100)}%` : ''}</i></div>
@@ -2061,7 +2063,7 @@ function drawReport() {
     <div class="card costly"><h2 class="ct" id="h-costly" title="${tr('프롬프트 하나와 그에 이어진 작업 전체. 요청마다 대화 전체를 다시 읽으므로, 길게 이어진 작업일수록 큽니다', 'One prompt and all the work that followed it. Every request reads the whole conversation again, so long runs of work weigh most.')}">${tr('토큰을 가장 많이 쓴 요청', 'Requests that read the most')}</h2>${costly.map(t => `<div class="row"><div class="what" title="${esc(t.prompt)}">${esc(t.name)} · "${esc(t.prompt)}"</div><span class="meta">${hm(t.at)} · ${tr(`요청 ${t.requests}번`, `${t.requests} requests`)}</span><b class="mono">${K(t.tokens)}</b></div>`).join('')}</div></section></div>` : ''}
   <div class="rrow one"><section class="col" aria-labelledby="h-byrole">${sec('h-byrole', tr('역할별 현황', 'By role'))}
     <div class="rcards">${roles.map(r => `<article class="card rc">
-      <div class="rch"><span class="dot ${r.work ? 'run' : 'idle'}"></span><b>${esc(r.name)}</b><span class="muted">${r.model} · ${r.effort}</span><b class="mono rt">${r.work ? `${Math.floor(r.work / 3600)}h ${Math.round(r.work % 3600 / 60)}m` : '–'}</b></div>
+      <div class="rch"><span class="dot ${r.work ? 'run' : 'idle'}"></span><b>${esc(r.name)}</b><span class="muted">${r.model} · ${r.effort}</span><b class="mono rt">${r.work ? hmDur(r.work) : '–'}</b></div>
       <div class="meter" aria-hidden="true"><i style="width:${r.work / maxW * 100}%"></i></div>
       <div class="rcl">${[r.commits.length || r.files.length ? `${tr('커밋', 'Commits')} ${r.commits.length} · ${tr('파일', 'Files')} ${r.files.length}` : tr('수정된 파일 기록이 없습니다', 'No file changes recorded'), `${tr('전달', 'Hand-offs')} ${r.handoffs}`, `${tr('토큰', 'Tokens')} ${K(r.tokens)}`, cpct(r.cache) !== null ? `${tr('캐시', 'Cache')} ${cpct(r.cache)}%` : '', r.diets ? `${tr('다이어트', 'Diets')} ${r.diets}` : '', r.honey ? `${tr('꿀', 'Honey')} ${r.honey}` : ''].filter(Boolean).join(' · ')}</div>
     </article>`).join('')}</div></section></div>
