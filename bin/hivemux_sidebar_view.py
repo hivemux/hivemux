@@ -148,10 +148,15 @@ REST_SH = """trap '' USR1 INT QUIT
 ended() { printf '%s %s\\n  the resting sidebar ended (%s)\\n\\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$TMUX_PANE" "$3" >> "$2"; exit 1; }
 trap 'ended "$@" TERM' TERM
 trap '"$1" list-panes -t "$TMUX_PANE" >/dev/null 2>&1 && [ -z "$("$1" show -pqv -t "$TMUX_PANE" @hivemux-respawn)" ] && ended "$@" HUP; exit 1' HUP
-wake() { trap '' USR2; "$1" set -pu -t "$TMUX_PANE" @hivemux-rest; export HIVEMUX_SIDEBAR_RESUMED=1; exec "$0"; }
+wake() { trap '' USR2; "$1" set -pu -t "$TMUX_PANE" @hivemux-rest 2>/dev/null; export HIVEMUX_SIDEBAR_RESUMED=1; exec "$0"; }
 trap 'wake "$@"' USR2
-"$1" set -p -t "$TMUX_PANE" @hivemux-rest 1
-case "$("$1" display -p -t "$TMUX_PANE" '#{window_active} #{session_attached}')" in "1 "[1-9]*) wake "$@" ;; esac
+# a tmux call can fail while the server is busy (many sidebars resting at once: "no server running"): try again, and if
+# it will not answer, go on as a sidebar rather than sit here unmarked, where nothing ever wakes it
+# 서버가 바쁠 때 (사이드바 여럿이 한꺼번에 쉴 때) tmux 호출이 실패할 수 있다: 다시 해 보고, 끝내 안 되면 표시 없이 여기 앉아 있지 않고 사이드바로 계속한다
+tries() { n=0; while [ $n -lt 8 ]; do n=$((n+1)); "$@" && return 0; sleep 0.25; done; return 1; }
+tries "$1" set -p -t "$TMUX_PANE" @hivemux-rest 1 2>/dev/null || wake "$@"
+st=$(tries "$1" display -p -t "$TMUX_PANE" '#{window_active} #{session_attached}' 2>/dev/null) || wake "$@"
+case "$st" in "1 "[1-9]*) wake "$@" ;; esac
 while :; do read -r _ || sleep 1; done"""
 def tcset(fd, attrs):
     """termios.tcsetattr, again when a signal cuts it short (EINTR ended the sidebar: sidebar-errors.log)

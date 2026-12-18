@@ -58,5 +58,46 @@ class RestShSignalTest(unittest.TestCase):
         self.assertIn("ended", open(log).read())
 
 
+FLAKY_TMUX = """#!/bin/sh
+echo "$@" >> "$FAKE_LOG"
+n=$(wc -l < "$FAKE_LOG")
+if [ "$n" -le "$FAKE_FAILS" ]; then echo "no server running on /private/tmp/tmux-501/default" >&2; exit 1; fi
+case "$1" in display) echo "0 0" ;; esac
+exit 0
+"""
+
+
+class RestShServerBusyTest(unittest.TestCase):
+    def run_rest(self, fails, wait):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", d]))
+        tmux = os.path.join(d, "tmux")
+        with open(tmux, "w") as f:
+            f.write(FLAKY_TMUX)
+        os.chmod(tmux, 0o755)
+        # the sidebar it falls back to ("$0") is a script that leaves a trace
+        view_sh = os.path.join(d, "view")
+        with open(view_sh, "w") as f:
+            f.write("#!/bin/sh\ntouch %s/started\n" % d)
+        os.chmod(view_sh, 0o755)
+        calls = os.path.join(d, "calls")
+        env = dict(os.environ, FAKE_LOG=calls, FAKE_FAILS=str(fails), TMUX_PANE="%7")
+        p = subprocess.Popen(["/bin/sh", "-c", view.REST_SH, view_sh, tmux, os.path.join(d, "errors.log")],
+                             stdin=subprocess.PIPE, env=env, start_new_session=True)
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait(), p.stdin.close()))
+        time.sleep(wait)
+        return d, p
+
+    def test_busy_server_is_tried_again_and_the_mark_gets_set(self):
+        d, p = self.run_rest(2, 1.5)
+        self.assertIsNone(p.poll(), "it should be resting")
+        self.assertFalse(os.path.exists(os.path.join(d, "started")))
+        self.assertIn("set -p -t %7 @hivemux-rest 1", open(os.path.join(d, "calls")).read())
+
+    def test_unreachable_server_goes_on_as_sidebar_not_stuck(self):
+        d, p = self.run_rest(10 ** 6, 4)
+        self.assertTrue(os.path.exists(os.path.join(d, "started")), "an unmarked resting shell is never woken")
+
+
 if __name__ == "__main__":
     unittest.main()
