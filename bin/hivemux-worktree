@@ -6,7 +6,8 @@
   hivemux worktree report [folder]  write .hivemux/worktree-report.md for the project's Claudes to go through
   hivemux worktree sweep [folder]   remove only those that are safe (clean, merged or pushed, idle) and say which
   hivemux worktree add <name> [--base REF] [--no-share] [folder]   make a worktree in the one place worktrees live (below) and register who made it;
-                                              node_modules links to an install with the same lockfile unless --no-share
+                                              node_modules links to an install with the same lockfile, and a clean finished folder of the project
+                                              is reused, unless --no-share. done keeps a clean folder for the next add (3 per project, 14 days)
   hivemux worktree status [--json]  every project's worktrees and Claude scratch folders in one view: size, age, owner, and
                                     the ones that are strays (outside the place; legacy: a team's old .hivemux/worktrees), ownerless, stale or gone ("zombies")
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
@@ -413,7 +414,7 @@ def collect():
                 continue
             st = state(path, busy)
             st.update(project=proj, branch=br, role=(reg.get(os.path.realpath(path)) or {}).get("role", ""))
-            st["flags"] = zombie_flags(path, st, reg, panes, False)
+            st["flags"] = ["pooled"] if pooled(path) else zombie_flags(path, st, reg, panes, False)
             rows.append(st)
     # folders in the place that no repository lists / 그 곳에 있지만 어느 저장소도 모르는 폴더
     import glob
@@ -507,13 +508,96 @@ def print_status(rows, scr, js):
              f"Zombie candidates: {len(z)} (`worktree sweep`); outside the place: {len(m)} (`worktree adopt`); scratch: `worktree scratch sweep`"))
 
 
+POOL = os.path.join(DATA, "worktree-pool.tsv")      # path \t project \t epoch: clean finished folders kept for the next `add` / 다음 add 가 쓸 깨끗한 끝난 폴더
+POOL_CAP, POOL_DAYS = 3, 14
+
+
+def pool_read():
+    out = []
+    try:
+        for l in open(POOL):
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 3 and f[2].isdigit():
+                out.append((f[0], f[1], int(f[2])))
+    except OSError:
+        pass
+    return out
+
+
+def pool_write(rows):
+    os.makedirs(DATA, exist_ok=True)
+    tmp = POOL + ".tmp"
+    with open(tmp, "w") as f:
+        f.writelines(f"{p}\t{j}\t{t}\n" for p, j, t in rows)
+    os.replace(tmp, POOL)
+
+
+def pool_of(project):
+    """The project's pooled folders still there; older than POOL_DAYS or beyond POOL_CAP are removed for good (they are clean)
+    / 프로젝트의 풀 폴더. 14일이 지났거나 3개를 넘으면 지운다 (깨끗하다)"""
+    rows, keep, mine = pool_read(), [], []
+    for p, j, t in rows:
+        if j != project:
+            keep.append((p, j, t))
+        elif os.path.isfile(os.path.join(p, ".git")):
+            mine.append((p, j, t))
+    mine.sort(key=lambda r: -r[2])
+    for p, j, t in mine[POOL_CAP:] + [r for r in mine[:POOL_CAP] if time.time() - r[2] > POOL_DAYS * 86400]:
+        remove(p)
+    mine = [r for r in mine[:POOL_CAP] if time.time() - r[2] <= POOL_DAYS * 86400]
+    if sorted(keep + mine) != sorted(rows):
+        pool_write(keep + mine)
+    return mine
+
+
+def pooled(path):
+    return os.path.realpath(path) in {os.path.realpath(p) for p, _, _ in pool_read()}
+
+
+def recycle(d, main, project):
+    """Keep a finished, safe folder for the next add: detach, drop its (merged) branch, clean it. False when it cannot / 다음 add 용으로 둔다"""
+    if not in_place(d) or len(pool_of(project)) >= POOL_CAP:
+        return False
+    _, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
+    if br.startswith("team/"):
+        return False
+    if git(d, "checkout", "-q", "--detach")[0]:
+        return False
+    if br and br != "HEAD":
+        git(main, "branch", "-d", br)                    # an unmerged one stays / 합쳐지지 않았으면 남는다
+    keep = ["-e", "/target"] + (["-e", "/node_modules"] if os.path.islink(os.path.join(d, "node_modules")) else [])
+    if git(d, "clean", "-fdxq", *keep, t=300)[0]:
+        return False
+    rows = [r for r in pool_read() if os.path.realpath(r[0]) != os.path.realpath(d)]
+    pool_write(rows + [(d, project, int(time.time()))])
+    return True
+
+
+def take_from_pool(main, project, name, base):
+    """A pooled folder of the project turned into a new branch wt/<name> at base; "" when none fits / 풀의 폴더를 새 브랜치로. 없으면 \"\" """
+    want = os.path.join(ROOT, project, name)
+    cands = sorted(pool_of(project), key=lambda r: (os.path.realpath(r[0]) != os.path.realpath(want), -r[2]))
+    rc, sha = git(main, "rev-parse", "--verify", "-q", base + "^{commit}")
+    if rc or not sha:
+        return ""
+    for p, j, t in cands:
+        if git(p, "status", "--porcelain")[1]:
+            continue
+        git(p, "fetch", "-q", t=30)                      # best effort: no remote is fine / 원격이 없어도 된다
+        if git(p, "checkout", "-q", "-b", f"wt/{name}", sha)[0]:
+            continue
+        pool_write([r for r in pool_read() if os.path.realpath(r[0]) != os.path.realpath(p)])
+        return p
+    return ""
+
+
 LOCKS = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
 
 
 def share_node_modules(main, dest):
-    """Link dest/node_modules to the install of the main checkout or a sibling worktree that has the same lockfile.
+    """Link dest/node_modules to the install of the main checkout that has the same lockfile.
     A real install writes a new path per file and macOS fseventsd never frees a path (deleting frees nothing); the link is one path.
-    Returns the folder linked, or "". / 같은 잠금 파일을 가진 주 체크아웃이나 다른 워크트리의 설치로 node_modules 를 잇는다.
+    Returns the folder linked, or "". / 같은 잠금 파일을 가진 주 체크아웃의 설치로 node_modules 를 잇는다.
     설치는 파일마다 새 경로를 만들고 macOS fseventsd 는 경로를 풀어 주지 않는다 (지워도 안 줄어듦). 링크는 경로 하나다"""
     lock = next((l for l in LOCKS if os.path.isfile(os.path.join(dest, l))), "")
     if not lock or os.path.lexists(os.path.join(dest, "node_modules")):
@@ -522,10 +606,10 @@ def share_node_modules(main, dest):
         mine = open(os.path.join(dest, lock), "rb").read()
     except OSError:
         return ""
-    for d in [main] + [w[0] for w in worktrees_of(main)]:
-        nm = os.path.join(d, "node_modules")
-        if os.path.realpath(d) == os.path.realpath(dest) or os.path.islink(nm) or not os.path.isdir(nm):
-            continue                                  # only a real install, never a link to a link / 진짜 설치만
+    for d in [main]:                                  # never a sibling worktree: `done` there would delete the install under the link
+        nm = os.path.join(d, "node_modules")           # 다른 워크트리는 안 된다: 거기서 done 하면 링크 밑의 설치가 지워진다
+        if os.path.islink(nm) or not os.path.isdir(nm):
+            continue
         try:
             if open(os.path.join(d, lock), "rb").read() != mine:
                 continue
@@ -566,17 +650,24 @@ def cmd_add(args):
         print(tr("git 저장소가 아닙니다", "Not a git repository"))
         return 1
     dest = os.path.join(ROOT, project_name(main), name)
-    if os.path.exists(dest):
+    reused = take_from_pool(main, project_name(main), name, base) if share else ""
+    if reused:
+        dest = reused
+    elif os.path.exists(dest):
         print(tr(f"이미 있습니다: {dest}", f"Already there: {dest}"))
         return 1
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    rc, out = git(main, "worktree", "add", "-b", f"wt/{name}", dest, base, t=300)
-    if rc:
-        print(out or tr("만들지 못했습니다", "Could not make it"))
-        return 1
+    else:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        rc, out = git(main, "worktree", "add", "-b", f"wt/{name}", dest, base, t=300)
+        if rc:
+            print(out or tr("만들지 못했습니다", "Could not make it"))
+            return 1
     os.makedirs(DATA, exist_ok=True)
     with open(REGISTRY, "a") as f:
         f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{os.environ.get('HIVEMUX_ROLE', '')}\t{int(time.time())}\n")
+    nm = os.path.join(dest, "node_modules")
+    if reused and os.path.islink(nm):
+        os.remove(nm)                                    # the new base may have another lockfile: decide again / 새 기준은 잠금 파일이 다를 수 있다
     linked = share_node_modules(main, dest) if share else ""
     if linked:
         print(tr(f"node_modules 는 {linked} 의 것을 같이 씁니다 (여기서 npm install 을 하면 그쪽이 바뀝니다. 따로 두려면 링크를 지우고 설치)",
@@ -734,6 +825,12 @@ def main(argv):
         links = [l for l in links if os.path.islink(l) and os.path.realpath(l) == d]
         if args and os.path.islink(args[0]) and os.path.realpath(args[0]) == d:
             links.append(args[0])
+        _, common = git(d, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        main = os.path.dirname(common) if common.endswith(".git") else common
+        if not links and recycle(d, main, project_name(main)):
+            print(tr("지우지 않고 다음 작업을 위해 남겼습니다 (깨끗함): ", "Kept clean for the next worktree: ") + d)
+            log(os.path.dirname(os.path.dirname(d)) if "/worktrees/" in d else HOME, f"pooled\t{d}")
+            return 0
         ok, what = remove(d)
         for l in links if ok else []:
             try:
