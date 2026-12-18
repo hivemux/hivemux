@@ -32,7 +32,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team inbox status|run [-s S]
                                               (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
                                               with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
-  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | on | off [-s S]
+  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | ship-now | config --batch N --every T | on | off [-s S]
                                               the integration queue: a role hands finished commits in; hivemux stacks them in order, tests the
                                               tip once, ships a batch, runs the checks, tells only the role it is about (bin/hivemux_queue.py)
                                               통합 줄: 역할이 끝낸 커밋을 넣으면 차례로 쌓고, 끝을 한 번 시험하고, 배포하고, 확인하고, 관계있는 역할에게만 알린다
@@ -4339,6 +4339,40 @@ def queue_cmd(session, args):
     elif sub == "status":
         q, sess, folder = queue_of(session)
         print(q.status_line())
+    elif sub == "ship-now":
+        q, sess, folder = queue_of(session)
+        q.ship_now()
+        print(tr("다음 한 번은 묶음을 기다리지 않고 배포합니다", "The next run ships without waiting for the batch"))
+    elif sub == "config":
+        o, i = {}, 1
+        while i < len(args):
+            if args[i] in ("--batch", "--every") and i + 1 < len(args):
+                o[args[i][2:]] = args[i + 1]
+                i += 2
+            elif args[i] == "--off":
+                o["batch"] = "0"
+                i += 1
+            else:
+                die("hivemux-team queue config [--batch N] [--every MINUTES|60m|1h] | --off")
+        q, sess, folder = queue_of(session)
+        path = os.path.realpath(os.path.join(team_dir(folder), "team.toml"))
+        with locked(path):
+            with open(path, encoding="utf-8") as f:
+                raw = toml_loads(f.read())
+            qc = raw.setdefault("queue", {})
+            if "batch" in o:
+                if not o["batch"].isdigit():
+                    die("--batch N (a number, 0 = off)")
+                qc["batch"] = int(o["batch"])
+            if "every" in o:
+                m = re.fullmatch(r"(\d+)\s*(m|min|h)?", o["every"])
+                if not m:
+                    die("--every 60m | 1h | 60 (minutes)")
+                qc["every"] = int(m.group(1)) * (60 if m.group(2) == "h" else 1)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(toml_dumps(raw))
+            os.replace(path + ".tmp", path)
+        print(tr("줄 설정: ", "Queue: ") + (f"batch {qc.get('batch', 0)}, every {qc.get('every', 0)} min" if qc.get("batch") else "batching off"))
     elif sub == "on":
         q, sess, folder = queue_of(session)
         team = load(team_dir(folder))
@@ -4350,7 +4384,7 @@ def queue_cmd(session, args):
         watch_stop(folder, "queue", "stopped by user")
         print(tr("줄 감시를 껐습니다", "Queue watch off"))
     else:
-        die("hivemux-team queue submit|run|status|on|off")
+        die("hivemux-team queue submit|run|status|ship-now|config|on|off")
 
 
 def watch_brief(folder):

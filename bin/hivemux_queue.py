@@ -11,7 +11,10 @@ Nothing here knows a git host, a CI or a language: the test, ship and ready step
                                              run after the build is live (BASE_URL and BUILD in their environment)
                                              msg 를 나중에 쓴다 = 준비 끝. 첫 줄은 커밋 제목, "Check: 명령" 줄은 커밋 글에서 빼고 배포 뒤 돌린다
 .hivemux/queue/rejected/  done/  results/<role>.md  state.json
-[queue] in team.toml: test, ship, ready, sync, base, url, lane, qa (roles), tip (worktree path), trailer, ready_timeout, test_timeout
+[queue] in team.toml: test, ship, ready, sync, base, url, lane, qa (roles), tip (worktree path), trailer, ready_timeout, test_timeout,
+batch + every (minutes): ship at `batch` stacked pieces or `every` minutes after the last ship started (off when batch is 0/absent),
+keep_branches (never deleted), branch_prefix (the only branches that may be deleted). A ship command may write the branch names
+it pushed (one per line) to $QUEUE_BRANCHES: they are deleted on the remote once the ship succeeded (guard: default, keep_branches, protected)
 """
 import fcntl, json, os, re, shlex, shutil, subprocess, sys, time
 
@@ -177,6 +180,9 @@ class Queue:
         entries = self.pending()
         if not entries:
             return "idle"
+        wait = self.gate(entries)
+        if wait:
+            return wait
         if self.cfg.get("sync"):
             sh(self.cfg["sync"], self.folder, 300)
         start = self.tip_base()
@@ -210,10 +216,18 @@ class Queue:
             return "waiting after a failed ship"      # not every two minutes / 2분마다 되풀이하지 않는다
         lane = self.cfg.get("lane", "dev")
         rel = tip[:8]
+        st = self.state()
+        st["last_start"] = int(time.time())
+        st.pop("ship_now", None)
+        self.save_state(st)
         self.deploy(lane, rel, "commit", "done", items=[a["subject"] for a in applied])
         env = {"QUEUE_TIP": tip, "QUEUE_BASE": start, "QUEUE_SUBJECTS": "\n".join(a["subject"] for a in applied)}
         if self.cfg.get("url"):
             env["BASE_URL"] = self.cfg["url"]
+        branches_out = os.path.join(self.q, "branches.txt")
+        if os.path.exists(branches_out):
+            os.remove(branches_out)
+        env["QUEUE_BRANCHES"] = branches_out
         if self.cfg.get("ship"):
             self.deploy(lane, rel, "deploy", "run")
             rc, out = sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
@@ -227,6 +241,7 @@ class Queue:
                 for a in applied:
                     self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
                 return "ship failed"
+        self.cleanup_branches(branches_out)
         build = rel
         if self.cfg.get("ready"):
             end = time.time() + int(self.cfg.get("ready_timeout", 1200))
@@ -264,8 +279,91 @@ class Queue:
         self.save_state(st)
         return "shipped " + build
 
+    # ── batching ──
+    def batch_cfg(self):
+        """(N pieces, T seconds) or None when batching is off / 묶음 (조각 수, 초). 꺼져 있으면 None"""
+        try:
+            n = int(self.cfg.get("batch") or 0)
+            t = int(float(self.cfg.get("every") or 0) * 60)
+        except (TypeError, ValueError):
+            return None
+        return (n, t) if n > 0 else None
+
+    def next_ship(self, entries):
+        """When the time limit is up: T after the last ship started, else after the oldest piece came / 시간 한도가 차는 때"""
+        b = self.batch_cfg()
+        if not b or not b[1]:
+            return None
+        last = self.state().get("last_start")
+        if not last and entries:
+            last = min(os.path.getmtime(e[3]) for e in entries)
+        return int(last + b[1]) if last else None
+
+    def gate(self, entries):
+        """"" to go on, else why it waits. Ships at N pieces, or T after the last ship started, whichever first; one
+        `ship-now` goes round it once / 빈 문자열이면 진행. N 개가 쌓이거나 마지막 배포 시작 T 뒤, 먼저 오는 쪽"""
+        b = self.batch_cfg()
+        if not b or self.state().get("ship_now"):
+            return ""
+        due = self.next_ship(entries)
+        if len(entries) >= b[0] or (due is not None and time.time() >= due):
+            return ""
+        return f"batching {len(entries)}/{b[0]}"
+
+    def ship_now(self):
+        st = self.state()
+        st["ship_now"] = int(time.time())
+        self.save_state(st)
+
+    # ── branches ──
+    def kept_branches(self):
+        """Names that are never deleted: keep_branches, the repo's default branch, the host's protected ones.
+        None when the default branch cannot be told: then nothing is deleted / 지우지 않는 이름. 기본 브랜치를 모르면 None"""
+        keep = set(self.cfg.get("keep_branches") or [])
+        rc, out = git(self.folder, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        if rc == 0 and out.startswith("origin/"):
+            keep.add(out[len("origin/"):])
+        else:
+            rc, out = git(self.folder, "ls-remote", "--symref", "origin", "HEAD")
+            m = re.search(r"ref: refs/heads/(\S+)\s+HEAD", out) if rc == 0 else None
+            if not m:
+                return None
+            keep.add(m.group(1))
+        if shutil.which("gh"):
+            rc, out = sh("gh api 'repos/{owner}/{repo}/branches?protected=true' --paginate --jq '.[].name'", self.folder, 30)
+            if rc == 0:
+                keep.update(x.strip() for x in out.splitlines() if x.strip())
+        return keep
+
+    def delete_branches(self, names):
+        """Delete these branches on the remote, except the kept ones (and, with branch_prefix, only those that start with
+        it). Returns (deleted, refused) / 원격에서 지운다. 지키는 브랜치는 빼고. (지운 것, 거절한 것)"""
+        keep = self.kept_branches()
+        prefix = self.cfg.get("branch_prefix") or ""
+        done, refused = [], []
+        for n in names:
+            if keep is None or n in keep or not n or (prefix and not n.startswith(prefix)):
+                refused.append(n)
+                continue
+            rc, out = git(self.folder, "push", "origin", "--delete", n)
+            (done if rc == 0 else refused).append(n)
+        return done, refused
+
+    def cleanup_branches(self, path):
+        try:
+            names = [x.strip() for x in open(path).read().splitlines() if x.strip()]
+        except OSError:
+            return
+        done, refused = self.delete_branches(names)
+        self.logf(f"queue: deleted branches {done}, kept {refused}")
+
     def status_line(self):
         st = self.state()
         n = len(self.pending())
         rej = len([x for x in os.listdir(os.path.join(self.q, "rejected")) if x.endswith(".patch")])
-        return f"queued {n}, rejected {rej}, last build {st.get('build', '-')}" + (", last ship FAILED" if st.get("ship_failed") else "")
+        line = f"queued {n}, rejected {rej}, last build {st.get('build', '-')}" + (", last ship FAILED" if st.get("ship_failed") else "")
+        b = self.batch_cfg()
+        if b:
+            nxt = self.next_ship(self.pending())
+            line += f" · batching {n}/{b[0]}" + (f" · next ship {time.strftime('%H:%M', time.localtime(nxt))}" if nxt else "")
+        return line
