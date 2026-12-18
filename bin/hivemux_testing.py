@@ -16,12 +16,12 @@ def panes_testing(panes):
     if not panes:
         return set()
     try:
-        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
+        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace", timeout=5).stdout
         # a watch mode never ends: not something a role waits on / 감시 모드는 끝나지 않는다
         pids = [f[0] for f in (l.split(None, 1) for l in ps.splitlines()) if len(f) == 2 and TEST_CMD.search(f[1]) and not WATCH.search(f[1])]
         if not pids:
             return set()
-        env = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", ",".join(pids)], capture_output=True, text=True, timeout=5).stdout
+        env = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", ",".join(pids)], capture_output=True, text=True, errors="replace", timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
     return set(re.findall(r"(?:^|\s)TMUX_PANE=(%\d+)(?=\s|$)", env, re.M)) & panes
