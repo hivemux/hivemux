@@ -360,7 +360,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .saved { font-size: 12px; color: var(--done-fg); font-weight: 600; margin-left: auto; align-self: center; }
 
 /* ── no team yet / 팀이 없을 때 ── */
-.chip.c-alert { background: var(--alert); color: #fff; } .chip.c-wait { background: var(--honey-bg); color: var(--fg); border: 1px solid var(--honey); } .chip.c-run { background: var(--soft2); color: var(--fg); }
+.chip.c-alert { background: var(--alert-bg, rgba(214,69,69,.12)); color: var(--alert-fg, var(--alert)); } .chip.c-wait { background: var(--wait-bg); color: var(--wait-fg); } .chip.c-run { background: var(--run-bg); color: var(--run-fg); }
 .chip.sm { font-size: 11px; padding: 1px 8px; flex: none; }
 .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 .tpl { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -1471,13 +1471,13 @@ function qPreview(path) {
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
-const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals'], ['past', '지난 것 7일', 'Past 7 days']];
+const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals']];
 function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
     <div class="trow"><div class="seg tfilter" role="group" aria-label="${tr('종류 거르기', 'Filter by kind')}" id="t-filter"></div><div id="t-scope"></div></div>
     <div class="tgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
-      <div class="tkeys muted small"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span></div></section>
+      <div class="tkeys muted small"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
     <section class="tdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
     <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn" type="button" data-act="rdoneall" id="b-rall" hidden>${tr('모두 확인 완료', 'Mark all read')}</button><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null;
@@ -1486,7 +1486,9 @@ function renderTurn(m) {
   m.onkeydown = e => { const tr_ = e.target.closest('textarea[data-r]'); if (tr_ && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); askMore(tr_.dataset.r); return; }
     const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([+ta.dataset.q]); return; }
     if (/^(TEXTAREA|INPUT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'j' || e.key === 'k') { e.preventDefault(); turnStep(e.key === 'j' ? 1 : -1); } };
+    if (e.key === 'j' || e.key === 'k') { e.preventDefault(); turnStep(e.key === 'j' ? 1 : -1); }
+    const key = e.key.toLowerCase(), hit = key === 'e' ? $('[data-act=rdone]') : key === 'r' ? $('textarea[data-r]') : key === 'w' ? $('#t-detail [data-act=goto]') : key === 'l' ? 'later' : null;
+    if (hit === 'later') { e.preventDefault(); turnStep(1); } else if (hit) { e.preventDefault(); key === 'r' ? hit.focus() : hit.click(); } };
 }
 // what waits on the person, oldest first: approvals (a role is blocked), then questions in file order, then answers by time
 // 사람을 기다리는 것, 오래된 순: 승인(역할이 막힘), 질문(파일 순서), 답변(시간 순)
@@ -1510,15 +1512,16 @@ function turnStep(d) {
 }
 function qDetail(t, x) {
   const q = x.q, pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t);
-  return `<div class="card bq"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')}</span></div>
+  return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')}${x.pos ? ' · ' + esc(D.project.name || S.project || '') + ' · ' + x.pos : ''}</span></div>
+    <h3 class="qtitle">${esc(x.title)}</h3>
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
     ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${q.i}" data-v="${o.k}" aria-pressed="${S.picks[q.i] === o.k}"><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
     <div class="ans"><label class="sr" for="qa${q.i}">${tr('의견', 'Your words')}</label><textarea id="qa${q.i}" data-q="${q.i}" rows="2" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[q.i] || '')}</textarea></div>
     <div class="iacts"><button class="btn primary" type="button" data-act="qsend" data-q="${q.i}">${tr('보내기', 'Send')} <kbd>⌘↵</kbd></button><span style="flex:1"></span>
-      ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')}</button>` : ''}
-      <button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button></div></div>`;
+      ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
+      <button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button><button class="btn" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
 }
 function rpDetail(t, x) {
   const r = x.rp;
@@ -1538,7 +1541,7 @@ function apDetail(t, x) {
     <p>${tr('권한 요청이나 질문에 답을 기다리고 있습니다. 창에서 답하면 이어서 일합니다.', 'It waits for an answer to a permission request or a question; answer in its window and it carries on.')}</p>
     <div class="iacts">${x.r.pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc(x.r.pane)}">${tr('창으로 이동', 'Go to window')}</button>` : ''}</div></div>`;
 }
-const scopeSeg = () => `<span class="seg" role="group" aria-label="${tr('범위', 'Scope')}"><button type="button" data-act="tscope" data-k="one" aria-pressed="${S.tscope !== 'all'}">${tr('이 프로젝트', 'This project')}</button><button type="button" data-act="tscope" data-k="all" aria-pressed="${S.tscope === 'all'}">${tr('모든 프로젝트', 'All projects')}</button></span>`;
+const scopeSeg = () => `<span class="seg" role="group" aria-label="${tr('범위', 'Scope')}"><button type="button" data-act="tscope" data-k="one" aria-pressed="${S.tscope !== 'all' && S.tscope !== 'past'}">${tr('이 프로젝트', 'This project')}</button><button type="button" data-act="tscope" data-k="all" aria-pressed="${S.tscope === 'all'}">${tr('모든 프로젝트', 'All projects')} ${(D.projects || []).reduce((n, p) => n + (p.turn || 0), 0)}</button><button type="button" data-act="tscope" data-k="past" aria-pressed="${S.tscope === 'past'}">${tr('지난 것 7일', 'Past 7 days')}</button></span>`;
 // every project with something waiting, most first; a row opens that project's My turn / 기다리는 것이 있는 모든 프로젝트, 많은 순. 누르면 그 프로젝트의 내 차례
 function turnAll() {
   const ps = D.projects.filter(p => p.turn > 0).sort((a, b) => b.turn - a.turn);
@@ -1551,7 +1554,7 @@ function turnAll() {
 }
 function turnLive(t) {
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
-  if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
+  if (S.tscope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
   if (S.tscope === 'all') return turnAll();
@@ -1561,7 +1564,7 @@ function turnLive(t) {
     return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span></span></button>`; }).join('')
     : `<div class="bempty muted">${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</div>`);
   // the detail is drawn again only when the item or its content changes, so typing is not lost / 항목이나 내용이 바뀔 때만 다시 그려 입력이 사라지지 않게
-  const sel = its.find(x => x.id === S.tsel), key = KEY() + '|' + (sel ? sel.id + (sel.q ? sel.q.head : sel.rp ? sel.rp.thread.length + ':' + sel.rp.at : sel.r ? sel.r.pane + (sel.r.since || '') : sel.trust.length) : '-');
+  const sel = its.find(x => x.id === S.tsel); if (sel) sel.pos = (its.indexOf(sel) + 1) + ' / ' + its.length; const key = KEY() + '|' + (sel ? sel.id + (sel.q ? sel.q.head : sel.rp ? sel.rp.thread.length + ':' + sel.rp.at : sel.r ? sel.r.pane + (sel.r.since || '') : sel.trust.length) : '-');
   if (S.bqKey !== key) {
     S.bqKey = key;
     const open = new Set((t.questions || []).map(q => String(q.i)));
@@ -2132,7 +2135,7 @@ document.addEventListener('keydown', e => { const r = e.target.closest && e.targ
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
   pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'status') live(); },
-  tscope: b => { S.tscope = b.dataset.k; turnLive(team()); },
+  tscope: b => { S.tscope = b.dataset.k; if (S.tscope !== 'past' && S.tkind === 'past') S.tkind = 'all'; S.bqKey = null; turnLive(team()); },
   pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
   undosend: undoSend,
   note: b => noteDrawer(b.dataset.id),
@@ -2142,6 +2145,7 @@ const ACT = {
   node: b => { if (S.sel === b.dataset.id) { S.sel = ''; redraw(); return; } S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${S.sel}"]`)?.focus(); },
   move: b => { const ids = flowOf(team()).map(r => r.id), i = ids.indexOf(S.sel), j = i + +b.dataset.d; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); },
   goto: b => post('/goto', S.ssh ? { pane: b.dataset.pane, ssh: S.ssh } : { pane: b.dataset.pane }),
+  tlater: () => turnStep(1),
   tkind: b => { S.tkind = b.dataset.k; S.bqKey = null; turnLive(team()); },
   tsel: b => { S.tsel = b.dataset.id; S.bqKey = null; turnLive(team()); },
   qsend: b => sendAnswers([+b.dataset.q]),

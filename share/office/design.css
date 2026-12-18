@@ -408,3 +408,6 @@ html.hm-scrolled .hdr .tab { min-height: 38px; }
 .card { border-radius: var(--r3); }
 .seg { border-radius: 10px; padding: 3px; gap: 2px; }
 .rail nav.seg.nav .navlabel { margin-top: 8px; }
+
+.card.ask { border-color: var(--honey); box-shadow: 0 0 0 3px var(--honey-bg); }
+.bq .qtitle { font-size: 22px; margin: 6px 0 4px; }
