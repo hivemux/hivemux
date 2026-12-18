@@ -8,6 +8,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "bin", "hivemux-hook")
 
 FAKE_TMUX = r'''#!/bin/bash
+# a call chained with ";" is several commands / ";" 로 이은 호출은 여러 명령
+for a in "$@"; do if [ "$a" = ";" ]; then
+  seg=(); rest=(); hit=0
+  for b in "$@"; do if [ $hit = 0 ] && [ "$b" = ";" ]; then hit=1; elif [ $hit = 0 ]; then seg+=("$b"); else rest+=("$b"); fi; done
+  "$0" "${seg[@]}"; exec "$0" "${rest[@]}"
+fi; done
 d="$FAKE_DIR"
 case "$1" in
   set) shift; while [ $# -gt 0 ] && [ "$1" != "-t" ]; do shift; done; name="$3"; val="$4"; printf '%s' "$val" > "$d/opt_$name" ;;
