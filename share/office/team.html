@@ -1567,8 +1567,9 @@ function turnAll() {
   S.bqKey = null;
 }
 function turnLive(t) {
-  const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
+  // the scope sets the kind first, so 'past' lists past items on the first draw / 범위가 먼저 종류를 정한다
   if (S.tscope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
+  const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
   if (S.tscope === 'all') return turnAll();
