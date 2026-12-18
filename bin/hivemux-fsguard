@@ -1,0 +1,99 @@
+#!/bin/sh
+# Restarts macOS's fseventsd when its memory grows past a limit (a macOS 27 bug: it keeps every path ever made, and
+# worktrees, npm installs and builds made it reach tens of GB). Diagnostics are saved first, for an Apple report.
+# macOS 의 fseventsd 가 메모리 한도를 넘으면 다시 시작한다 (macOS 27 버그: 만들어진 모든 경로를 붙잡아, 워크트리·npm
+# 설치·빌드로 수십 GB 가 됐다). 먼저 Apple 보고용 진단을 남긴다.
+#
+#   sudo hivemux-fsguard install [user]   once: a root LaunchDaemon checks every 5 minutes / 한 번: root 데몬이 5분마다 확인
+#   sudo hivemux-fsguard uninstall
+#   hivemux-fsguard status                the daemon, fseventsd's size, the last restarts / 데몬, fseventsd 크기, 최근 재시작
+#   hivemux-fsguard check <user>          what the daemon runs (root) / 데몬이 돌리는 것 (root)
+#
+# The daemon runs a root-owned copy (/Library/PrivilegedHelperTools), never a file the user can change.
+# Limit: HIVEMUX_FSGUARD_MB (default 4096) on its footprint (RSS leaves out compressed memory).
+# 데몬은 root 소유 사본만 돌린다 (사용자가 바꿀 수 있는 파일은 안 됨). 한도: footprint 기준 HIVEMUX_FSGUARD_MB (기본 4096).
+set -u
+LABEL=dev.hivemux.fsguard
+PLIST=/Library/LaunchDaemons/$LABEL.plist
+COPY=/Library/PrivilegedHelperTools/hivemux-fsguard
+LIMIT_MB=${HIVEMUX_FSGUARD_MB:-4096}
+PATH=${HIVEMUX_FSGUARD_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}    # the daemon's env is launchd's, clean / 데몬 환경은 launchd 의 깨끗한 것
+
+home_of() { dscl . -read "/Users/$1" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }'; }
+
+# fseventsd's size in MB: its footprint (needs root), else its RSS / fseventsd 크기 (MB): footprint, 안 되면 RSS
+size_mb() {
+  pid=$1
+  f=$(footprint -p "$pid" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i <= NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2); break }
+    m = (u ~ /^G/) ? v * 1024 : (u ~ /^K/) ? v / 1024 : (u ~ /^B/) ? v / 1048576 : v; printf "%d", m; exit }')
+  [ -n "$f" ] && { echo "$f"; return; }
+  ps -o rss= -p "$pid" 2>/dev/null | awk '{ printf "%d", $1 / 1024 }'
+}
+
+check() {
+  user=$1
+  pid=$(pgrep -x fseventsd | head -1)
+  [ -n "$pid" ] || exit 0
+  mb=$(size_mb "$pid")
+  [ -n "$mb" ] && [ "$mb" -gt "$LIMIT_MB" ] || exit 0
+  # written as the user, into their own folder: root makes no root-owned folder there and follows no link of theirs
+  # 사용자로, 그 사람 폴더에 쓴다: root 가 거기 root 소유 폴더를 만들거나 그 사람 링크를 따라가지 않게
+  home=$(home_of "$user")
+  base=$home/.local/share/hivemux/diag
+  as() { sudo -u "$user" "$@"; }
+  as mkdir -p "$base" 2>/dev/null || { base=/var/tmp/hivemux-fsguard; as() { "$@"; }; mkdir -p "$base"; }
+  dir=$base/fseventsd-$(date +%Y%m%d-%H%M%S)
+  as mkdir -p "$dir"
+  put() { name=$1; shift; "$@" 2>&1 | as tee "$dir/$name" > /dev/null; }
+  put why.txt echo "$(date '+%F %T') fseventsd pid $pid ${mb}MB > ${LIMIT_MB}MB: restarting"
+  put footprint.txt footprint -p "$pid"
+  put vmmap.txt vmmap --summary "$pid"
+  put sample.txt sample "$pid" 3 -file /dev/stdout
+  put log.txt log show --last 30m --style compact --predicate 'process == "fseventsd"'
+  killall fseventsd                 # launchd starts it again / launchd 가 다시 띄운다
+  echo "$(date '+%F %T') restarted fseventsd at ${mb}MB, diagnostics in $dir" | as tee -a "$base/fsguard.log" > /dev/null
+  exit 0
+}
+
+case "${1:-status}" in
+  install)
+    [ "$(id -u)" = 0 ] || { echo "sudo $0 install"; exit 1; }
+    user=${2:-${SUDO_USER:-}}
+    [ -n "$user" ] && [ "$user" != root ] && [ -n "$(home_of "$user")" ] || { echo "usage: sudo $0 install <user>"; exit 1; }
+    mkdir -p /Library/PrivilegedHelperTools
+    cp "$0" "$COPY" && chown root:wheel "$COPY" && chmod 755 "$COPY"
+    cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$COPY</string><string>check</string><string>$user</string></array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>
+EOF
+    chown root:wheel "$PLIST" && chmod 644 "$PLIST"
+    launchctl bootout system "$PLIST" 2>/dev/null
+    launchctl bootstrap system "$PLIST" && echo "fsguard on: fseventsd restarts above ${LIMIT_MB}MB, diagnostics in $(home_of "$user")/.local/share/hivemux/diag/"
+    ;;
+  uninstall)
+    [ "$(id -u)" = 0 ] || { echo "sudo $0 uninstall"; exit 1; }
+    launchctl bootout system "$PLIST" 2>/dev/null
+    rm -f "$PLIST" "$COPY"
+    echo "fsguard off"
+    ;;
+  check)
+    [ "$#" -ge 2 ] || exit 1
+    check "$2"
+    ;;
+  status)
+    if [ -f "$PLIST" ]; then echo "fsguard: on ($PLIST)"; else echo "fsguard: off (sudo $0 install)"; fi
+    pid=$(pgrep -x fseventsd | head -1)
+    [ -n "$pid" ] && echo "fseventsd: pid $pid, RSS $(ps -o rss= -p "$pid" | awk '{ printf "%d", $1 / 1024 }')MB (limit ${LIMIT_MB}MB on footprint)"
+    tail -3 "$HOME/.local/share/hivemux/diag/fsguard.log" 2>/dev/null || true
+    ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac
