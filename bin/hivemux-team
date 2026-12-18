@@ -1393,6 +1393,17 @@ def down(session, only=None):
             print(f"  {p['window']}: " + tr("퇴근", "clocked out"))
 
 
+def today_view(session, folder, team):
+    """Today's honey and finished tasks (turns ended with a "Done:" line, hivemux-hook) per role, for the status tab
+    오늘의 꿀과 끝낸 일 (역할별, "Done:" 줄로 끝난 턴), 현황 탭용"""
+    import datetime
+    start, end = _day(datetime.date.today())
+    done = {}
+    for _, rid, _ in _log(folder, "done.log", start, end, 3):
+        done[rid] = done.get(rid, 0) + 1
+    return {"honey": sum(_honey(session, team, start, end).values()), "done": done, "doneTotal": sum(done.values())}
+
+
 def status(session):
     session, folder = project(session)
     path = team_dir(folder)
@@ -1420,7 +1431,7 @@ def status(session):
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
                      "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_replies(folder), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
-                     "worktrees": worktrees_view(folder),
+                     "worktrees": worktrees_view(folder), "today": today_view(session, folder, team),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
 

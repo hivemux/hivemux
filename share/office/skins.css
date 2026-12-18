@@ -49,8 +49,7 @@ html[data-skin="g"][data-mode="dark"] { --on-wait: #111111; }
    small tags use darker or lighter values than the page tokens. / 대비: 페이지와 반대색인 막대는 자기 글자색, 일함 색 위 글자와 작은 표시는 따로 */
 html[data-skin="d"][data-mode="light"] .rail { --fg: #FFF3D0; --fg2: #E8D6A6; --muted: #D2BC8A; --panel: #3A2B16; --hover: #3A2B16; --soft: #3A2B16; --line: rgba(255,225,150,.22); }
 html[data-skin="g"][data-mode="dark"] .rail { --fg: #111111; --fg2: #222222; --muted: #3A3A3A; --panel: #FFF6CC; --hover: #FFF1A8; --soft: #FFF6CC; --line: #111111; }
-html[data-mode="dark"] .steps li.run, html[data-mode="dark"] .dp .dhb.run { color: #0c0c0b; }
-html[data-mode="dark"] .steps li.run .sr { color: #0c0c0b; }
+html[data-mode="dark"] .dp .dhb.run { color: #0c0c0b; }
 html[data-skin="c"][data-mode="light"] .hm-chip, html[data-skin="d"][data-mode="light"] .hm-chip { background: var(--run-fg); }
 html[data-skin="c"][data-mode="light"] .hm-turnbtn .hm-chip, html[data-skin="d"][data-mode="light"] .hm-turnbtn .hm-chip { background: var(--run-fg); }
 .bq .opt .rec { color: var(--run-fg); }
@@ -59,9 +58,8 @@ html[data-skin="c"][data-mode="light"], html[data-skin="c"] { --muted: #565E80; 
 html[data-skin="d"][data-mode="light"], html[data-skin="d"] { --muted: #6B5128; }
 html[data-skin="d"][data-mode="light"] .drh .dpill.fail, html[data-skin="d"][data-mode="light"] .dpill.fail { color: #A8341F; }
 .broles .card.stale { opacity: .94; background: var(--soft); --muted: var(--fg2); }
-html[data-mode="light"] .steps li.run, html[data-mode="light"] .dp .dhb.run { background: var(--run-fg); color: #fff; }
-html[data-mode="light"] .steps li.run .sr { color: #fff; }
-html[data-mode="dark"] .steps li.run, html[data-mode="dark"] .dp .dhb.run { background: var(--run-solid); }
+html[data-mode="light"] .dp .dhb.run { background: var(--run-fg); color: #fff; }
+html[data-mode="dark"] .dp .dhb.run { background: var(--run-solid); }
 html[data-skin="c"][data-mode="light"], html[data-skin="c"] { --muted: #4D5574; }
 html[data-skin="g"][data-mode="light"] .dpill.fail { color: #B3261E; }
 /* top-bar themes: narrow windows drop the ⌘K hint; an extension's frame is the window minus the bar / 위 막대 테마: 좁으면 ⌘K 표시를 뺀다. 확장 틀은 창에서 막대를 뺀 높이 */

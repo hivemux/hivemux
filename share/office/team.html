@@ -975,7 +975,6 @@ function live() {
   if (S.tab === 'status' && $('#p-roles')) {
     put('#p-nums', progNums(t)); put('#p-roles', progRoles(t)); put('#p-flow', progFlow(t));
     const wv = progWatch(t); put('#p-watch', wv); if ($('#p-watch')) $('#p-watch').hidden = !wv;
-    const wt = progWorktrees(t); put('#p-wt', wt); if ($('#p-wt')) $('#p-wt').hidden = !wt;
     const td = progTidy(t); put('#p-tidyb', td); $('#p-tidy').hidden = !td;
   }
   if (S.tab === 'setup' && $('#s-chart')) { put('#s-chart', orgChart(t)); sheetLive(); }
@@ -1213,7 +1212,7 @@ function renderProgress(m) {
     <section class="col" aria-labelledby="h-goal"><h2 class="sec" id="h-goal">${lead ? tr(`리드(${esc(lead.name)})에게 목표`, `A goal for the lead (${esc(lead.name)})`) : tr('목표', 'Goal')}<em>${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}</em></h2>${goalCard(t)}</section>
     <div class="nums" id="p-nums" role="group" aria-label="${tr('역할 상태', 'Role states')}"></div>
     <section class="col" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('기다리는 역할이 먼저 · 누르면 구성에서 열림', 'Waiting first · click a row to open it in Setup')}</em></h2><div class="card tblwrap" id="p-roles"></div></section>
-    <div class="pair"><div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></div><div class="card flowcard" id="p-wt" hidden></div>
+    <div class="pair"><div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></div>
     <section class="col" id="p-tidy" aria-labelledby="h-tidy" hidden><h2 class="sec" id="h-tidy">${tr('정리할 것', 'To tidy')}<em>${tr('급하지 않은 관리', 'Not urgent')}</em></h2><div class="stack" id="p-tidyb"></div></section>`;
   bindGoal();
 }
@@ -1232,8 +1231,20 @@ const PORDER = { wait: 0, shell: 0, run: 1, idle: 2, done: 2, off: 3 };
 S.pf = '';
 function progNums(t) {
   const n = { run: 0, wait: 0, idle: 0, off: 0 }; t.roles.forEach(r => n[PGROUP[kOf(r)]]++);
-  return [['run', '일함', 'Working'], ['wait', '기다림', 'Waiting'], ['idle', '쉼', 'Resting'], ['off', '꺼짐', 'Off']].map(([k, ko, en]) =>
-    `<button type="button" class="num ${k}" data-act="pfilter" data-k="${k}" aria-pressed="${S.pf === k}"><b>${n[k]}</b><span>${tr(ko, en)}</span></button>`).join('');
+  const td = t.today || { honey: 0, done: {}, doneTotal: 0 }, qaDone = t.roles.filter(r => r.id === 'qa' || r.kind === 'qa').reduce((a, r) => a + (td.done[r.id] || 0), 0);
+  const tile = (k, big, ko, en, sub, filter) => `<${filter ? 'button type="button" data-act="pfilter" data-k="' + k + '" aria-pressed="' + (S.pf === k) + '"' : 'div'} class="num tile ${k}"><b>${big}</b><span>${tr(ko, en)}</span><em>${sub}</em></${filter ? 'button' : 'div'}>`;
+  return tile('run', n.run, '일하는 중', 'Working', tr(`기다림 ${n.wait} · 꺼짐 ${n.off}`, `Waiting ${n.wait} · Off ${n.off}`), true)
+    + tile('idle', n.idle, '쉬는 중', 'Resting', tr('다음 일을 기다립니다', 'Ready for the next task'), true)
+    + tile('done', td.doneTotal, '오늘 끝낸 일', 'Finished today', tr(`QA 검증 ${qaDone}건`, `QA checks ${qaDone}`))
+    + tile('honey', td.honey, '오늘의 꿀', "Today's honey", tr('완료 작업 기준', 'Per finished task'));
+}
+// what a role is on: what it waits for, else the first line of its notes' Now / 역할이 하는 일: 기다리는 것, 아니면 노트 Now 의 첫 줄
+function doingOf(t, r) {
+  const k = kOf(r), nq = (t.questions || []).filter(q => (qRole(t, q) || {}).id === r.id).length;
+  if (nq) return tr(`질문 ${nq}개를 기다리는 중`, `Waiting on ${nq} question${nq > 1 ? 's' : ''}`);
+  if (k === 'wait') return tr('응답을 기다리는 중', 'Waiting for an answer');
+  const line = ((r.notes || {}).now || '').split('\n').map(x => x.replace(/^[\s#>*\-\d.]+/, '').replace(/[*_`]/g, '').trim()).find(Boolean);
+  return line || '';
 }
 function progRoles(t) {
   if (!t.roles.length) return `<div class="pad muted">${tr('역할이 없습니다. 구성 탭에서 역할을 추가하십시오.', 'No roles yet. Add one on the Setup tab.')}</div>`;
@@ -1243,14 +1254,15 @@ function progRoles(t) {
     const k = kOf(r), f = fill(r), line = r.diet.how === 'off' ? tr('다이어트 끔', 'diet off') : `${r.diet.at}K`;
     const diet = [r.dieting && DIETING[r.dieting] ? tr(...DIETING[r.dieting]) : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
     return `<tr class="${k}" tabindex="0" data-act="open" data-id="${r.id}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
-      <td><span class="dot ${k}"></span>${stateTag(r)}</td>
+      <td><span class="dot ${k}"></span></td>
       <td><b>${esc(r.name)}</b>${r.lead ? ` <span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}</td>
-      <td class="muted">${r.level ? word(LEVELS, r.level) : tr('직접 설정', 'Custom')}</td>
+      <td class="doing small">${esc(doingOf(t, r))}</td>
+      <td>${stateTag(r)}</td>
       <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${r.diet.at}K`, `Context ${K(r.ctx)} of ${r.diet.at}K`)}"><i class="${f.cls || k}" style="width:${f.pct.toFixed(1)}%"></i></span>
         <span class="ctxline ${f.cls}">${r.ctx ? `${K(r.ctx)} / ${line}` : line}</span></td>
-      <td class="muted small">${esc(diet)}</td></tr>`;
+      <td class="muted small">${esc(diet)}<span class="racts">${r.pane ? `<button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창으로 가기', 'Go to window')}</button>` : ''}${r.running && !r.dieting && r.diet.how !== 'off' ? `<button class="btn small" type="button" data-act="dietnow" data-id="${r.id}">${tr('지금 다이어트', 'Diet now')}</button>` : ''}</span></td></tr>`;
   }).join('');
-  return `<table class="rtbl"><thead><tr><th scope="col">${tr('상태', 'State')}</th><th scope="col">${tr('역할', 'Role')}</th><th scope="col">${tr('수준', 'Level')}</th><th scope="col">${tr('컨텍스트', 'Context')}</th><th scope="col">${tr('다이어트', 'Diet')}</th></tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="rtbl"><thead><tr><th scope="col"></th><th scope="col">${tr('역할', 'Role')}</th><th scope="col">${tr('지금 하는 일', 'Doing now')}</th><th scope="col">${tr('상태', 'State')}</th><th scope="col">${tr('컨텍스트', 'Context')}</th><th scope="col">${tr('다이어트', 'Diet')}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 // low-urgency admin: ids left out of team.toml, windows of removed roles, diets coming (not for the My turn tab)
 // 급하지 않은 관리: team.toml 에서 뺀 id, 빠진 역할의 창, 다가오는 다이어트 (내 차례에 두지 않는다)
@@ -1258,6 +1270,7 @@ function progTidy(t) {
   const out = [];
   if ((t.skipped || []).length) out.push(`<p class="hint bad" role="alert">${tr(`team.toml 의 역할 id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} 는 쓸 수 없어 뺐습니다. 영어 소문자로 시작하고 소문자, 숫자, _ - 만 (24자까지) 쓸 수 있습니다.`, `Role id ${esc(t.skipped.map(x => `"${x}"`).join(', '))} in team.toml cannot be used and was left out. Start with a-z, then a-z 0-9 _ - (24 at most).`)}</p>`);
   const o = orphanNote(t); if (o) out.push(o);
+  const wt = progWorktrees(t); if (wt) out.push(wt);
   t.roles.filter(r => r.running && r.diet.how !== 'off' && (r.dieting || fill(r).cls)).forEach(r => {
     const pct = Math.round(r.ctx / (r.diet.at * 1000) * 100), how = r.diet.how === 'compact' ? tr('압축합니다', 'compacts') : tr('노트를 정리하고 새로 시작합니다', 'writes its notes and starts fresh');
     out.push(`<div class="card item"><div class="ih"><b>${r.dieting && DIETING[r.dieting] ? tr(`${esc(r.name)} · ${DIETING[r.dieting][0]}`, `${esc(r.name)} · ${DIETING[r.dieting][1]}`) : tr(`${esc(r.name)} · 다이어트 예정`, `${esc(r.name)} · Diet coming`)}</b></div>
@@ -1333,9 +1346,9 @@ function progWorktrees(t) {
   if (!w || !w.count) return '';
   const base = p => p.split('/').slice(-2).join('/');
   const rm = w.removable || [], held = w.held || [];
-  return `<div class="ch"><b>${tr('작업 폴더', 'Worktrees')}</b><span>${tr(`${w.count}개 · ${w.size}GB · ${when(w.at)} 기준`, `${w.count} · ${w.size} GB · as of ${when(w.at)}`)}</span></div>
+  return `<div class="card item"><div class="ih"><b>${tr('작업 폴더', 'Worktrees')}</b><span class="muted small">${tr(`${w.count}개 · ${w.size}GB · ${when(w.at)} 기준`, `${w.count} · ${w.size} GB · as of ${when(w.at)}`)}</span></div>
     ${rm.length ? `<p class="hint">${tr(`쓰지 않는 것 ${rm.length}개 (${rm.reduce((a, r) => a + r.size, 0).toFixed(1)}GB): 잃을 것이 없으면 hivemux 가 지웁니다.`, `${rm.length} unused (${rm.reduce((a, r) => a + r.size, 0).toFixed(1)} GB): hivemux removes them when nothing would be lost.`)}</p>` : ''}
-    ${held.length ? `<ol class="handoffs" aria-label="${tr('무언가 돌고 있는 작업 폴더', 'Worktrees something runs in')}">${held.map(h => `<li><b>${esc(base(h.path))}</b><span>${esc(h.why)}</span></li>`).join('')}</ol>` : ''}`;
+    ${held.length ? `<ol class="handoffs" aria-label="${tr('무언가 돌고 있는 작업 폴더', 'Worktrees something runs in')}">${held.map(h => `<li><b>${esc(base(h.path))}</b><span>${esc(h.why)}</span></li>`).join('')}</ol>` : ''}</div>`;
 }
 function progWatch(t) {
   const ws = t.watches || [];
@@ -1472,7 +1485,7 @@ function qPreview(path) {
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
-const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals']];
+const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
 function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
