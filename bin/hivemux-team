@@ -1265,7 +1265,7 @@ def exclude(folder):
     if r.returncode != 0:
         return
     path = os.path.join(folder, r.stdout.strip()) if not os.path.isabs(r.stdout.strip()) else r.stdout.strip()
-    want = [".hivemux/run/", ".hivemux/worktrees/", ".hivemux/sessions.tsv"]
+    want = [".hivemux/run/", ".hivemux/worktrees/", ".hivemux/sessions.tsv", ".hivemux/sdk-sessions.tsv"]
     try:
         have = open(path).read().splitlines()
     except OSError:
@@ -1275,6 +1275,41 @@ def exclude(folder):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a") as f:
             f.write("".join(w + "\n" for w in missing))
+
+
+def role_sessions(folder):
+    """{role: [conversation ids]} for counting what roles did: the Claude Code conversations (sessions.tsv), the Agent SDK
+    ones that went on for them (sdk-sessions.tsv, written by bin/hivemux-sdk) and the SDK one going on now (handoff/<id>.sdk)
+    역할이 한 일을 세는 대화 목록: Claude Code 대화, 그 대신 이어 간 Agent SDK 대화, 지금 이어 가는 SDK 대화"""
+    out = {}
+    for name in ("sessions.tsv", "sdk-sessions.tsv"):
+        try:
+            for line in open(os.path.join(team_dir(folder), name)):
+                p = line.rstrip("\n").split("\t")
+                if len(p) >= 2 and p[1] not in out.setdefault(p[0], []):
+                    out[p[0]].append(p[1])
+        except OSError:
+            pass
+    for ids in out.values():
+        for sid in list(ids):
+            try:
+                now = open(os.path.join(hm_data("handoff"), f"{sid}.sdk")).read().strip()
+            except OSError:
+                continue
+            if now and now not in ids:
+                ids.append(now)
+    return out
+
+
+def record_sdk(pane, sdk_sid):
+    """bin/hivemux-sdk: a team role's Agent SDK conversation, on the list the report counts (not sessions.tsv: a restart
+    resumes the Claude Code conversation) / 팀 역할의 Agent SDK 대화를 리포트가 세는 목록에 (재시작은 Claude Code 대화로 하니 sessions.tsv 아님)"""
+    role = tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip()
+    folder = find_team(folder_of(tmux("display", "-p", "-t", pane, "#{session_name}").strip()))
+    if not (role and sdk_sid and folder) or sdk_sid in role_sessions(folder).get(role, []):
+        return
+    with open(os.path.join(team_dir(folder), "sdk-sessions.tsv"), "a") as f:
+        f.write(f"{role}\t{sdk_sid}\n")
 
 
 def sessions(folder):
@@ -2110,7 +2145,7 @@ def disband(session):
     # 팀을 이루던 것과 역할 -> 대화 목록. 새 팀이 이 대화를 재개하지 않게
     away = os.path.join(path, "disbanded", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(away, exist_ok=True)
-    for f in ("team.toml", "roles", "run", "sessions.tsv", "pids.tsv"):
+    for f in ("team.toml", "roles", "run", "sessions.tsv", "sdk-sessions.tsv", "pids.tsv"):
         if os.path.lexists(os.path.join(path, f)):
             shutil.move(os.path.join(path, f), os.path.join(away, f))
     print(tr(f"'{name}' 팀을 해체했습니다. 역할 Claude {closed}개를 닫았습니다. 팀 설정은 {away} 에 있습니다.",
@@ -4748,14 +4783,7 @@ def measure(session, days=3, until=None):
     team = load(team_dir(folder))
     end = int(until or time.time())
     start = end - int(days * 86400)
-    sids = {}
-    try:
-        for line in open(os.path.join(team_dir(folder), "sessions.tsv")):
-            p = line.rstrip("\n").split("\t")
-            if len(p) >= 2:
-                sids.setdefault(p[0], []).append(p[1])
-    except OSError:
-        pass
+    sids = role_sessions(folder)
     out = {"project": session, "start": start, "end": end, "roles": {}}
     with hivemux_usage.LOCK:
         db = hivemux_usage.connect()
@@ -4897,14 +4925,7 @@ def report(session, date=None):
     for rid, n in _honey(session, team, start, end).items():
         if rid in roles:
             roles[rid]["honey"] = n
-    allsids = {}
-    try:
-        for line in open(os.path.join(team_dir(folder), "sessions.tsv")):
-            p = line.rstrip("\n").split("\t")
-            if len(p) >= 2:
-                allsids.setdefault(p[0], []).append(p[1])
-    except OSError:
-        pass
+    allsids = role_sessions(folder)
     for rid, r in roles.items():
         r["tokens"], r["models"], r["cache"], r["turns"] = _tokens(allsids.get(rid, []), start, end)
         rr = next(x for x in team["role"] if x["id"] == rid)
