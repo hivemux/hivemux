@@ -273,6 +273,8 @@ bind -T copy-mode    MouseDragEnd1Pane send-keys -X copy-pipe-no-clear
 bind -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe-no-clear
 bind -T copy-mode    MouseDown1Pane select-pane \; send-keys -X clear-selection
 bind -T copy-mode-vi MouseDown1Pane select-pane \; send-keys -X clear-selection
+# Scrolled panes (copy mode) must not trap the person: no key opens a tmux prompt, typing leaves copy mode and types
+source-file -F "#{d:current_file}/copy-mode.tmux"
 
 # ── Persistence: tmux-resurrect + tmux-continuum ─────────────────────────
 # Uses your existing copies in ~/.tmux/plugins if present, otherwise the ones

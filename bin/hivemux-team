@@ -15,6 +15,8 @@ other by name with Claude Code's messages between sessions.
   hivemux-team resume-args <target> <sid> <cwd>   (resume paths) the role flags for that conversation, if it is a role
                                               (재개하는 곳에서) 그 대화가 역할이면 역할 실행 옵션
   hivemux-team handoff <pane> <to> <summary>  (bin/hivemux-hook, a role's SendMessage) log a hand-off / 넘김을 남긴다
+  hivemux-team native-send <pane>             (bin/hivemux-hook, a role's SendMessage, PreToolUse; hook JSON on stdin) a message to a
+                                              teammate goes through the inbox and the native send is denied / 팀원에게 가는 SendMessage 는 받은편지함으로
   hivemux-team rename <name> [-s S]           rename the team / 팀 이름 바꾸기
   hivemux-team notify lead|all [-s S]         done notifications from the lead only, or every role / 완료 알림: 리드만, 또는 모든 역할
   hivemux-team pages local|artifact|default [-s S]  pages to show: HTML files, or artifacts on claude.ai (default: as the
@@ -32,7 +34,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team inbox status|run [-s S]
                                               (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
                                               with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
-  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | on | off [-s S]
+  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | ship-now | config --batch N --every T | on | off [-s S]
                                               the integration queue: a role hands finished commits in; hivemux stacks them in order, tests the
                                               tip once, ships a batch, runs the checks, tells only the role it is about (bin/hivemux_queue.py)
                                               통합 줄: 역할이 끝낸 커밋을 넣으면 차례로 쌓고, 끝을 한 번 시험하고, 배포하고, 확인하고, 관계있는 역할에게만 알린다
@@ -541,7 +543,7 @@ def toml_dumps(d):
         if isinstance(v, list) and v and isinstance(v[0], dict):
             for t in v:
                 out += ["", f"[[{_toml_key(k)}]]"] + [f"{_toml_key(a)} = {_toml_value(b)}" for a, b in t.items()]
-    return "\n".join(out) + "\n"
+    return "\n".join(out).lstrip("\n") + "\n"
 
 
 # Tools a role does without. Every request carries the description of every tool: a role that had just started
@@ -3977,6 +3979,31 @@ def handoff(pane, to, summary):
     tmux("set", "-g", "@hivemux-letters", "\n".join(letters))
 
 
+def route_native(pane, hook):
+    """bin/hivemux-hook, PreToolUse of SendMessage in a role's window: a message to a teammate of this team goes through
+    the inbox (a file, typed when the role rests, acked) and the native send is denied, so the text lands once.
+    Anyone else (another project, the user, a broadcast, a non-text message) goes the native way: nothing printed
+    역할 창의 SendMessage PreToolUse: 같은 팀 팀원에게 가는 것은 받은편지함 (파일, 쉴 때 입력, 확인) 으로 보내고 기본 전송은
+    막는다. 글이 한 번만 가게. 그 밖 (다른 프로젝트, 사용자, 전체, 글 아닌 메시지) 은 기본 전송 그대로: 아무것도 안 찍는다"""
+    found = role_of(pane)
+    inp = (hook or {}).get("tool_input") or {}
+    to, body = inp.get("to") or inp.get("recipient") or "", inp.get("message")
+    if not found or not isinstance(to, str) or not isinstance(body, str) or not to or "*" in to or not body.strip():
+        return
+    session, folder, team, role = found
+    dest = role_by_address(session, team, to, folder)
+    if not dest or dest["id"] == role["id"]:
+        return
+    try:
+        mid, got = send_msg(session, dest["id"], body, role["id"], "action")
+    except SystemExit:
+        return
+    handoff(pane, to, inp.get("summary") or body)
+    why = tr(f"hivemux 받은편지함으로 보냈습니다 [m{mid}] ({'전달됨' if got else '보관됨, 받는 역할이 쉬면 전달'}). 기본 전송은 일부러 막았습니다. 다시 보내지 마십시오. 앞으로 팀원에게는 `hivemux team send <역할> \"글\"` 을 쓰십시오.",
+             f"Sent through the hivemux inbox [m{mid}] ({'delivered' if got else 'kept, delivered when the role rests'}). The native send is blocked on purpose; do not send it again. To a teammate use `hivemux team send <role> \"text\"`.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}, ensure_ascii=False))
+
+
 def handoffs(folder, team, n=30):
     """The last hand-offs of a project, newest first, with the roles' names / 프로젝트의 최근 넘김, 최신부터"""
     names = {r["id"]: label(r) for r in team["role"]}
@@ -4397,6 +4424,40 @@ def queue_cmd(session, args):
     elif sub == "status":
         q, sess, folder = queue_of(session)
         print(q.status_line())
+    elif sub == "ship-now":
+        q, sess, folder = queue_of(session)
+        q.ship_now()
+        print(tr("다음 한 번은 묶음을 기다리지 않고 배포합니다", "The next run ships without waiting for the batch"))
+    elif sub == "config":
+        o, i = {}, 1
+        while i < len(args):
+            if args[i] in ("--batch", "--every") and i + 1 < len(args):
+                o[args[i][2:]] = args[i + 1]
+                i += 2
+            elif args[i] == "--off":
+                o["batch"] = "0"
+                i += 1
+            else:
+                die("hivemux-team queue config [--batch N] [--every MINUTES|60m|1h] | --off")
+        q, sess, folder = queue_of(session)
+        path = os.path.realpath(os.path.join(team_dir(folder), "team.toml"))
+        with locked(path):
+            with open(path, encoding="utf-8") as f:
+                raw = toml_loads(f.read())
+            qc = raw.setdefault("queue", {})
+            if "batch" in o:
+                if not o["batch"].isdigit():
+                    die("--batch N (a number, 0 = off)")
+                qc["batch"] = int(o["batch"])
+            if "every" in o:
+                m = re.fullmatch(r"(\d+)\s*(m|min|h)?", o["every"])
+                if not m:
+                    die("--every 60m | 1h | 60 (minutes)")
+                qc["every"] = int(m.group(1)) * (60 if m.group(2) == "h" else 1)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(toml_dumps(raw))
+            os.replace(path + ".tmp", path)
+        print(tr("줄 설정: ", "Queue: ") + (f"batch {qc.get('batch', 0)}, every {qc.get('every', 0)} min" if qc.get("batch") else "batching off"))
     elif sub == "on":
         q, sess, folder = queue_of(session)
         team = load(team_dir(folder))
@@ -4408,7 +4469,7 @@ def queue_cmd(session, args):
         watch_stop(folder, "queue", "stopped by user")
         print(tr("줄 감시를 껐습니다", "Queue watch off"))
     else:
-        die("hivemux-team queue submit|run|status|on|off")
+        die("hivemux-team queue submit|run|status|ship-now|config|on|off")
 
 
 def watch_brief(folder):
@@ -5027,6 +5088,11 @@ def main(argv):
         on_prompt(*args)
     elif cmd == "seen" and len(args) in (1, 2):
         on_seen(*args)
+    elif cmd == "native-send" and len(args) == 1:
+        try:
+            route_native(args[0], json.load(sys.stdin))
+        except ValueError:
+            pass
     elif cmd == "may-write" and len(args) == 2:
         may_write(*args)
     elif cmd == "rename" and args:

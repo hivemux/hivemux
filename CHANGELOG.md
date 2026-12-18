@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.1.127 — 2026-12-19
 
 - Worktrees are made in `~/.local/share/hivemux/worktrees.noindex` (a `.noindex` name keeps Spotlight from indexing them); `hivemux worktree noindex` moves idle older ones there (a link stays at the old path; a team role's own stay) and each project's `.hivemux/work` to `work.noindex`, which `hivemux team up` also does.
+- Copy mode never traps a scrolled pane: no key opens a tmux prompt ("(goto line)", jumps, repeat, search). Typing any key, Korean included, leaves copy mode and goes to the pane; Esc and C-c just leave. A mouse drag copies and keeps the selection; a click clears it.
+- Bringing a Claude back (restart, account switch, clocking in) leaves copy mode first and types the command again only when the keys were surely lost (same shell at the same bare prompt, nothing started, 20 s on), never into a Claude that is starting.
+- The sidebar keeps its width when screens of different sizes switch sessions: `hivemux-switch` grows the target's windows and restores the sidebar in one tmux call, and the status-line menu's Switch To and prefix s / w go through it. A shared window takes the largest screen's size.
+- Less tmux CPU with many panes: one pane list shared by all sidebars, resting sidebars repaint only changed rows, status refresh every 30 s, autosave from one timer. Sidebars respawn 0.1 s apart, and a busy server no longer leaves panes unmarked.
+- Queue batching: ship at N pieces or T minutes after the last ship started, `ship-now`, status `batching n/N · next ship`, and branch cleanup that keeps the default, protected and `keep_branches` branches.
+- `hivemux worktree done` keeps a clean folder for the next `add` (3 per project, 14 days); `node_modules` is linked to an install with the same lockfile.
+- An API key terminal without Python 3.10+ shows one notice and runs plain Claude Code on the key; the Homebrew formula depends on python@3.13.
+- Fixes: a command line with a non-UTF-8 byte no longer ends a role's SDK; the early-move notice names each project's own fallback account; session cleanup removes only sessions in the team's record; a `team.toml` rewrite no longer starts with a blank line.
 
 ## 0.1.126 — 2026-12-17
 

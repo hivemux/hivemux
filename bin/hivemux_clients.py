@@ -32,7 +32,7 @@ def tmux(*a):
 def _procs():
     """{pid: (ppid, command name)} of every process, one ps call / 모든 프로세스 {pid: (ppid, 이름)}, ps 한 번"""
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5,
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=5,
                              stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -94,7 +94,7 @@ def remote_names():
 def mac_of(pid):
     """The Mac a screen came from, told by its own process: hivemux connect sets HIVEMUX_FROM in the environment it starts"""
     try:
-        out = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL).stdout
+        out = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True, errors="replace", timeout=5, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     for w in out.split():

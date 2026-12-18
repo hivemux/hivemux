@@ -462,6 +462,12 @@ case "$event" in
     # goes back to Claude on stdout (bin/hivemux-team)
     # 팀 역할이 파일을 씀: 읽기 전용이면 노트, 질문, 보고서만. 결정은 stdout 으로 Claude 에게 (bin/hivemux-team)
     case "$(field tool_name)" in
+      SendMessage)
+        # a team role's message to a teammate goes through the inbox; the native send is denied (bin/hivemux-team)
+        # 팀 역할이 팀원에게 보내는 메시지는 받은편지함으로. 기본 전송은 막는다 (bin/hivemux-team)
+        if [ -z "$(field agent_id)" ] && [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
+          printf '%s' "$input" | "$(dirname "$0")/hivemux-team" native-send "$TMUX_PANE" 2>/dev/null
+        fi ;;
       Edit|Write|MultiEdit|NotebookEdit)
         if [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
           target="$(printf '%s' "$input" | "$JQ" -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)"

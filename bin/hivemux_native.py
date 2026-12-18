@@ -129,7 +129,7 @@ def receiver_pane(to):
     for _ in range(4):
         if not pid or pid in by_pid:
             break
-        pid = subprocess.run(["ps", "-o", "ppid=", "-p", pid], capture_output=True, text=True).stdout.strip()
+        pid = subprocess.run(["ps", "-o", "ppid=", "-p", pid], capture_output=True, text=True, errors="replace").stdout.strip()
     return by_pid.get(pid, "")
 
 

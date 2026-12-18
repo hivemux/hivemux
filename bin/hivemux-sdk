@@ -68,7 +68,7 @@ def shell_running():
     """A shell the SDK's claude started (its Bash tool, a subagent's too) still runs: idle() does not see a
     subagent's own background shell, and a restart would end that work"""
     kids, cmd = {}, {}
-    for line in subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines():
+    for line in subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         f = line.split(None, 2)
         if len(f) == 3:
             kids.setdefault(f[1], []).append(f[0])
@@ -180,7 +180,7 @@ def transcript_of(sid):
 
 def exec_age():
     """Seconds this pid has lived (exec keeps it) beyond this image's own start; large when an earlier image exec'd into this"""
-    r = subprocess.run(["ps", "-o", "etime=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["ps", "-o", "etime=", "-p", str(os.getpid())], capture_output=True, text=True, errors="replace").stdout.strip()
     try:
         days, _, rest = r.rpartition("-")
         parts = [int(x) for x in rest.split(":")]

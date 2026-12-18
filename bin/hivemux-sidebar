@@ -230,6 +230,9 @@ case "$1" in
     t list-panes -a -F '#{pane_id} #{pane_title}' | awk -v T="$TITLE" '$2==T{print $1}' | while read -r p; do
       t set -p -t "$p" @hivemux-respawn 1
       t respawn-pane -k -t "$p" "exec $(printf '%q' "$HM_BIN/hivemux-sidebar-view")"
+      # one after another, not all at once: 120 starting together left the server too busy to answer, and their rest shells got "no server running"
+      # 한꺼번에가 아니라 차례로: 120 개가 함께 뜨면 서버가 바빠 답하지 못했고, 쉬는 셸이 "no server running" 을 받았다
+      sleep 0.1
     done ;;
   toggle)
     if [ "$ON" = on ]; then
