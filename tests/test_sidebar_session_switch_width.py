@@ -46,5 +46,58 @@ class SessionSwitchWidth(unittest.TestCase):
                 self.assertEqual(set(widths()), {32})
 
 
+    def test_two_screens_of_different_sizes(self):
+        """A small screen on session B, a big one switching between A and B: windows never change size, sidebar stays 32."""
+        D = tempfile.mkdtemp(dir="/tmp")
+        self.addCleanup(shutil.rmtree, D, True)
+        env = {**os.environ, "TMUX_TMPDIR": D}
+        env.pop("TMUX", None)
+
+        def t(*a):
+            return subprocess.run(["tmux", *a], env=env, capture_output=True, text=True).stdout
+        self.addCleanup(t, "kill-server")
+        t("-f", "/dev/null", "new-session", "-d", "-s", "A", "-x", "200", "-y", "50", "sleep 1000")
+        t("set", "-g", "@hivemux-sidebar-width", "32")
+        t("set", "-g", "@hivemux-sidebar", "off")      # ensure would add real sidebars beside the stand-ins
+        t("source-file", R + "/share/hivemux.tmux")
+        time.sleep(0.5)       # the file's own run-shell reads the saved width; set ours after it
+        t("set", "-g", "@hivemux-sidebar-width", "32")
+        t("split-window", "-hbdf", "-l", "32", "-t", "A:0.0", "exec sleep 1000")
+        t("select-pane", "-t", "A:0.0", "-T", "hivemux-sidebar")
+        ptys = []
+
+        def attach(session, rows, cols):
+            m, sl = pty.openpty()
+            fcntl.ioctl(sl, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            p = subprocess.Popen(["tmux", "attach", "-t", session], env=env, stdin=sl, stdout=sl, stderr=sl, start_new_session=True)
+            self.addCleanup(p.kill)
+            ptys.append(m)
+
+        def drain(sec):
+            e = time.time() + sec
+            while time.time() < e:
+                for m in ptys:
+                    if select.select([m], [], [], 0.01)[0]:
+                        os.read(m, 65536)
+
+        def widths():
+            return [int(l.split()[1]) for l in t("list-panes", "-a", "-F", "#{pane_title} #{pane_width}").splitlines() if l.startswith("hivemux-sidebar")]
+        t("new-session", "-d", "-s", "B", "-x", "120", "-y", "40", "sleep 1000")
+        t("split-window", "-hbdf", "-l", "32", "-t", "B:0.0", "exec sleep 1000")
+        t("select-pane", "-t", "B:0.0", "-T", "hivemux-sidebar")
+        attach("B", 40, 120)     # the small screen sits on B
+        drain(1)
+        attach("A", 50, 200)     # the big screen
+        drain(2)
+        big = t("list-clients", "-F", "#{client_width} #{client_name}").split("\n")
+        big = [l.split()[1] for l in big if l.startswith("200 ")][0]
+        for i in range(8):
+            t("switch-client", "-c", big, "-t", "B" if i % 2 == 0 else "A")
+            for _ in range(10):
+                drain(0.03)
+                self.assertEqual(set(widths()), {32})
+            self.assertEqual({l for l in t("list-windows", "-a", "-F", "#{window_width}").split()}, {"200"})
+
+
 if __name__ == "__main__":
     unittest.main()
