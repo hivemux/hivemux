@@ -40,8 +40,9 @@ if [ "${cw:-0}" -gt 0 ] && [ "${ch:-0}" -gt 0 ]; then
     [ "$nx" = "$ww" ] && [ "$ny" = "$wh" ] && continue
     # the layout scales every pane, the sidebar too: note its width and give it back while the window is hidden
     sb="$(t list-panes -t "$w" -F '#{pane_id} #{pane_title} #{pane_width}' | awk '$2=="hivemux-sidebar" {print $1, $3; exit}')"
-    t resize-window -t "$w" -x "$nx" -y "$ny" && wins="$wins $w"
-    [ -n "$sb" ] && t resize-pane -t "${sb% *}" -x "${sb#* }"
+    # one tmux call: the panes get one resize signal, at the final size (two calls sent the sidebar a wide one first)
+    if [ -n "$sb" ]; then t resize-window -t "$w" -x "$nx" -y "$ny" \; resize-pane -t "${sb% *}" -x "${sb#* }" && wins="$wins $w"
+    else t resize-window -t "$w" -x "$nx" -y "$ny" && wins="$wins $w"; fi
   done < <(t list-windows -t "$tgt" -F '#{window_id} #{window_width} #{window_height}')
 fi
 t switch-client ${client:+-c "$client"} -t "$tgt"; rc=$?
