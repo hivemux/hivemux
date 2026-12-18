@@ -188,7 +188,12 @@ bind b run-shell -b "#{@hivemux-bin}/hivemux-sidebar toggle"
 # 사이드바 4칸 좁히기 / 넓히기, 연달아 누를 수 있다 (이 키에 있던 tmux 의 창, 칸 메뉴 대신)
 bind -r < run-shell -b "#{@hivemux-bin}/hivemux-border step -4 '#{window_id}'"
 bind -r > run-shell -b "#{@hivemux-bin}/hivemux-border step 4 '#{window_id}'"
-bind S choose-tree -Zw
+# prefix ( ) L and the session tree switch through hivemux-switch: the windows are grown to this screen first (no stretched sidebar frame)
+# prefix ( ) L 과 세션 트리는 hivemux-switch 로 전환한다: 창을 이 화면 크기로 먼저 키운다 (늘어난 사이드바 프레임이 없다)
+bind ( run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' prev"
+bind ) run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' next"
+bind L run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' last"
+bind S choose-tree -Zw "run-shell \"#{@hivemux-bin}/hivemux-switch -c '#{client_name}' '%%'\""
 # prefix Shift+Up/Down  move the current task up/down in the sidebar (at a project's edge, the project moves)
 # 사이드바에서 지금 작업을 위/아래로 (프로젝트 끝이면 프로젝트가 움직인다)
 bind S-Up   run-shell -b "#{@hivemux-bin}/hivemux-order step up '#{pane_id}'"

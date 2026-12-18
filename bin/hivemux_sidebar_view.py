@@ -200,6 +200,13 @@ def fit(s, w):
     return s + " " * (w - n)
 
 
+def switch_client(sess, client=None):
+    """switch-client through bin/hivemux-switch: the session's windows are grown to this screen first, so the sidebar
+    does not arrive stretched / 세션의 창을 이 화면 크기로 먼저 키워 사이드바가 늘어난 채로 나타나지 않게 한다"""
+    subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-switch"), *(["-c", client] if client else []), sess],
+                   capture_output=True, stdin=subprocess.DEVNULL)
+
+
 def tmux(*a):
     # never the pane's terminal as its stdin: a tmux child reading it could take a click's bytes from the sidebar
     # 칸의 터미널을 stdin 으로 주지 않는다: 그것을 읽는 tmux 자식이 사이드바의 클릭 바이트를 가져갈 수 있다
@@ -1454,7 +1461,7 @@ def ext_run(cmd, sess, d, client):
     확장 항목 실행: 셸 명령은 뒤에서, "window:" 면 그 프로젝트의 새 창에서"""
     if cmd.startswith("window:"):
         tmux("new-window", "-t", f"={sess}:", "-c", d, cmd[len("window:"):])
-        tmux("switch-client", *(["-c", client] if client else []), "-t", f"={sess}")
+        switch_client(sess, client)
     elif cmd.startswith("url:"):
         # the command prints an address: it opens in the browser of the computer the screen that asked is on (bin/hivemux-show)
         # 명령이 주소를 찍으면, 누른 화면이 있는 컴퓨터의 브라우저로 연다 (bin/hivemux-show)
@@ -1823,7 +1830,7 @@ def goto(pid):
     win = tmux("display", "-p", "-t", pid, "#{window_id}").strip()
     if not sess:
         return
-    tmux("switch-client", "-t", f"={sess}")
+    switch_client(sess)
     tmux("select-window", "-t", win)
     tmux("select-pane", "-t", pid)
 
@@ -2818,7 +2825,7 @@ def main():
                                            stdin=subprocess.DEVNULL, capture_output=True)
                             last_poll = 0
                     elif d["kind"] == "group":       # click on a project name: go to it / 프로젝트 이름 클릭: 그 프로젝트로
-                        tmux("switch-client", "-t", "=" + d["src"])
+                        switch_client(d["src"])
                     elif d["kind"] == "card" and any(p["pane_id"] == d["src"] for p in homes):
                         pass                         # a Claude at home: the menu clocks it in, not a click / 집에 간 Claude: 출근은 메뉴에서, 클릭은 아니다
                     elif d["kind"] == "card":

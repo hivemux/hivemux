@@ -70,5 +70,6 @@ if ! t has-session -t "=$name" 2>/dev/null; then
   t new-window -d -t "=$name:" -c "$dir" -n shell
   echo "hm: $(say "새 세션" "new session") '$name' ($dir)"
 fi
-if [ -n "$HM_CLIENT" ]; then t switch-client -c "$HM_CLIENT" -t "=$name"
-elif [ -n "$TMUX" ]; then t switch-client -t "=$name"; else exec "$TMUX_BIN" ${HIVEMUX_SOCKET:+-L "$HIVEMUX_SOCKET"} attach-session -t "=$name"; fi
+HM_SWITCH="$(dirname "$(realpath "$0")")/hivemux-switch"
+if [ -n "$HM_CLIENT" ]; then "$HM_SWITCH" -c "$HM_CLIENT" "$name"
+elif [ -n "$TMUX" ]; then "$HM_SWITCH" "$name"; else exec "$TMUX_BIN" ${HIVEMUX_SOCKET:+-L "$HIVEMUX_SOCKET"} attach-session -t "=$name"; fi

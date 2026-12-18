@@ -1,0 +1,89 @@
+"""bin/hivemux-switch: a bigger screen switching to a session a smaller screen sits on never gets a frame with the sidebar
+stretched (windows are grown first), prev/next/last and session:window work, and the small screen keeps its fit.
+Own tmux server."""
+import collections, fcntl, os, pty, re, select, shutil, struct, subprocess, tempfile, termios, time, unittest
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SW = R + "/bin/hivemux-switch"
+
+
+@unittest.skipUnless(shutil.which("tmux"), "no tmux")
+class HivemuxSwitch(unittest.TestCase):
+    def setUp(self):
+        self.D = tempfile.mkdtemp(dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.D, True)
+        self.env = {**os.environ, "TMUX_TMPDIR": self.D}
+        self.env.pop("TMUX", None)
+        self.addCleanup(self.t, "kill-server")
+        self.ptys = []
+
+    def t(self, *a):
+        return subprocess.run(["tmux", *a], env=self.env, capture_output=True, text=True).stdout
+
+    def attach(self, sess, rows, cols):
+        m, sl = pty.openpty()
+        fcntl.ioctl(sl, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        p = subprocess.Popen(["tmux", "attach", "-t", sess], env=self.env, stdin=sl, stdout=sl, stderr=sl, start_new_session=True)
+        self.addCleanup(p.kill)
+        self.ptys.append(m)
+        return len(self.ptys) - 1
+
+    def drain(self, sec, keep=None):
+        out = b""
+        e = time.time() + sec
+        while time.time() < e:
+            for i, m in enumerate(self.ptys):
+                if select.select([m], [], [], 0.01)[0]:
+                    d = os.read(m, 65536)
+                    if i == keep:
+                        out += d
+        return out
+
+    def build(self):
+        t = self.t
+        t("-f", "/dev/null", "new-session", "-d", "-s", "A", "-x", "200", "-y", "50", "printf RRRR; sleep 1000")
+        t("set", "-g", "@hivemux-sidebar", "off")          # no real sidebars beside the stand-ins
+        t("source-file", R + "/share/hivemux.tmux")
+        time.sleep(0.5)                                     # the file's run-shell reads the saved width; ours after it
+        t("set", "-g", "@hivemux-sidebar-width", "32")
+        t("new-session", "-d", "-s", "B", "-x", "120", "-y", "40", "printf RRRR; sleep 1000")
+        for s in "AB":
+            t("split-window", "-hbdf", "-l", "32", "-t", s + ":0.0", "printf SSSS; sleep 1000")
+            t("select-pane", "-t", s + ":0.0", "-T", "hivemux-sidebar")
+        self.attach("B", 40, 120)
+        big_i = self.attach("A", 50, 200)
+        self.drain(2)
+        big = [l.split()[1] for l in self.t("list-clients", "-F", "#{client_width} #{client_name}").splitlines() if l.startswith("200 ")][0]
+        return big, big_i
+
+    def test_no_stretched_frame(self):
+        big, big_i = self.build()
+        buf = b""
+        for i in range(6):
+            subprocess.run([SW, "-c", big, "B" if i % 2 == 0 else "A"], env=self.env)
+            buf += self.drain(0.5, big_i)
+        offs = collections.Counter(len(m.group(1)) for m in re.finditer(r"( +)\x1b\[CRRRR", buf.decode("latin1")))
+        self.assertEqual(list(offs), [28], offs)        # 28 blanks + SSSS = the 32-wide sidebar, every time
+        self.assertEqual(self.t("display", "-p", "-t", "B:0", "#{window_width}").strip(), "120")
+
+    def test_prev_next_last_and_window(self):
+        big, _ = self.build()
+        self.t("new-session", "-d", "-s", "C", "sleep 1000")
+        self.t("new-window", "-d", "-t", "C:", "sleep 1000")
+        cur = lambda: [l.split()[1] for l in self.t("list-clients", "-F", "#{client_name} #{client_session}").splitlines() if l.split()[0] == big][0]
+        subprocess.run([SW, "-c", big, "next"], env=self.env)
+        self.assertEqual(cur(), "B")
+        subprocess.run([SW, "-c", big, "next"], env=self.env)
+        self.assertEqual(cur(), "C")
+        subprocess.run([SW, "-c", big, "next"], env=self.env)
+        self.assertEqual(cur(), "A")
+        subprocess.run([SW, "-c", big, "prev"], env=self.env)
+        self.assertEqual(cur(), "C")
+        subprocess.run([SW, "-c", big, "last"], env=self.env)
+        self.assertEqual(cur(), "A")
+        subprocess.run([SW, "-c", big, "C:1"], env=self.env)
+        self.assertEqual((cur(), self.t("display", "-p", "-t", "C:", "#{window_index}").strip()), ("C", "1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

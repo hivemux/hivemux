@@ -83,7 +83,7 @@ goto() { # go to pane_id (switch session, window, pane) / pane_id 로 이동 (�
   local pid="$1" sess win
   sess="$(t display -p -t "$pid" '#{session_name}')" || return 1
   win="$(t display -p -t "$pid" '#{window_id}')"
-  t switch-client ${CLIENT:+-c "$CLIENT"} -t "=$sess" 2>/dev/null
+  "$(dirname "$(realpath "$0")")/hivemux-switch" ${CLIENT:+-c "$CLIENT"} "$sess" 2>/dev/null
   t select-window -t "$win"; t select-pane -t "$pid"
 }
 
