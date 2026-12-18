@@ -28,7 +28,7 @@
       const id = p.mac ? p.name + '@' + p.mac : p.name;      // a connected Mac's page has its own entry / 붙어 있는 Mac 의 페이지는 자기 항목
       let a = [...nav.querySelectorAll('[data-ext]')].find(x => x.dataset.ext === id);
       if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name + (p.mac ? '?mac=' + encodeURIComponent(p.mac) : ''); a.dataset.ext = id; nav.append(a); }
-      if (a.textContent !== p.label) a.textContent = p.label;
+      if (a.dataset.lbl !== p.label + '|' + (p.mac || '')) { a.dataset.lbl = p.label + '|' + (p.mac || ''); a.textContent = p.label; if (p.mac) { const m = document.createElement('span'); m.className = 'mac'; m.textContent = p.mac; a.append(m); } }
       if (p.name === here && (new URLSearchParams(location.search).get('mac') || '') === (p.mac || '')) a.setAttribute('aria-current', 'page');
     }
   };

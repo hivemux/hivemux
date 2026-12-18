@@ -897,6 +897,7 @@ function drawTop() {
   const t = team();
   if (!t) { put('#chips', ''); put('#topact', ''); return; }
   const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => PGROUP[kOf(r)] === 'idle').length;
+  { const sub = running ? tr(`일하는 중 ${work}/${t.roles.length}`, `Working ${work}/${t.roles.length}`) : '', h = document.documentElement; if ((h.dataset.hmSub || '') !== sub) { h.dataset.hmSub = sub; dispatchEvent(new Event('hm-sub')); } }
   put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
@@ -918,6 +919,8 @@ function drawTitle() {
   box.innerHTML = `<h1><input class="teamname" id="tname" value="${esc(t.name)}" maxlength="40" aria-label="${tr('팀 이름', 'Team name')}" title="${tr('클릭하여 이름 변경', 'Click to rename')}"></h1><p id="tline">${where}${line}</p>`;
   // the team's name: edit it in place, saved on Enter or leaving the field / 팀 이름: 그 자리에서 고치고 Enter 나 칸을 떠나면 저장
   const el = $('#tname');
+  { const fit = () => { const c = fit.c || (fit.c = document.createElement('canvas').getContext('2d')); c.font = getComputedStyle(el).font; el.style.width = Math.ceil(c.measureText(el.value || ' ').width) + 24 + 'px'; };   // as wide as the name / 이름만큼 넓게
+    fit(); el.addEventListener('input', fit); document.fonts && document.fonts.ready.then(fit); }
   el.onkeydown = e => { if (e.key === 'Enter') el.blur(); if (e.key === 'Escape') { el.value = t.name; el.blur(); } };
   el.onchange = async () => { const v = el.value.trim(); if (!v || v === t.name) { el.value = t.name; return; }
     const r = await post('/team/rename', { ...P(), name: v }); toast(r.say || ''); S.sig = ''; load(); };

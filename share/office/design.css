@@ -343,3 +343,68 @@ html.hm-scrolled .hdr .tab { min-height: 30px; }
   html.hm-ext #frame { height: calc((100vh - 58px) / var(--zoom, 1)); }
   html.hm-ext .content { height: calc(100vh - 58px); }
 }
+
+/* ── Theme A frame, sizes as in the canvas (docs/design/office-redesign-canvas ta.css): structure is one, skins only recolour ── */
+:root { --rail: 264px; --r1: 10px; --r2: 14px; --r3: 18px; --honey-ink: #1b1a17; }
+.rail { padding: 16px 14px; gap: 14px; }
+.rail .brand { gap: 10px; padding: 2px 6px; font: 600 17px/1 var(--f-mono); letter-spacing: -.02em; }
+.rail .brand img { width: 28px; height: 28px; }
+.rail .brand .ver { margin-left: auto; font: 400 12px/1 var(--f-mono); color: var(--muted); letter-spacing: 0; }
+.rail .picker { margin: 0; }
+.rail .hm-dd-btn { min-height: 56px; padding: 8px 12px; gap: 10px; border-radius: var(--r2); border-color: var(--edge); background: var(--panel); }
+.hm-dd-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
+.hm-dd-dot.run { background: var(--run); } .hm-dd-dot.wait { background: var(--honey); }
+.hm-dd-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.rail .hm-dd-btn .hm-dd-name { font: 600 15px/1.2 var(--f-body); }
+.hm-dd-sub { font: 400 12px/1.2 var(--f-body); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail .hm-dd-btn svg { width: 16px; height: 16px; }
+.hm-turnbtn { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 60px; margin: 0; padding: 10px 14px; border: 1px solid var(--honey-line, var(--wait)); border-radius: var(--r2); background: var(--wait-bg); color: var(--wait-fg); text-align: left; }
+.hm-turnbtn .c { display: flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; border-radius: 10px; background: var(--honey); color: var(--honey-ink); font: 700 18px/1 var(--f-body); padding: 0 6px; }
+.hm-turnbtn .t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hm-turnbtn .t b { min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; color: inherit; font: 700 14px/1.2 var(--f-body); text-align: left; }
+.hm-turnbtn .t span { font: 400 12px/1.2 var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail nav.seg.nav { gap: 2px; }
+.rail nav.seg.nav > * { gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 12px; font: 500 14.5px/1 var(--f-body); position: relative; }
+.rail nav.seg.nav > [aria-current] { font-weight: 600; box-shadow: var(--shadow, 0 1px 2px rgba(27,26,23,.06)); border: 1px solid var(--line); background: var(--panel); }
+.rail nav.seg.nav > [aria-current]::after { content: ""; position: absolute; left: -15px; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--honey); }
+.rail nav.seg.nav > :not(.navlabel)::before { width: 20px; height: 20px; }
+.rail nav.seg.nav svg { width: 20px; height: 20px; stroke-width: 1.9; }
+.rail nav.seg.nav .mac { margin-left: auto; font: 400 11.5px/1 var(--f-mono); color: var(--muted); }
+.rail nav.seg.nav .navlabel { margin: 0; padding: 10px 12px 6px; border-top: 0; font: 600 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
+html:lang(ko) .rail nav.seg.nav .navlabel { letter-spacing: .08em; }
+.rail .foot { gap: 8px; padding-top: 12px; }
+.rail .foot .hm-theme { width: auto; height: 32px; }
+.rail .foot kbd, .rail .foot .hm-fs { font: 500 12px/1 var(--f-mono); color: var(--muted); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; background: var(--panel); height: auto; width: auto; }
+.rail .foot kbd { margin-left: 0; }
+
+/* header: the project name, chips and the stop button in one row, a line under it, the tabs below (as ta.css .head) */
+.hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 22px 40px 0; border-bottom: 1px solid var(--line); row-gap: 8px; }
+.hdr .toprow, .hdr .projbar, .hdr .strip, .hdr .titlerow, .hdr .ttl { display: contents; }
+.hdr:has(.ttl h1) .projbar .pname { display: none; }
+.hdr .projbar .pname { font: 700 28px/1.15 var(--f-body); letter-spacing: -.02em; order: 1; }
+.hdr .ttl h1, .hdr input.teamname { order: 1; margin: 0; font: 700 28px/1.15 var(--f-body); letter-spacing: -.02em; }
+.hdr input.teamname { min-width: 6ch; max-width: 60vw; padding: 2px 6px; margin-left: -6px; }
+.hdr .hm-chip { order: 2; }
+.hdr #chips { order: 3; display: flex; gap: 8px; }
+.hdr #chips .chip { height: 28px; padding: 0 12px; font-size: 13px; gap: 6px; }
+.hdr #topact { order: 4; margin-left: auto; display: flex; gap: 8px; }
+.hdr #topact .btn[data-act="tdown"] { background: var(--alert-bg, rgba(196,54,31,.1)); color: var(--alert); border-color: transparent; }
+.hdr .ttl p { order: 5; flex: 0 0 100%; margin: 0; font: 400 13.5px/1.4 var(--f-body); color: var(--muted); max-height: 3em; }
+.hdr .tabs { order: 6; flex: 0 0 100%; gap: 4px; }
+.hdr .tab { min-height: 48px; padding: 0 16px; font: 500 15px/1 var(--f-body); color: var(--fg2); border-bottom: 3px solid transparent; display: inline-flex; align-items: center; gap: 8px; }
+.hdr .tab[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--honey); }
+.hdr .tab .chip.lead { height: auto; padding: 4px 7px; border-radius: 999px; background: var(--honey); color: var(--honey-ink); font: 700 12px/1 var(--f-body); }
+main { padding: 28px 40px 56px; }
+html.hm-scrolled .hdr { padding-top: 10px; }
+html.hm-scrolled .hdr .ttl h1, html.hm-scrolled .hdr input.teamname, html.hm-scrolled .hdr .projbar .pname { font-size: 20px; }
+html.hm-scrolled .hdr .tab { min-height: 38px; }
+@media (max-width: 1199px) and (min-width: 768px) { :root { --rail: 56px; } .rail { padding: 12px 6px; } .hm-dd-dot, .rail .brand .ver { display: none; } }
+@media (max-width: 767px) { .hdr { padding: 14px 16px 0; } .hdr .ttl h1, .hdr input.teamname { font-size: 22px; } main { padding: 18px 16px 40px; } .hdr .tab { padding: 0 10px; } .rail nav.seg.nav > [aria-current]::after { display: none; } }
+
+/* parts: 44px targets, rounder, as ta.css */
+.btn { min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 14px; }
+.btn.small { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+.chip { height: 28px; padding: 0 12px; font-size: 13px; }
+.card { border-radius: var(--r3); }
+.seg { border-radius: 10px; padding: 3px; gap: 2px; }
+.rail nav.seg.nav .navlabel { margin-top: 8px; }

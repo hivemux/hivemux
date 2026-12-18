@@ -25,7 +25,12 @@
     const fs = document.createElement('button'); fs.type = 'button'; fs.className = 'hm-fs'; fs.textContent = 'Aa';
     fs.title = tr('글자 크기', 'Text size'); fs.setAttribute('aria-label', fs.title); fs.onclick = () => sizeMenu(fs);
     foot.append(fs, k);
-    if (brand) rail.append(brand);
+    if (brand) {
+      rail.append(brand);
+      // the version, right of the name / 이름 오른쪽에 버전
+      const v = document.createElement('span'); v.className = 'ver'; brand.append(v);
+      fetch('/ping', { cache: 'no-store' }).then(r => r.text()).then(t => { const m = /(\d+\.\d+\.\d+)/.exec(t.split(' ').pop() || ''); v.textContent = m ? m[1] : ''; }).catch(() => {});
+    }
     if (picker) rail.append(picker);
     // "my turn": what waits for the person, summed over every project; hidden at 0. Goes to the project that waited most
     // "내 차례": 사람을 기다리는 것의 모든 프로젝트 합. 0이면 숨김. 가장 많이 기다리는 프로젝트로 간다
@@ -35,11 +40,14 @@
       try { list = JSON.parse(localStorage.getItem('hm-projects') || '[]'); } catch (e) { /* none yet / 아직 없다 */ }
       const w = list.filter(x => +x.turn > 0), n = w.reduce((a, x) => a + +x.turn, 0);
       turn.hidden = !n; if (!n) return;
-      turn.textContent = ''; const t = document.createElement('span'); t.textContent = tr('내 차례', 'My turn'); const c = document.createElement('b'); c.textContent = n; turn.append(t, c);
+      const cur = hmProject.get(), here = list.filter(x => x.name === cur.name && (x.ssh || '') === cur.ssh).reduce((a, x) => a + +x.turn, 0);
+      turn.textContent = ''; const c = document.createElement('b'); c.className = 'c'; c.textContent = n;
+      const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 차례', 'My turn');
+      const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `Here ${here} · elsewhere ${n - here}`); t.append(tb, ts); turn.append(c, t);
       turn.title = w.map(x => x.name + ' ' + x.turn).join(' \u00b7 ');
       turn.onclick = () => { const best = w.slice().sort((a, b) => b.turn - a.turn)[0]; hmProject.set(best.name, best.ssh || ''); if (!location.pathname.startsWith('/team')) location.href = '/team'; };
     };
-    rail.append(turn); drawTurn(); addEventListener('hm-projects', drawTurn);
+    rail.append(turn); drawTurn(); addEventListener('hm-projects', drawTurn); hmProject.onchange(drawTurn);
     if (nav) rail.append(nav);
     rail.append(foot);
     // the project, large: the choice is in the picker, and it should be plain which project every page is about (not on an
