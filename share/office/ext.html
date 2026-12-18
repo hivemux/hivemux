@@ -96,6 +96,7 @@ async function load() {
   if (d.lang && d.lang !== L) { L = d.lang; words(); }
   if (!d.ok) {
     frame.hidden = true; $('#none').hidden = false;
+    if (d.say) { $('#none').textContent = d.say; return; }
     $('#none').textContent = tr('이 확장은 지금 보여 줄 페이지가 없습니다. 설치되어 있는지, 최신 버전인지 확인하십시오.',
                                 'This extension has no page to show now. Check that it is installed and up to date.');
     return;

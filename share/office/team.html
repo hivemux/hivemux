@@ -794,6 +794,7 @@ async function load() {
   D = d; L = d.lang || 'ko'; document.documentElement.lang = L;
   try { localStorage.setItem('hivemux-lang', L); } catch (e) { /* private window / 사생활 보호 창 */ }
   if (!S.project || !d.projects.some(same)) {
+    if (S.ssh && d.say) toast(d.say);      // the remote project is gone: say why before switching / 원격 프로젝트가 없다: 옮기기 전에 이유를 말한다
     const p = d.projects.find(p => p.team) || d.projects[0] || {};
     S.project = p.name || ''; S.ssh = p.ssh || ''; url();
     if (S.project && !d.project) return load();

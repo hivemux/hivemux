@@ -774,8 +774,13 @@ class Remotes(threading.Thread):
                 o["ssh"] = host
                 got[host] = o
                 self.poll_ext(host, sock)
+        gone = {h for h, _ in connections()}
         with self.lock:
             self.offices = got
+            for h in [h for h in self.ext if h not in gone]:      # a Mac that disconnected leaves no pages or annexes
+                self.ext.pop(h, None)
+            for k in [k for k in self.html if k[0] not in gone]:
+                self.html.pop(k, None)
 
     def poll_ext(self, host, sock):
         """The annexes and who works in them on that Mac, asked every 4 s while a page wants them (a closed office costs nothing)"""
@@ -1107,6 +1112,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if q.get("mac"):        # a connected Mac's extension page / 붙어 있는 Mac 의 확장 페이지
                 o = Handler.remotes.page(q["mac"], m.group(1))
                 return self.send(200, json.dumps({"lang": lang(), "ok": bool(o), "label": o["label"] if o else "", "data": o["data"] if o else None,
+                                                  "say": "" if o or Handler.remotes.sock(q["mac"]) else tr_("그 컴퓨터와 연결되어 있지 않습니다", "That computer is not connected."),
                                                   "project": {"name": q.get("project", ""), "folder": ""}}, ensure_ascii=False))
             Handler.exts.want(wait=2.5)
             o = Handler.exts.page(m.group(1))
@@ -1461,7 +1467,7 @@ def letters():
 # 붙어 있는 컴퓨터의 팀 (hivemux connect): 팀 화면이 hivemux-ports 가 유지하는 ssh 연결로 그 컴퓨터의
 # hivemux-office --team-api 에 묻는다. 팀 파일은 그 컴퓨터에 그대로 있고 그쪽 hivemux-team 이 고친다.
 # 그 프로젝트 목록은 몇 초 둔다 (페이지는 2초마다 묻는다).
-_RPROJ = {}     # host -> (time, projects) / 호스트 -> (시각, 프로젝트)
+_RPROJ = {}     # host -> (time, projects, ok) / 호스트 -> (시각, 프로젝트)
 TEAM_WAIT = {"assist": 260, "assist/role": 60, "summary": 200, "up": 90, "down": 90, "trust": 60, "use": 60, "disband": 90}   # seconds / 초
 
 
@@ -1479,6 +1485,8 @@ def remote_team(host, args, timeout=15):
         return True, out
     if r is None:
         return False, tr_("그 컴퓨터의 답이 너무 오래 걸립니다", "That computer took too long to answer.")
+    if r.returncode == 255 or not (isinstance(out, dict) and out.get("missing")):
+        return False, tr_("그 컴퓨터에 닿지 않습니다 (꺼져 있거나 연결이 끊겼습니다)", "Cannot reach that computer (it is off or the connection dropped).")
     return False, tr_("그 컴퓨터의 hivemux 를 업데이트하십시오 (팀 화면은 0.1.58 부터 원격을 지원합니다)",
                       "Please update hivemux on that computer (remote teams need 0.1.58 or later).")
 
@@ -1493,9 +1501,9 @@ def remote_projects():
     out = []
     for host, _ in connections():
         hit = _RPROJ.get(host)
-        if not hit or time.time() - hit[0] > 6:
-            ok, st = remote_team(host, ["state", ""])
-            hit = (time.time(), st.get("projects", []) if ok else [])
+        if not hit or time.time() - hit[0] > (6 if hit[2] else 30):      # a failed ask is not repeated for 30 s: a hung Mac must not stall this page
+            ok, st = remote_team(host, ["state", ""], timeout=4)
+            hit = (time.time(), st.get("projects", []) if ok else [], ok)
             _RPROJ[host] = hit
         out += [{**p, "ssh": host, "mac": names.get(host) or host} for p in hit[1]]
     return out
@@ -1508,7 +1516,7 @@ def team_state(project, ssh=None):
         ok, st = remote_team(ssh, ["state", project])
         local = local_team_state("")
         if ok:
-            _RPROJ[ssh] = (time.time(), st.get("projects", []))
+            _RPROJ[ssh] = (time.time(), st.get("projects", []), True)
         local["projects"] += remote_projects()
         local["project"] = st.get("project") if ok else None
         if ok:
