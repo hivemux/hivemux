@@ -129,18 +129,12 @@ set-hook -g client-detached        'run-shell -b "{ #{@hivemux-bin}/hivemux-conn
 # 어느 화면이 다른 컴퓨터에서 왔는지는 화면의 프로세스로 안다 (bin/hivemux_clients.py). 화면이 붙거나 떠날 때
 set-hook -g client-attached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
 set-hook -g client-detached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
-set-hook -g client-resized         'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar presize #{hook_client}; } >/dev/null 2>&1; true"'
-# Only the screen that got the keyboard focus last sizes the windows (tmux ignore-size on the others):
-# a window shown on two screens of different sizes (this Mac's Ghostty and another Mac over ssh) no
-# longer shrinks and grows each time you go to it, which redrew Claude and the sidebar every time
-# 마지막으로 키보드 초점을 받은 화면만 창 크기를 정한다 (나머지는 tmux ignore-size): 크기가 다른 두 화면
-# (이 Mac 의 Ghostty 와 ssh 로 붙은 다른 Mac) 이 같은 창을 보면, 갈 때마다 창이 줄었다 커지며 Claude 와
-# 사이드바를 다시 그렸다
-# Getting the focus (or the other screen detaching) also presizes the hidden windows for this screen: they
-# kept the other Mac's size, and opening one after a while shrank or grew it with a flash of the sidebar
-# 초점을 받으면 (또는 다른 화면이 떨어지면) 숨은 창도 이 화면 크기로 미리 맞춘다: 다른 Mac 크기로 남아 있어,
-# 한동안 안 본 창을 열면 사이드바가 번쩍이며 작업 칸이 줄었다 커졌다
-set-hook -g client-focus-in        'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar sizer in #{hook_client}; #{@hivemux-bin}/hivemux-sidebar presize #{hook_client}; } >/dev/null 2>&1; true"'
+set-hook -g client-resized         'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
+# The largest screen sizes the windows (window-size largest, set by `hivemux-sidebar sizer`); a smaller screen sees
+# them cropped. Focus moves change nothing, so there is no client-focus-in hook.
+# 가장 큰 화면이 창 크기를 정한다 (window-size largest, `hivemux-sidebar sizer` 가 켠다). 작은 화면은 잘려 보인다.
+# 초점이 옮겨도 바뀌는 것이 없어 client-focus-in 훅은 없다.
+set-hook -gu client-focus-in
 set-hook -gu client-focus-out
 run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar sizer; } >/dev/null 2>&1; true"
 run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure; } >/dev/null 2>&1; true"
