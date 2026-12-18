@@ -138,7 +138,7 @@ const HM_PAGE = Math.random().toString(36).slice(2);
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
 // a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
 // 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
-setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); if (d.nav && d.nav !== location.pathname + location.search) location.href = d.nav; } catch (e) {} }, 5000);
+setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); hmProject.follow(d.nav); } catch (e) {} }, 5000);
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
