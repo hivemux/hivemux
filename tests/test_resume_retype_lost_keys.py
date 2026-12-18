@@ -11,8 +11,13 @@ BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 FAKE = r'''#!/bin/bash
 n() { cat "$FAKE_DIR/$1" 2>/dev/null || echo 0; }
 case "$1" in
+  if|if-shell)
+    # bin/hivemux_type.py send: `if -F ... ; send-keys ...`, the send-keys after the ';' is what counts
+    while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done
+    [ $# -gt 0 ] && shift && exec "$0" "$@" ;;
   display|display-message)
     case "$*" in
+      *pane_id*pane_current_command*) echo "%1 zsh" ;;
       *pane_current_command*) echo zsh ;;
       *alternate_on*) echo 0 ;;
     esac ;;

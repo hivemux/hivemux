@@ -14,6 +14,8 @@ TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 say() { local v="${HIVEMUX_LANG:-$("$TMUX_BIN" show -gqv @hivemux-lang 2>/dev/null)}"; v="${v:-${LC_ALL:-$LANG}}"
   case "$v" in ko*) printf '%s' "$1" ;; en*|C|C.*|POSIX|"") printf '%s' "$2" ;; *) python3 "$HM_BIN/hivemux_i18n.py" tr "$v" "$2" 2>/dev/null || printf '%s' "$2" ;; esac; }
 t() { "$TMUX_BIN" ${HIVEMUX_SOCKET:+-L "$HIVEMUX_SOCKET"} "$@"; }
+# keys into a pane, the one way (bin/hivemux_type.py send): copy mode left first, the pane checked to be the kind given (shell | claude | any)
+keys() { python3 "$HM_BIN/hivemux_type.py" send "$@"; }
 # hm --ask <client> [dir]: pick a folder (sidebar menu "New project"). A centered folder browser popup
 # opens the parent of [dir].
 # hm --ask <클라이언트> [폴더]: 폴더를 고른다 (사이드바 메뉴 "새 프로젝트"). 화면 가운데 폴더 탐색 팝업이
@@ -66,7 +68,7 @@ if ! t has-session -t "=$name" 2>/dev/null; then
   # tmux reads a name as a format: a # in it is doubled, else #(...) in it ran and the name came out changed
   # tmux 는 이름을 형식으로 읽는다: 그 안의 # 은 두 번. 아니면 #(...) 가 실행되고 이름이 바뀌어 나왔다
   t new-session -d -s "${name//#/##}" -c "$dir" -n claude
-  t send-keys -t "=$name:claude" " claude -n $(printf '%q' "$name")" Enter
+  keys "=$name:claude" shell " claude -n $(printf '%q' "$name")" Enter
   t new-window -d -t "=$name:" -c "$dir" -n shell
   echo "hm: $(say "새 세션" "new session") '$name' ($dir)"
 fi

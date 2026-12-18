@@ -19,6 +19,8 @@ export PATH
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 t() { "$TMUX_BIN" "$@" 2>/dev/null; }
 HM_BIN="$(cd "$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")" && pwd)"
+# keys into a pane, the one way (bin/hivemux_type.py send): copy mode left first, the pane checked to be the kind given (shell | claude | any)
+keys() { python3 "$HM_BIN/hivemux_type.py" send "$@"; }
 STATE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux"
 SHELLS='^-?(zsh|bash|fish|sh|dash|tcsh|ksh|login)$'
 pane="$1" sid="$2" cwd="$3" LOG="${4:-$STATE_DIR/resume.log}"
@@ -130,7 +132,7 @@ fi
 typed=" ${cwd:+cd $(printf '%q' "$cwd") && }$run${role:+ $role}"
 # a pane scrolled back is in copy mode, where keys are copy mode's own ("g" opened "(goto line)"): leave it first
 # 뒤로 스크롤한 칸은 복사 모드라 키가 복사 모드의 것이 된다 ("g" 가 "(goto line)" 을 열었다): 먼저 나온다
-unmode() { [ "$(t display -p -t "$pane" '#{pane_in_mode}')" = 1 ] && t send-keys -t "$pane" -X cancel; }
+unmode() { keys "$pane" any; }
 # a screen that cannot be read (empty) is no proof the keys were lost: -1, nothing is typed again then
 needle="$(printf '%s' "$typed" | tr -d '[:space:]')"
 shows() { local o; o="$(t capture-pane -p -J -t "$pane" -S -60 | tr -d '[:space:]')"; [ -n "$o" ] || { echo -1; return; }
@@ -147,12 +149,11 @@ for try in 1 2 3; do
     if [ "$(t display -p -t "$pane" '#{pane_pid}')" != "$spid" ] || [ "$(curline)" != "$prompt0" ]; then
       log "not typed again $pane: nothing showed, but the pane is not at the bare prompt it was"; break
     fi
-    log "retype $pane: keys were lost (try $try)"; unmode; t send-keys -t "$pane" C-u
+    log "retype $pane: keys were lost (try $try)"; unmode; keys "$pane" shell C-u
   fi
   before="$(shows)"
   kids0=" $(echo $(pgrep -P "${spid:-0}" 2>/dev/null)) "
-  unmode
-  t send-keys -t "$pane" "$typed" Enter
+  keys "$pane" shell "$typed" Enter
   seen=
   for _ in $(seq "${HIVEMUX_RESUME_LOOKS:-40}"); do
     sleep "${HIVEMUX_RESUME_LOOK_EVERY:-0.5}"

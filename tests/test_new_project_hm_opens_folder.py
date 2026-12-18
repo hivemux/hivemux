@@ -7,7 +7,14 @@ HM = os.path.join(ROOT, "bin", "hm")
 FAKE_TMUX = """#!/bin/sh
 printf '%s\\t' "$@" >> "$FAKE_TMUX_LOG"
 printf '\\n' >> "$FAKE_TMUX_LOG"
-case "$1" in has-session) exit 1 ;; esac
+case "$1" in
+  has-session) exit 1 ;;
+  if|if-shell)
+    # bin/hivemux_type.py send: `if -F ... ; send-keys ...`, the send-keys after the ';' is what counts
+    while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done
+    [ $# -gt 0 ] && shift && exec "$0" "$@" ;;
+  display|display-message) case "$*" in *pane_current_command*) echo "%1 zsh" ;; esac ;;
+esac
 exit 0
 """
 

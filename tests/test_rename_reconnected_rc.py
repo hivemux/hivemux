@@ -39,6 +39,11 @@ case "$1" in
     else
       printf '\n❯ \n'
     fi ;;
+  if|if-shell)
+    # bin/hivemux_type.py send: `if -F ... ; send-keys ...`, the send-keys after the ';' is what counts
+    while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done
+    [ $# -gt 0 ] && shift && exec "$0" "$@" ;;
+  display) case "$*" in *pane_current_command*) echo "%1 claude" ;; esac ;;
   display-message) echo "" ;;
 esac
 exit 0

@@ -6,6 +6,15 @@ PANES = os.path.join(HERE, "..", "bin", "hivemux-panes")
 # A fake tmux driven by files in $FAKE_DIR: live (list-panes rows), ready (@hivemux-ready value), cmd (the pane's command),
 # window (rows of list-panes -t <window>), missing (the pane number does not exist)
 FAKE = r'''#!/bin/bash
+# bin/hivemux_type.py send: `if -F ... ; send-keys ...` counts as the send-keys after ';'; "#{pane_id} #{pane_current_command}"
+# is answered from this fake's own pane_current_command answer
+case "$1" in if|if-shell) while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done; [ $# -gt 0 ] || exit 0; shift; exec "$0" "$@" ;; esac
+case "$*" in *'#{pane_id} #{pane_current_command}'*)
+  t=; p=; for a; do [ "$p" = -t ] && t="$a"; p="$a"; done
+  c="$("$0" display -p -t "$t" '#{pane_current_command}')" || exit 1
+  [ -n "$c" ] || exit 0
+  case "$t" in %*) echo "$t $c" ;; *) echo "%$t $c" ;; esac; exit 0 ;;   # stand-in id: % and the target
+esac
 d="$FAKE_DIR"
 case "$1" in
   list-panes)
@@ -161,7 +170,7 @@ class Orphan(unittest.TestCase):
             self.assertEqual(r.returncode, 4)
             self.assertEqual(e.read("typed"), "")
             holder.kill(); holder.wait()
-            for _ in range(30):
+            for _ in range(120):          # up to 60 s: the waiter is slow on a loaded Mac (qa saw 15 s fail at load 25)
                 if e.read("typed"):
                     break
                 time.sleep(0.5)

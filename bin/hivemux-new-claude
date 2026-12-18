@@ -15,6 +15,8 @@ sess="${target:-$("$TMUX_BIN" display -p '#{session_name}')}"
 n="$("$TMUX_BIN" list-windows -t "=$sess" | wc -l | tr -d ' ')"
 default="$sess-$((n + 1))"
 HM_BIN="$(cd "$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")" && pwd)"
+# keys into a pane, the one way (bin/hivemux_type.py send): copy mode left first, the pane checked to be the kind given (shell | claude | any)
+keys() { python3 "$HM_BIN/hivemux_type.py" send "$@"; }
 client="${client:-$("$TMUX_BIN" display -p '#{client_name}')}"   # prefix + C: the screen that pressed it / 누른 화면
 # tmux 3.3 or newer (hivemux needs it), so always the popup; the status-line prompt for older tmux built a command
 # from the typed name, and quotes in it broke out
@@ -34,6 +36,6 @@ name="$(cat "$answer" 2>/dev/null)"
 # tmux reads a name as a format: a # in it is doubled, else #(...) in it ran and the name came out changed
 # tmux 는 이름을 형식으로 읽는다: 그 안의 # 은 두 번. 아니면 #(...) 가 실행되고 이름이 바뀌어 나왔다
 pane="$("$TMUX_BIN" new-window -t "=$sess:" -c "$dir" -n "${name//#/##}" -P -F '#{pane_id}')" || exit 0
-"$TMUX_BIN" send-keys -t "$pane" " claude -n $(printf '%q' "$name")" Enter
+keys "$pane" shell " claude -n $(printf '%q' "$name")" Enter
 [ -n "$client" ] && "$(dirname "$(realpath "$0")")/hivemux-switch" -c "$client" "$sess"
 exit 0

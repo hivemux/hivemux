@@ -45,6 +45,7 @@ $XDG_DATA_HOME/hivemux/hive/ 에 둔다. swiftc 가 없으면 브라우저로 �
 import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.parse, urllib.request
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
+from hivemux_type import send   # the one way keys go into a pane
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
 
 # a plain PATH (hivemux connect's window: /usr/bin:/bin) lacks /usr/sbin (lsof) and Homebrew: the office stopped there without a word
@@ -639,19 +640,19 @@ def answer(pane, req):
         return False
     MENU_SEEN.pop(pane, None)             # the screen changes now: the next poll reads it / 화면이 바뀐다: 다음 폴링이 새로 읽는다
     if req.get("key") == "next":
-        tmux("send-keys", "-t", pane, "Right")
-        return True
+        return send(pane, "Right", to="claude")
     n, label = req.get("n"), str(req.get("label") or "")
     o = next((o for o in m["options"] if o["n"] == n), None)
     if not o or o["label"] != label:
         return False
-    tmux("send-keys", "-t", pane, str(n))
+    if not send(pane, str(n), to="claude"):
+        return False
     words = str(req.get("text") or "").replace("\n", " ").strip()[:2000]
     if o["text"] and words:
         time.sleep(.25)
-        tmux("send-keys", "-t", pane, "-l", words)
+        send(pane, words, to="claude", literal=True)
         time.sleep(.1)
-        tmux("send-keys", "-t", pane, "Enter")
+        send(pane, "Enter", to="claude")
     return True
 
 
