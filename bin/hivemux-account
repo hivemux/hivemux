@@ -435,6 +435,12 @@ def tell(text, ms=12000):
     hivemux_logs.log(os.path.join(DATA, "shift.log"), f"{time.strftime('%Y-%m-%d %H:%M:%S')} early {text}")
 
 
+def move_targets(moving, fb):
+    """The accounts the moving Claudes go to: each project has its own fallback, so name them all, not the first pane's
+    움직이는 Claude 들이 가는 계정: 프로젝트마다 이어 갈 계정이 다르니 첫 칸 것만이 아니라 모두"""
+    return ", ".join(sorted({fallback(sess) for _, sess in moving if fallback(sess)})) or fb
+
+
 def early(pane):
     """(the Stop hook) The pane's subscription has used past the week's or five hours' line in Settings (95% by
     default). Its Claudes stop taking up new work and move to the fallback until that window resets, as at the limit
@@ -516,9 +522,10 @@ def early(pane):
                 tmux("set", "-pu", "-t", p, "@hivemux-wrap-key")
     n = restart(now=False)          # the ones wrapping up wait for their note (restart) / 정리 중인 것은 노트를 기다린다
     watch_limits()
-    tell("⚠ " + tr(f"{name} 계정이 {why_text}. Claude {len(moving)}개가 지금 일을 마치면 {fb} 로 "
+    targets = move_targets(moving, fb)
+    tell("⚠ " + tr(f"{name} 계정이 {why_text}. Claude {len(moving)}개가 지금 일을 마치면 {targets} 로 "
                    f"넘어갑니다" + (f" ({asked}개는 먼저 한 일을 노트로 정리)" if asked else "") + ". 초기화되면 돌아옵니다.",
-                   f"{name} {why_text}. {len(moving)} Claude(s) move to {fb} once done" +
+                   f"{name} {why_text}. {len(moving)} Claude(s) move to {targets} once done" +
                    (f" ({asked} write down their work first)" if asked else "") + "; they come back at the reset."))
     return n
 
