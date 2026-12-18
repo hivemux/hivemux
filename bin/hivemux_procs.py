@@ -20,7 +20,7 @@ def secs(et):
 def procs():
     """{pid: (ppid, tty, age seconds, rss KB, command)} / {pid: (부모, tty, 나이(초), rss KB, 명령)}"""
     out = {}
-    for l in subprocess.run(PS, capture_output=True, text=True).stdout.splitlines():
+    for l in subprocess.run(PS, capture_output=True, text=True, errors="replace").stdout.splitlines():
         m = re.match(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.*)", l)
         if m:
             out[int(m[1])] = (int(m[2]), m[3], secs(m[4]), int(m[5]), m[6])
