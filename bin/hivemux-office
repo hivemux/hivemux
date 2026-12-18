@@ -962,7 +962,8 @@ class Extensions(threading.Thread):
         ids = hivemux_repo.unique_ids(folders) if any(m.get("id") for m in marks) else {}
         out = {}
         for f in folders:
-            out[f] = list(by_folder.get(os.path.realpath(f), [])) + [m["label"] for m in marks if m.get("id") and ids.get(f) == m["id"].lower()]
+            got = list(by_folder.get(os.path.realpath(f), [])) + [m["label"] for m in marks if m.get("id") and ids.get(f) == m["id"].lower()]
+            out[f] = list(dict.fromkeys(got))      # one repo marked from two folders (a worktree) is one mark / 두 폴더 (워크트리) 에서 표시한 한 저장소는 표시 하나
         return out
 
     def state(self):
