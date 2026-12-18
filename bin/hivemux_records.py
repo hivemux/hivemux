@@ -14,7 +14,8 @@ CAP = 3000          # most letters a search prints / 검색이 찍는 글자 상
 KEEP_BACKUPS = 7
 # a heading with a date in it is a record; one without (important files, rules) stays in the ref file
 # 날짜가 든 제목은 기록. 없는 것 (중요한 파일, 규칙) 은 ref 파일에 남는다
-DATED = re.compile(r"\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/.]\d{1,2})\b")
+DATED = re.compile(r"\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/.]\d{1,2}|\d{1,2}:\d[\dx])")
+KEEP_MAX = 7500     # most letters of undated sections a ref file keeps; the rest are found with `ref search` / ref 파일에 남기는 날짜 없는 절의 상한
 
 
 def db_path(notes):
@@ -53,7 +54,7 @@ def add(notes, role, title, body, at=None):
 def _query(q):
     # every word quoted, so punctuation in a question never breaks the FTS syntax / 단어마다 따옴표: 문장 부호가 FTS 문법을 깨지 않게
     words = re.findall(r"\w+", q, re.UNICODE)
-    return " ".join('"%s"' % w for w in words)
+    return " ".join('"%s"*' % w for w in words)      # prefix: Korean words carry endings / 한국어는 어미가 붙는다
 
 
 def search(notes, q, role=None, n=5, cap=CAP):
@@ -128,6 +129,7 @@ def ingest(notes):
     if not files:
         return res
     c = connect(notes)
+    before = {(r, t, b) for r, t, b in c.execute("SELECT role, title, body FROM records")}     # rows from earlier runs only / 이전 실행의 행만
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for f in files:
         base = os.path.basename(f)[:-3]
@@ -141,17 +143,27 @@ def ingest(notes):
         os.makedirs(arch, exist_ok=True)
         shutil.copy2(f, os.path.join(arch, f"{base}.{stamp}.md"))      # the original, before anything is cut / 자르기 전 원본
         keep = []
-        new = [not _has(c, role, t, b) for t, b in secs]     # judged before this file adds anything / 이 파일이 넣기 전에 판단
+        new = [(role, t, b) not in before for t, b in secs]
+        titles = [t for t, _ in secs]
         with c:
             for (t, b), isnew in zip(secs, new):
                 res["sections"] += 1
                 if isnew:
                     c.execute("INSERT INTO records(role, at, title, body) VALUES (?,?,?,?)", (role, at, t, b))
                     res["added"] += 1
-                if is_ref and not DATED.search(t):
+                # a title that comes again is a snapshot of notes, not a standing section / 되풀이되는 제목은 노트의 한 장면이다
+                if is_ref and not DATED.search(t) and titles.count(t) == 1:
                     keep.append((t, b))
         if is_ref:
-            open(f, "w", encoding="utf-8").write(pre + "".join(f"## {t}\n{b}" for t, b in keep))
+            kept, moved, used = "", [], len(pre) + 80 * len(keep)     # 80: a pointer line each / 가리키는 줄 몫
+            for t, b in keep:
+                if used + len(t) + len(b) <= KEEP_MAX:
+                    kept += f"## {t}\n{b}"
+                    used += len(t) + len(b)
+                else:
+                    moved.append(t)
+            note = "".join(f"- moved to records: {t} (hivemux team ref search ...)\n" for t in moved)
+            open(f, "w", encoding="utf-8").write(pre + (("\n" if pre and not pre.endswith("\n\n") else "") + note + "\n" if note else "") + kept)
         else:
             os.remove(f)             # the copy in archive/ stays / archive/ 의 사본이 남는다
         res["files"].append(base)
