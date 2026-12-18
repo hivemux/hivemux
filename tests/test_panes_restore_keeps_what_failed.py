@@ -170,7 +170,7 @@ class Orphan(unittest.TestCase):
             self.assertEqual(r.returncode, 4)
             self.assertEqual(e.read("typed"), "")
             holder.kill(); holder.wait()
-            for _ in range(30):
+            for _ in range(120):          # up to 60 s: the waiter is slow on a loaded Mac (qa saw 15 s fail at load 25)
                 if e.read("typed"):
                     break
                 time.sleep(0.5)
