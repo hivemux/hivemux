@@ -647,3 +647,70 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .start .offer:first-of-type { border-color: var(--honey-line, var(--honey)); box-shadow: 0 0 0 3px var(--wait-bg); }
 .start .offer { padding: 20px; }
 .hdr:not(:has(.tabs:not([hidden]))) { padding-bottom: 18px; }
+.dp .dst.tip { overflow: visible; z-index: 2; }
+.dp .dst.tip::after { content: attr(title); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: var(--fg); color: var(--bg); font: 500 12px/1.3 var(--f-body); box-shadow: var(--pop, 0 4px 14px rgba(0,0,0,.18)); }
+
+/* ── narrow screens (TA8, lead 12-19), last in the file so it wins over the wide rules above: a top bar with the logo and
+   the project, the header only chips and tabs, My turn's items as cards one under another, a bottom bar of Office / Team /
+   Docs / More (More opens the rail's other parts and the team's stop) / 좁은 화면: 파일 맨 끝 (위의 넓은 규칙을 이기게) ── */
+.rail nav.seg.nav .more, .hm-more, .rail nav.seg.nav .nb { display: none; }
+@media (max-width: 767px) {
+  .hm-frame { padding-top: 76px; }
+  .hm-frame::before { content: ""; position: fixed; z-index: 49; top: 0; left: 0; right: 0; height: 76px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .rail .brand { display: flex; position: fixed; z-index: 51; top: 19px; left: 16px; padding: 0; gap: 0; font-size: 0; }
+  .rail .brand * { font-size: 0; } .rail .brand img { width: 36px; height: 36px; } .rail .brand .ver { display: none; }
+  .rail .picker { display: block; position: fixed; z-index: 51; top: 12px; left: 64px; right: 16px; margin: 0; }
+  .rail .hm-dd-btn { min-height: 52px; } .rail .hm-dd-btn .hm-dd-sub, .rail .hm-dd-btn .hm-turn { display: none; }
+  .rail .hm-dd-btn .hm-dd-name { font-size: 17px; }
+  .hdr { top: 76px; padding: 14px 16px 0; }
+  .hdr .projbar .pname, .hdr .ttl h1, .hdr input.teamname, .hdr .ttl p, .hdr #topact, .hdr #chips .chip.idle, .hdr .projbar .hm-chip { display: none; }
+  .hdr .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .hdr .tab { padding: 0 12px; white-space: nowrap; min-height: 44px; font-size: 15px; }
+  main { padding: 16px 16px 24px; }
+  .hm-turnbtn, .rail nav.seg.nav [data-ext], .rail nav.seg.nav .navlabel, .rail .foot { display: none; }
+  .rail { height: 64px; padding: 0 4px; background: var(--rail-bg, var(--soft)); }
+  .rail nav.seg.nav { justify-content: space-around; gap: 0; }
+  .rail nav.seg.nav > a, .rail nav.seg.nav > .more { flex: 1 1 0; position: relative; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 60px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font: 500 12px/1 var(--f-body); color: var(--fg2); }
+  .rail nav.seg.nav > [aria-current] { color: var(--fg); font-weight: 700; background: none; box-shadow: none; border: 0; }
+  .rail nav.seg.nav > [aria-current]::after { display: block; left: 50%; right: auto; top: 0; bottom: auto; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; }
+  .rail nav.seg.nav > :not(.navlabel)::before { width: 22px; height: 22px; }
+  .rail nav.seg.nav > .more { display: flex; cursor: pointer; }
+  .rail nav.seg.nav > .more::before { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='12' cy='12' r='1.8'/%3E%3Ccircle cx='19' cy='12' r='1.8'/%3E%3C/svg%3E"); }
+  .rail nav.seg.nav .nb { display: inline-flex; position: absolute; top: 6px; left: calc(50% + 4px); align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--honey); color: var(--honey-ink); font: 700 11px/1 var(--f-body); }
+  .rail nav.seg.nav .nb[hidden] { display: none; }
+  .hm-more:not([hidden]) { display: flex; flex-direction: column; gap: 4px; position: fixed; z-index: 60; left: 12px; right: 12px; bottom: 72px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3); box-shadow: var(--pop, 0 8px 28px rgba(0,0,0,.18)); }
+  .hm-more .mh { padding: 6px 8px 4px; font: 600 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .hm-more > a, .hm-more .mrow { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--fg); text-decoration: none; font: 500 15px/1 var(--f-body); text-align: left; cursor: pointer; }
+  .hm-more > a .mac { margin-left: auto; font: 400 12px/1 var(--f-mono); color: var(--muted); }
+  .hm-more .foot { display: flex; margin: 4px 0; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); gap: 8px; }
+  .hm-more .foot .hm-mode { display: flex; } .hm-more .foot .hm-theme { display: none; }
+  .hm-more .foot kbd { display: none; }
+  .hm-more .foot .hm-mode { padding: 3px; gap: 2px; border-radius: 10px; background: var(--hover); }
+  .hm-more .foot .hm-mode button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--fg2); font: 600 13px/1 var(--f-body); }
+  .hm-more .foot .hm-mode button.on { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(27,26,23,.12); }
+  .hm-more .foot .hm-fs { min-height: 42px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--fg2); font: 500 13px/1 var(--f-mono); }
+  .hm-more .mact { display: flex; padding-top: 6px; } .hm-more .mact .btn { flex: 1; }
+  .hm-more .mact .btn[data-act="tdown"] { background: var(--alert-bg, rgba(196,54,31,.1)); color: var(--alert); border-color: transparent; }
+  /* My turn: kinds without "other", no scope, no list: the cards one under another, actions in pairs / 내 차례: 기타·범위·목록 없음, 카드를 세로로, 단추는 둘씩 */
+  #t-scope, .tgrid > .tlist, .tfilter [data-k="other"] { display: none; }
+  .tgrid { display: block; }
+  #t-detail { display: flex; flex-direction: column; gap: 14px; }
+  #t-detail .card { padding: 18px; }
+  #t-detail .qh .tpos { display: none; }
+  #t-detail .bq:has(.opts) .ans { display: none; }
+  #t-detail .iacts .btn { order: 3; } #t-detail .iacts .btn.primary { order: 1; } #t-detail .iacts .btn[data-act="tlater"] { order: 2; }
+  #t-detail .iacts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #t-detail .iacts > span[style] { display: none; }
+  #t-detail .iacts .btn { width: 100%; min-height: 44px; padding: 0 8px; font-size: 13.5px; }
+  #t-detail .iacts .btn kbd { display: none; }
+  #t-detail .iacts .btn:not(.primary):not(.ghost) { background: var(--panel); border-color: var(--edge); }
+  #t-detail .iacts .btn.ghost { border: 1px solid var(--edge); background: var(--panel); color: var(--fg); }
+  .bbar { position: static; flex-wrap: wrap; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .teambar .moderow .seg { width: 100%; overflow-x: auto; }
+  .rep .dayh > .nav.noprint { margin-left: 0; }
+  .rep .dayh .dmeta { margin-left: 0; flex: 0 0 100%; }
+  .rep .dayh .nav { flex-wrap: wrap; min-width: 0; }
+  .bturn { flex-wrap: wrap; } .bturn b { min-width: 0; flex: 1 1 160px; }
+  #main h2.sec, .cols .sec { white-space: normal; flex-wrap: wrap; row-gap: 4px; } #main h2.sec em { margin-left: 0; white-space: normal; }
+}

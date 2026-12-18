@@ -54,7 +54,10 @@
       let list = [];
       try { list = JSON.parse(localStorage.getItem('hm-projects') || '[]'); } catch (e) { /* none yet / 아직 없다 */ }
       const w = list.filter(x => +x.turn > 0), n = w.reduce((a, x) => a + +x.turn, 0);
-      turn.hidden = !n; if (!n) return;
+      turn.hidden = !n;
+      const tl = nav && nav.querySelector('a[href^="/team"]');
+      if (tl) { let nb = tl.querySelector('.nb'); if (!nb) { nb = document.createElement('b'); nb.className = 'nb'; tl.append(nb); } nb.textContent = n || ''; nb.hidden = !n; }
+      if (!n) return;
       const cur = hmProject.get(), here = list.filter(x => x.name === cur.name && (x.ssh || '') === cur.ssh).reduce((a, x) => a + +x.turn, 0);
       turn.textContent = ''; const c = document.createElement('b'); c.className = 'c'; c.textContent = n;
       const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 차례', 'My turn');
@@ -65,6 +68,30 @@
     rail.append(turn); drawTurn(); addEventListener('hm-projects', drawTurn); hmProject.onchange(drawTurn);
     if (nav) rail.append(nav);
     rail.append(foot);
+    // narrow screens: "more" in the bottom bar opens what the rail has and the bar does not (extensions, colours, text size,
+    // find) and the team's stop, as a list upward / 좁은 화면: 아래 막대의 "더보기" 는 막대에는 있고 아래 막대에는 없는 것과 팀 멈추기를 위로 펼친다
+    if (nav) {
+      const more = document.createElement('button'); more.type = 'button'; more.className = 'more';
+      const sheet = document.createElement('div'); sheet.className = 'hm-more'; sheet.hidden = true; sheet.setAttribute('role', 'dialog');
+      const close = () => { if (sheet.hidden) return; sheet.hidden = true; more.setAttribute('aria-expanded', 'false'); rail.append(foot); };
+      const open = () => {
+        sheet.textContent = '';
+        const exts = [...nav.querySelectorAll('[data-ext]')];
+        if (exts.length) { const h = document.createElement('div'); h.className = 'mh'; h.textContent = tr('확장', 'Extensions'); sheet.append(h); exts.forEach(a => sheet.append(a.cloneNode(true))); }
+        sheet.append(foot);
+        const find = document.createElement('button'); find.type = 'button'; find.className = 'mrow'; find.textContent = tr('찾기', 'Find'); find.onclick = () => { close(); palette(true); }; sheet.append(find);
+        const act = document.querySelector('#topact');
+        if (act && act.children.length) { const w = document.createElement('div'); w.className = 'mact'; [...act.children].forEach(b => w.append(b.cloneNode(true))); w.onclick = close; sheet.append(w); }
+        sheet.hidden = false; more.setAttribute('aria-expanded', 'true');
+      };
+      const label = () => { more.textContent = tr('더보기', 'More'); more.setAttribute('aria-label', more.textContent); sheet.setAttribute('aria-label', more.textContent); };
+      label(); addEventListener('hm-lang', label); more.setAttribute('aria-expanded', 'false');
+      more.onclick = () => sheet.hidden ? open() : close();
+      document.addEventListener('mousedown', e => { if (!sheet.hidden && !sheet.contains(e.target) && e.target !== more) close(); }, true);
+      addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+      addEventListener('resize', () => { if (innerWidth > 767) close(); });
+      nav.append(more); document.body.append(sheet);
+    }
     // the project, large: the choice is in the picker, and it should be plain which project every page is about (not on an
     // extension's page: some are not about a project) / 프로젝트를 크게: 고르는 곳은 고르개지만, 모든 페이지가 어느 프로젝트의 것인지 분명해야 한다 (확장 페이지는 제외: 프로젝트와 무관한 것도 있다)
     const pbar = document.createElement('div'); pbar.className = 'projbar'; pbar.hidden = location.pathname.startsWith('/x/');

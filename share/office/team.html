@@ -1552,20 +1552,27 @@ function turnAll() {
   put('#t-detail', `<div class="card item quiet"><p>${tr('프로젝트를 누르면 그 프로젝트의 내 차례로 갑니다.', "Pick a project to open its My turn.")}</p></div>`);
   S.bqKey = null;
 }
+// narrow screens: this project only, every item a card of its own one under another (TA8, lead 12-19) / 좁은 화면: 이 프로젝트만, 항목마다 카드를 세로로
+const NARROW = matchMedia('(max-width: 767px)');
+NARROW.addEventListener('change', () => { S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team()); });
+const itemKey = x => x.id + (x.q ? x.q.head : x.rp ? x.rp.thread.length + ':' + x.rp.at : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
+const itemDetail = (t, x) => x.kind === 'q' ? qDetail(t, x) : x.kind === 'reply' ? rpDetail(t, x) : x.kind === 'past' ? pastDetail(t, x) : apDetail(t, x);
 function turnLive(t) {
   // the scope sets the kind first, so 'past' lists past items on the first draw / 범위가 먼저 종류를 정한다
-  if (S.tscope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
+  const scope = NARROW.matches ? 'one' : S.tscope;
+  if (scope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? (t.past || []).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
-  if (S.tscope === 'all') return turnAll();
+  if (scope === 'all') return turnAll();
   put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${k}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
   put('#t-scope', scopeSeg());
   put('#t-list', its.length ? its.map((x, i) => { const c = TCHIP[x.kind];
     return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="tdot ${c[0]}"></span><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span></span><span class="tn">${i + 1}</span></button>`; }).join('')
     : `<div class="bempty muted">${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</div>`);
   // the detail is drawn again only when the item or its content changes, so typing is not lost / 항목이나 내용이 바뀔 때만 다시 그려 입력이 사라지지 않게
-  const sel = its.find(x => x.id === S.tsel); if (sel) sel.pos = (its.indexOf(sel) + 1) + ' / ' + its.length; const key = KEY() + '|' + (sel ? sel.id + (sel.q ? sel.q.head : sel.rp ? sel.rp.thread.length + ':' + sel.rp.at : sel.r ? sel.r.pane + (sel.r.since || '') : sel.trust.length) : '-');
+  const sel = its.find(x => x.id === S.tsel); if (sel) sel.pos = (its.indexOf(sel) + 1) + ' / ' + its.length;
+  const key = KEY() + '|' + (NARROW.matches ? 'n:' + its.map(itemKey).join(',') : sel ? itemKey(sel) : '-');
   if (S.bqKey !== key) {
     S.bqKey = key;
     const open = new Set((t.questions || []).map(q => String(q.i)));
@@ -1573,7 +1580,7 @@ function turnLive(t) {
     Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
     const rids = new Set((t.replies || []).map(r => r.id));
     Object.keys(S.rdrafts).forEach(k => { if (!rids.has(k)) delete S.rdrafts[k]; });
-    put('#t-detail', !sel ? '' : sel.kind === 'q' ? qDetail(t, sel) : sel.kind === 'reply' ? rpDetail(t, sel) : sel.kind === 'past' ? pastDetail(t, sel) : apDetail(t, sel));
+    put('#t-detail', NARROW.matches ? its.map(x => itemDetail(t, x)).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
   }
   if ($('#b-rall')) $('#b-rall').hidden = (t.replies || []).length < 2;
   boardBar(t);
@@ -2194,6 +2201,8 @@ const ACT = {
   wizgo: () => openWizard(),
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled && ACT[b.dataset.act]) ACT[b.dataset.act](b, e); });
+// a release stage's time: on hover its title, on a tap (touch has no hover) the same text toggles under it / 배포 단계 시각: 올리면 title, 터치는 누르면 같은 글이 밑에
+document.addEventListener('click', e => { const d = e.target.closest('.dp .dst[title]'); document.querySelectorAll('.dp .dst.tip').forEach(x => { if (x !== d) x.classList.remove('tip'); }); if (d) d.classList.toggle('tip'); });
 
 // a small in-page dialog (the window app shows no confirm or prompt) / 페이지 안의 작은 대화상자 (창 앱은 confirm, prompt 를 보이지 않는다)
 function ask(title, text, okLabel, onOk, value) {
