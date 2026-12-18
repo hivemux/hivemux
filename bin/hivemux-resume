@@ -120,19 +120,24 @@ if ! [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]]; th
 fi
 # a leading space keeps it out of the shell history (zsh hist_ignore_space, bash ignorespace)
 # 앞의 공백은 셸 기록에서 뺀다 (zsh hist_ignore_space, bash ignorespace)
-# The keys can be lost (the shell redrawing its prompt right after Claude exited): then nothing is on the screen and
-# nothing runs. Look for the command on the screen or Claude up (alternate screen, or not a shell any more); if neither
-# shows, clear the line and type again, up to 3 times. Typing again into a running Claude is avoided by that look.
+# The keys can be lost (the shell redrawing its prompt right after Claude exited): then nothing new is on the screen and
+# nothing runs. The screen still holds the old Claude's exit hint ("claude --resume <id>"), so count how often this exact
+# command is on it before typing, and look for one more. Claude up (alternate screen, or not a shell any more) also
+# counts. If none shows, clear the line and type again, up to 3 times.
+# 키를 잃을 수 있다 (Claude 가 끝난 직후 셸이 프롬프트를 다시 그릴 때). 화면에는 이전 Claude 의 종료 안내가 남아 있어서, 치기 전에
+# 이 명령이 화면에 몇 번 있는지 세어 두고 하나 더 늘었는지 본다
 typed=" ${cwd:+cd $(printf '%q' "$cwd") && }$run${role:+ $role}"
+shows() { t capture-pane -p -J -t "$pane" -S -60 | grep -cF -- "${typed# }"; }
 for try in 1 2 3; do
   [ "$try" = 1 ] || { log "retype $pane: keys were lost (try $try)"; t send-keys -t "$pane" C-u; }
+  before="$(shows)"
   t send-keys -t "$pane" "$typed" Enter
   seen=
-  for _ in $(seq "${HIVEMUX_RESUME_LOOKS:-8}"); do
-    sleep "${HIVEMUX_RESUME_LOOK_EVERY:-0.4}"
+  for _ in $(seq "${HIVEMUX_RESUME_LOOKS:-12}"); do
+    sleep "${HIVEMUX_RESUME_LOOK_EVERY:-0.5}"
     [[ "$(t display -p -t "$pane" '#{pane_current_command}')" =~ $SHELLS ]] || { seen=1; break; }
     [ "$(t display -p -t "$pane" '#{alternate_on}')" = 1 ] && { seen=1; break; }
-    t capture-pane -p -J -t "$pane" -S -30 | grep -qF -- "$claude_cmd" && { seen=1; break; }
+    [ "$(shows)" -gt "${before:-0}" ] && { seen=1; break; }
   done
   [ -n "$seen" ] && break
 done

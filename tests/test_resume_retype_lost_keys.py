@@ -20,7 +20,8 @@ case "$1" in
     shift
     case "$*" in *Enter) echo $(( $(n sent) + 1 )) > "$FAKE_DIR/sent"; printf '%s\n' "$*" >> "$FAKE_DIR/typed" ;; esac ;;
   capture-pane)
-    [ "$(n sent)" -gt "$FAKE_LOSE" ] && echo "% claude --resume sidX" ;;
+    echo "Resume this session with: claude --resume none-x"
+    [ "$(n sent)" -gt "$FAKE_LOSE" ] && echo "% claude --resume none-x" ;;
 esac
 exit 0
 '''
