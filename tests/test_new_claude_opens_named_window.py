@@ -10,7 +10,11 @@ BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 FAKE_TMUX = r'''#!/bin/bash
 echo "$*" >> "$FAKE_LOG"
 case "$1" in
-  display) case "$*" in *session_name*) echo proj;; *client_name*) echo /dev/ttyfake;; esac ;;
+  if|if-shell)
+    # bin/hivemux_type.py send: `if -F ... ; send-keys ...`, the send-keys after the ';' is what counts
+    while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done
+    [ $# -gt 0 ] && shift && exec "$0" "$@" ;;
+  display) case "$*" in *pane_id*pane_current_command*) echo "%7 zsh";; *session_name*) echo proj;; *client_name*) echo /dev/ttyfake;; esac ;;
   list-windows) printf 'a\nb\n' ;;
   new-window) echo %7 ;;
 esac
@@ -37,6 +41,7 @@ class NewClaudeTest(unittest.TestCase):
         hm = os.path.join(d, "bin")
         os.mkdir(hm)
         shutil.copy(os.path.join(BIN, "hivemux-new-claude"), hm)
+        shutil.copy(os.path.join(BIN, "hivemux_type.py"), hm)     # keys go in through it
         put(os.path.join(hm, "hivemux-modal"), FAKE_MODAL)
         tb = os.path.join(d, "fakebin")
         os.mkdir(tb)

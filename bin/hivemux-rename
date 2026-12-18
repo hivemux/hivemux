@@ -26,6 +26,8 @@ TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 say() { local v="${HIVEMUX_LANG:-$("$TMUX_BIN" show -gqv @hivemux-lang 2>/dev/null)}"; v="${v:-${LC_ALL:-$LANG}}"
   case "$v" in ko*) printf '%s' "$1" ;; en*|C|C.*|POSIX|"") printf '%s' "$2" ;; *) python3 "$HM_BIN/hivemux_i18n.py" tr "$v" "$2" 2>/dev/null || printf '%s' "$2" ;; esac; }
 t() { "$TMUX_BIN" "$@"; }
+# keys into a pane, the one way (bin/hivemux_type.py send): copy mode left first, the pane checked to be the kind given (shell | claude | any)
+keys() { python3 "$HM_BIN/hivemux_type.py" send "$@"; }
 pane="%${2#%}"   # inside prompt templates %1..%9 become the answer, so pass the number only / 입력 칸 명령 안에서는 %1..%9 가 입력값으로 바뀌므로 숫자만 주고받는다
 num="${pane#%}"
 
@@ -54,12 +56,12 @@ rc_reconnect() {
   local name="$1" i
   rc_ready || return 1
   for i in 1 2; do
-    t send-keys -t "$pane" -l "/remote-control"; t send-keys -t "$pane" Enter
+    keys "$pane" claude -l "/remote-control"; keys "$pane" claude Enter
     sleep 2
     if t capture-pane -p -t "$pane" | grep -q 'Disconnect this session'; then
       rc_pick_disconnect || return 1
       rc_ready || return 1
-      t send-keys -t "$pane" -l "/remote-control $name"; t send-keys -t "$pane" Enter
+      keys "$pane" claude -l "/remote-control $name"; keys "$pane" claude Enter
       return 0
     fi
     # connected at once (it was not), without the name: open the menu again once the prompt is back
@@ -76,11 +78,11 @@ rc_pick_disconnect() {
   local j
   for j in 1 2 3 4; do
     if t capture-pane -p -t "$pane" | grep -q '❯ *Disconnect this session'; then
-      t send-keys -t "$pane" Enter; sleep 2; return 0
+      keys "$pane" claude Enter; sleep 2; return 0
     fi
-    t send-keys -t "$pane" Up; sleep 0.2
+    keys "$pane" claude Up; sleep 0.2
   done
-  t send-keys -t "$pane" Escape; return 1
+  keys "$pane" claude Escape; return 1
 }
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux"
@@ -100,9 +102,9 @@ hidden_pane() {
 # "Control this session from your phone…" 이 보인다. 친 글은 다시 지운다. on | off | ""
 rc_state() {
   local s
-  t send-keys -t "$pane" -l "/remote-control"; sleep 0.8
+  keys "$pane" claude -l "/remote-control"; sleep 0.8
   s="$(t capture-pane -p -t "$pane" | tail -15)"
-  t send-keys -t "$pane" C-u; sleep 0.2
+  keys "$pane" claude C-u; sleep 0.2
   case "$s" in *"Disconnect Remote Control"*) echo on ;; *"Control this session from"*) echo off ;; esac
 }
 # Wait (up to ~20s) for a resting Claude with an empty prompt: keys typed then go nowhere else
@@ -117,7 +119,7 @@ rc_ready() {
   return 1
 }
 rc_disconnect() {
-  t send-keys -t "$pane" -l "/remote-control"; t send-keys -t "$pane" Enter; sleep 2
+  keys "$pane" claude -l "/remote-control"; keys "$pane" claude Enter; sleep 2
   t capture-pane -p -t "$pane" | grep -q 'Disconnect this session' || return 1
   rc_pick_disconnect
 }
@@ -149,7 +151,7 @@ case "$1" in
     name="$(grep -o '"type": *"custom-title", *"customTitle": *"[^"]*"' "$tr_" 2>/dev/null | tail -1 | cut -d'"' -f8)"
     [ -n "$name" ] || name="$("$HM_BIN/hivemux-sidebar-view" --name "$pane" 2>/dev/null | tr -d '\n')"
     t set -p -t "$pane" @claude_rc_bridge reconnecting
-    t send-keys -t "$pane" -l "/remote-control${name:+ $name}"; t send-keys -t "$pane" Enter
+    keys "$pane" claude -l "/remote-control${name:+ $name}"; keys "$pane" claude Enter
     ;;
   prompt)
     client="$3"

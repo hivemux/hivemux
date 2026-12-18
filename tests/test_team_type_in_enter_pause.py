@@ -22,7 +22,7 @@ def run_type_in(text, still_there):
 
     def fake_tmux(*a):
         events.append(("tmux",) + a)
-        return ""
+        return "%1 claude" if "#{pane_id} #{pane_current_command}" in a else ""
 
     def fake_sleep(s):
         events.append(("sleep", s))

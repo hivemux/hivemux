@@ -15,6 +15,8 @@
 #   hivemux-paste <client> <pane>
 client="$1" pane="$2"
 HM_BIN="$(cd "$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")" && pwd)"
+# keys into a pane, the one way (bin/hivemux_type.py send): copy mode left first, the pane checked to be the kind given (shell | claude | any)
+keys() { python3 "$HM_BIN/hivemux_type.py" send "$@"; }
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 # UI language: HIVEMUX_LANG > tmux @hivemux-lang (share/hivemux.tmux: Settings, or the Mac's language) > LANG
 # 화면 언어: HIVEMUX_LANG > tmux @hivemux-lang (share/hivemux.tmux: 설정, 또는 Mac 의 언어) > LANG
@@ -26,7 +28,7 @@ seen="$(tmux show -gqv "@hivemux-seen-$mac" 2>/dev/null)"
 # hivemux-ports of that Mac is not polling (HIVEMUX_PORTS=0, gone): a plain Ctrl+V
 # 그 Mac 의 hivemux-ports 가 묻고 있지 않음 (HIVEMUX_PORTS=0, 끝남): 그냥 Ctrl+V
 if [ -z "$mac" ] || ! [[ "$seen" =~ ^[0-9]+$ ]] || (( $(date +%s) - seen > 20 )); then
-  tmux send-keys -t "$pane" C-v
+  keys "$pane" any C-v
   exit 0
 fi
 
@@ -39,6 +41,6 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 # no answer (an older hivemux there): a plain Ctrl+V / 대답이 없음 (거기 hivemux 가 예전 것): 그냥 Ctrl+V
 tmux set -gu "@hivemux-paste-$mac"
-tmux send-keys -t "$pane" C-v
+keys "$pane" any C-v
 tmux display-message -c "$client" "$(say "$mac 에서 이미지나 파일을 가져오지 못했습니다. 그 컴퓨터의 hivemux 를 업데이트하세요" \
   "Could not get the image or files from $mac. Update hivemux there")"

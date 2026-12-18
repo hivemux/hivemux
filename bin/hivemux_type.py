@@ -21,7 +21,43 @@ TYPED_KEEP = 600        # seconds a typed prompt is waited for / 친 프롬프�
 
 
 def tmux(*a):
-    return subprocess.run([TMUX, *a], capture_output=True, text=True, stdin=subprocess.DEVNULL, errors="replace").stdout
+    sock = os.environ.get("HIVEMUX_SOCKET")     # bin/hm's own server, when set
+    return subprocess.run([TMUX, *(("-L", sock) if sock else ()), *a], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, errors="replace").stdout
+
+
+# ── keys into a pane: the only raw send-keys in bin/ (tests/test_send_keys_one_path.py) ──
+SHELLS = re.compile(r"^-?(zsh|bash|fish|sh|dash|tcsh|ksh|login)$")
+
+
+def pane_kind(pane):
+    """(pane id, "shell" | "claude"), or ("", "") when the pane is gone. claude: any program, not a shell"""
+    pid, _, cmd = tmux("display", "-p", "-t", pane, "#{pane_id} #{pane_current_command}").strip().partition(" ")
+    if not pid.startswith("%"):
+        return "", ""
+    return pid, "shell" if SHELLS.match(cmd) else "claude"
+
+
+def send(pane, *keys, to, literal=False, wait=None):
+    """Send keys to pane only if it is what they are meant for; True when sent.
+    to: shell (a command typed into a Claude, even a starting one, becomes a message), claude (a prompt typed
+    into a shell runs as a command), any (a key the person pressed, passed on).
+    A pane scrolled back is in copy mode, where keys are copy mode's own ("g" opened "(goto line)"): it is let
+    out in the same tmux call, by `if -F` (`-X cancel` errors on a pane in no mode and drops the rest of the
+    call). shell waits up to `wait` s (default 5) for a new pane's shell to come up"""
+    if wait is None:
+        wait = 5.0 if to == "shell" else 0.0
+    end = time.time() + wait
+    while True:
+        pid, kind = pane_kind(pane)
+        if pid and to in ("any", kind):
+            break
+        if time.time() >= end:
+            return False
+        time.sleep(0.1)
+    tmux("if", "-F", "-t", pid, "#{pane_in_mode}", f"send-keys -t {pid} -X cancel", ";",
+         "send-keys", "-t", pid, *(("-l",) if literal else ()), *keys)
+    return True
 
 
 # ── whose prompt: hivemux writes down what it types before typing it / 누구의 프롬프트: hivemux 는 칠 것을 먼저 적는다 ──
@@ -114,14 +150,15 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
     if free and not prompt_free(pane):
         return False
     line = " ".join(text.split())
-    tmux("send-keys", "-t", pane, "-l", line)
+    if not send(pane, line, to="claude", literal=True):
+        return False
     time.sleep(min(2.0, 0.4 + len(line) / 1500))
-    tmux("send-keys", "-t", pane, "Enter")
+    send(pane, "Enter", to="claude")
     for _ in range(8):
         time.sleep(0.5)
         if prompt_free(pane):
             return True
-    tmux("send-keys", "-t", pane, "Enter")
+    send(pane, "Enter", to="claude")
     time.sleep(0.5)
     return prompt_free(pane)
 
@@ -133,6 +170,7 @@ if __name__ == "__main__":
     #   python3 hivemux_type.py prompt-free <pane>
     #   python3 hivemux_type.py wait-free <pane> <seconds>
     #   python3 hivemux_type.py key <text>         prints typed_key(text)
+    #   python3 hivemux_type.py send <pane> shell|claude|any [-l] [key...]   no key: only leave copy mode; exit 3: not the expected pane
     import sys
     a = sys.argv[1:]
     if len(a) >= 3 and a[0] == "type-in":
@@ -141,6 +179,9 @@ if __name__ == "__main__":
         sys.exit(0 if prompt_free(a[1]) else 1)
     if len(a) == 3 and a[0] == "wait-free":
         sys.exit(0 if wait_free(a[1], float(a[2])) else 1)
+    if len(a) >= 3 and a[0] == "send" and a[2] in ("shell", "claude", "any"):
+        lit = a[3:4] == ["-l"]
+        sys.exit(0 if send(a[1], *a[3 + lit:], to=a[2], literal=lit) else 3)
     if len(a) == 2 and a[0] == "key":
         print(typed_key(a[1]))
         sys.exit(0)

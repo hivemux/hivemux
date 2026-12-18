@@ -9,7 +9,13 @@ RESUME = os.path.join(HERE, "..", "bin", "hivemux-resume")
 
 # A fake tmux that records what is typed into the pane
 FAKE_TMUX = r'''#!/bin/bash
-case "$1" in display|display-message) case "$*" in *pane_current_command*) echo zsh ;; esac ;; esac
+case "$1" in
+  if|if-shell)
+    # bin/hivemux_type.py send: `if -F ... ; send-keys ...`, the send-keys after the ';' is what counts
+    while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done
+    [ $# -gt 0 ] && shift && exec "$0" "$@" ;;
+  display|display-message) case "$*" in *pane_id*pane_current_command*) echo "%1 zsh" ;; *pane_current_command*) echo zsh ;; esac ;;
+esac
 [ "$1" = send-keys ] && printf '%s\n' "$*" >> "$FAKE_DIR/typed"
 exit 0
 '''

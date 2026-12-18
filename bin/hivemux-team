@@ -76,7 +76,7 @@ import json, os, re, shlex, shutil, subprocess, sys, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
-from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
+from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
@@ -1369,7 +1369,9 @@ def up(session, only=None):
             what = tr("이어서 시작", "resumed") if rc == 0 else tr("시작", "started")
         else:
             args = flags(session, folder, team, role)
-            tmux("send-keys", "-t", pane, f" cd {shlex.quote(cwd)} && {claude_cmd()} -n {shlex.quote(session + '-' + role['id'])} {shlex.join(args)}", "Enter")
+            if not send(pane, f" cd {shlex.quote(cwd)} && {claude_cmd()} -n {shlex.quote(session + '-' + role['id'])} {shlex.join(args)}", "Enter", to="shell"):
+                print(f"  {label(role)}: " + tr("시작 못 함: 칸이 셸이 아님", "not started: the pane is not at a shell"))
+                continue
             what = tr("시작", "started")
         tmux("set", "-p", "-t", pane, "@hivemux-role-at", str(int(time.time())))
         u = uses(role, provider())
@@ -3983,10 +3985,10 @@ def trust(session):
             for _ in range(3):              # move the choice to "Yes", check, then confirm / "Yes" 로 옮기고 확인한 뒤 누른다
                 sel = next((l for l in tmux("capture-pane", "-p", "-t", p["pane"]).splitlines() if l.strip().startswith("❯")), "")
                 if "Yes" in sel:
-                    tmux("send-keys", "-t", p["pane"], "Enter")
+                    send(p["pane"], "Enter", to="claude")
                     n += 1
                     break
-                tmux("send-keys", "-t", p["pane"], "Down")
+                send(p["pane"], "Down", to="claude")
                 time.sleep(0.2)
     print(tr(f"{n}개 역할이 {folder} 를 믿고 시작합니다", f"{n} role(s) trust {folder} and start"))
 
