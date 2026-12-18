@@ -12,6 +12,7 @@ class Hivemux < Formula
 
   depends_on "jq"
   depends_on :macos
+  depends_on "python@3.13" # the API-key terminal (Agent SDK) needs Python 3.10+; macOS ships 3.9
   depends_on "qrencode"
   depends_on "tmux"
 
