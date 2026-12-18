@@ -273,21 +273,8 @@ bind -T copy-mode    MouseDragEnd1Pane send-keys -X copy-pipe-no-clear
 bind -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe-no-clear
 bind -T copy-mode    MouseDown1Pane select-pane \; send-keys -X clear-selection
 bind -T copy-mode-vi MouseDown1Pane select-pane \; send-keys -X clear-selection
-# Scrolled Claude panes (copy mode) must not trap the person: f F t T open tmux's one-key "(jump forward)" prompt,
-# which Esc does not cancel (only C-c does), and the vi table's Esc only cleared the selection.
-# No jump prompts here; Esc and C-c always leave copy mode.
-unbind -T copy-mode f
-unbind -T copy-mode F
-unbind -T copy-mode t
-unbind -T copy-mode T
-unbind -T copy-mode-vi f
-unbind -T copy-mode-vi F
-unbind -T copy-mode-vi t
-unbind -T copy-mode-vi T
-bind -T copy-mode    Escape send-keys -X cancel
-bind -T copy-mode    C-c send-keys -X cancel
-bind -T copy-mode-vi Escape send-keys -X cancel
-bind -T copy-mode-vi C-c send-keys -X cancel
+# Scrolled panes (copy mode) must not trap the person: no key opens a tmux prompt, typing leaves copy mode and types
+source-file -F "#{d:current_file}/copy-mode.tmux"
 
 # ── Persistence: tmux-resurrect + tmux-continuum ─────────────────────────
 # Uses your existing copies in ~/.tmux/plugins if present, otherwise the ones
