@@ -21,6 +21,21 @@
     const rail = document.createElement('aside'); rail.className = 'rail';
     const foot = document.createElement('div'); foot.className = 'foot';
     const theme = head.querySelector('.hm-theme'); if (theme) foot.append(theme);
+    // light / dark as two parts (theme A); the part already on, pressed again, follows the system again
+    // 밝게 / 어둡게 두 칸 (테마 A). 켜진 칸을 다시 누르면 시스템을 따른다
+    const seg = document.createElement('div'); seg.className = 'seg hm-mode'; seg.setAttribute('role', 'group');
+    const drawSeg = () => {
+      const dk = hmTheme.dark(), auto = hmTheme.get() === 'auto';
+      seg.setAttribute('aria-label', tr('화면 색', 'Colours'));
+      seg.title = auto ? tr('시스템을 따름', 'Follows the system') : tr('켜진 쪽을 다시 누르면 시스템을 따름', 'Press the lit one again to follow the system');
+      seg.textContent = '';
+      for (const [k, ko, en] of [['light', '밝게', 'Light'], ['dark', '어둡게', 'Dark']]) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = tr(ko, en);
+        const on = (k === 'dark') === dk; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on);
+        b.onclick = () => hmTheme.set(on && !auto ? 'auto' : k); seg.append(b);
+      }
+    };
+    if (globalThis.hmTheme) { drawSeg(); addEventListener('hm-theme', drawSeg); addEventListener('hm-lang', drawSeg); foot.prepend(seg); }
     const k = document.createElement('kbd'); k.textContent = '⌘K'; k.title = tr('프로젝트와 화면 찾기', 'Find a project or a page'); k.onclick = () => palette(true);
     const fs = document.createElement('button'); fs.type = 'button'; fs.className = 'hm-fs'; fs.textContent = 'Aa';
     fs.title = tr('글자 크기', 'Text size'); fs.setAttribute('aria-label', fs.title); fs.onclick = () => sizeMenu(fs);
@@ -29,7 +44,7 @@
       rail.append(brand);
       // the version, right of the name / 이름 오른쪽에 버전
       const v = document.createElement('span'); v.className = 'ver'; brand.append(v);
-      fetch('/ping', { cache: 'no-store' }).then(r => r.text()).then(t => { const m = /(\d+\.\d+\.\d+)/.exec(t.split(' ').pop() || ''); v.textContent = m ? m[1] : ''; }).catch(() => {});
+      fetch('/ping', { cache: 'no-store' }).then(r => r.text()).then(t => { const m = /\s(\d+\.\d+\.\d+)(?:[.\s]|$)/.exec(t); v.textContent = m ? m[1] : ''; }).catch(() => {});
     }
     if (picker) rail.append(picker);
     // "my turn": what waits for the person, summed over every project; hidden at 0. Goes to the project that waited most
