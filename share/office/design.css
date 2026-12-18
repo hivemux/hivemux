@@ -286,7 +286,7 @@ html:lang(ko) .hm-dd-team::after { content: "팀"; } html:not(:lang(ko)) .hm-dd-
    transform 으로 키워서 확장의 페이지가 브라우저의 확대처럼 더 좁은 폭으로 배치된다 ── */
 html.hm-ext .hm-frame { grid-template-columns: calc(var(--rail) * var(--zoom, 1)) minmax(0, 1fr); min-height: 100vh; }
 html.hm-ext .rail { zoom: var(--zoom, 1); height: calc(100vh / var(--zoom, 1)); }
-html.hm-ext #frame { flex: none; width: calc(100% / var(--zoom, 1)); height: calc(100vh / var(--zoom, 1)); transform: scale(var(--zoom, 1)); transform-origin: 0 0; }
+html.hm-ext #frame { flex: none; width: calc(100% / var(--zoom, 1)); height: calc((100vh - var(--hdrh, 0px)) / var(--zoom, 1)); transform: scale(var(--zoom, 1)); transform-origin: 0 0; }
 html.hm-ext .content { overflow: hidden; height: 100vh; }
 
 /* ── text boxes: ours, not the system's: grow with the text (shell.js), no corner handle, no scrollbars until the cap, thin when there is one / 글상자: 시스템 것이 아니라 우리 것 ── */
@@ -335,13 +335,13 @@ html.hm-scrolled .hdr .tab { min-height: 30px; }
   .toprow .strip { flex: 1 1 auto; padding: 8px 12px 0; flex-wrap: wrap; justify-content: flex-start; }
   .aipanel { bottom: 66px; }
   html.hm-ext .hm-frame { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
-  html.hm-ext .rail { zoom: 1; height: 56px; }
-  html.hm-ext #frame { height: calc((100vh - 58px) / var(--zoom, 1)); }
-  html.hm-ext .content { height: calc(100vh - 58px); }
+  html.hm-ext .rail { zoom: 1; height: 64px; }
+  html.hm-ext #frame { height: calc((100vh - 140px - var(--hdrh, 0px)) / var(--zoom, 1)); }
+  html.hm-ext .content { height: calc(100vh - 140px); }
 }
 
 /* ── Theme A frame, sizes as in the canvas (docs/design/office-redesign-canvas ta.css): structure is one, skins only recolour ── */
-:root { --rail: 264px; --r1: 10px; --r2: 14px; --r3: 18px; --honey-ink: #1b1a17; }
+:root { --rail: 264px; --r1: 10px; --r2: 14px; --r3: 18px; --honey-ink: var(--honey-fg, #1b1a17); }
 .rail { padding: 16px 14px; gap: 14px; }
 .rail .brand { gap: 10px; padding: 2px 6px; font: 600 17px/1 var(--f-mono); letter-spacing: -.02em; }
 .rail .brand img { width: 28px; height: 28px; }
@@ -715,7 +715,7 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav > [
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .hm-turnbtn { width: auto; min-height: 36px; padding: 0 10px 0 4px; gap: 8px; }
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .hm-turnbtn .c { min-width: 28px; height: 28px; border-radius: 8px; font-size: 13px; }
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .hm-turnbtn .t span { display: none; }
-html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .hm-dd-btn { min-height: 40px; }
+html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .hm-dd-btn { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
 html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .navlabel { border-radius: 0; }
 /* print (PDF로 저장): the summary as plain dark text, bars and chips keep their colours / 인쇄: 요약은 평범한 글, 막대와 칩은 색 유지 */
 @media print {

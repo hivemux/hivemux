@@ -42,6 +42,7 @@ html[data-skin="g"][data-mode="dark"] { --bg: #141414; --panel: #1E1E1E; --soft:
   html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav { margin-left: 0; }
   html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav > * { padding: 0 8px; gap: 6px; }
   html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .navlabel { display: none; }
+  html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme { width: auto; }
 }
 html[data-skin="g"] { --on-wait: #FFFFFF; }
 html[data-skin="g"][data-mode="dark"] { --on-wait: #111111; }
@@ -68,6 +69,12 @@ html[data-skin="g"][data-mode="light"] .dpill.fail { color: #B3261E; }
 }
 @media (min-width: 768px) {
   html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .hm-frame { min-height: 0; }
-  html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) #frame { height: calc((100vh - var(--topbar)) / var(--zoom, 1)); }
+  html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) #frame { height: calc((100vh - var(--topbar) - var(--hdrh, 0px)) / var(--zoom, 1)); }
   html.hm-ext:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .content { height: calc(100vh - var(--topbar)); }
+}
+/* print (PDF로 저장): every skin and mode prints as paper and ink (A light, white page, no filled buttons): Chrome drops
+   backgrounds, so light text would vanish / 인쇄: 모든 테마가 종이와 잉크로. 배경은 인쇄되지 않아 밝은 글자가 사라지므로 */
+@media print {
+  html { --bg: #FFFFFF !important; --panel: #FFFFFF !important; --soft: #F1EEE6 !important; --soft2: #E7E3D8 !important; --hover: #E7E3D8 !important; --line: rgba(27,26,23,.14) !important; --line2: rgba(27,26,23,.14) !important; --edge: rgba(27,26,23,.24) !important; --fg: #1B1A17 !important; --fg2: #4A473F !important; --muted: #5A564D !important; --accent: #1F5FD6 !important; --run: #1F5FD6 !important; --run-solid: #1F5FD6 !important; --run-fg: #1F4FB0 !important; --run-bg: #E8EFFD !important; --wait: #F2B632 !important; --wait-fg: #7A4F00 !important; --wait-bg: #FFF3D6 !important; --done: #11794F !important; --done-fg: #0E6B46 !important; --done-bg: #E3F4EC !important; --alert: #B3321C !important; --over: #B3321C !important; --honey: #F2B632 !important; --near: #F2B632 !important; --honey-fg: #1B1A17 !important; --sleep: #5A564D !important; --code-bg: #F1EEE6 !important; --code-fg: #1B1A17 !important; --btn: transparent !important; --btn-fg: #1B1A17 !important; --on-wait: #1B1A17 !important; color-scheme: light; }
+  .btn.primary, .list .item .acts .btn.primary { background: none; color: var(--fg); border-color: var(--edge); }
 }
