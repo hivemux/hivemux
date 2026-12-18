@@ -31,6 +31,7 @@ Environment (from bin/hivemux-claude) / 환경 (bin/hivemux-claude 가 준다):
 """
 import base64, glob, json, os, re, shutil, subprocess, sys, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
+import hivemux_credit         # an API key's ledger: spent, ran out, recharged / API 키 장부: 쓴 돈, 소진, 충전
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
@@ -630,82 +631,9 @@ def diet_plan(pane, sid):
 
 # ── cost / 비용 ──
 
-COSTS = os.path.join(DATA, "sdk", "cost")
-_key_total = {}
-
-
-def add_cost(acc, cost, sid):
-    """Each answer's cost into the key's ledger, shared by every pane on it (<acc>.tsv: epoch, USD, conversation)
-    답마다의 비용을 그 키의 장부에 적는다. 그 키로 도는 모든 칸이 함께 쓴다 (<acc>.tsv: 시각, 달러, 대화)"""
-    if not acc or cost <= 0:
-        return
-    try:
-        os.makedirs(COSTS, exist_ok=True)
-        with open(os.path.join(COSTS, f"{acc}.tsv"), "a") as f:
-            f.write(f"{int(time.time())}\t{cost:.6f}\t{sid or '-'}\n")
-    except OSError:
-        pass
-
-
-def reset_cost(acc):
-    """The key's credit ran out: its count starts again from 0 (a "reset" line), so what it shows is what was spent
-    since it was topped up. Once per running out: not again while the last line is a reset"""
-    if not acc:
-        return
-    path = os.path.join(COSTS, f"{acc}.tsv")
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 200))
-            if (f.read().decode(errors="replace").strip().splitlines() or [""])[-1].split("\t")[1:2] == ["reset"]:
-                return
-    except OSError:
-        pass
-    try:
-        os.makedirs(COSTS, exist_ok=True)
-        with open(path, "a") as f:
-            f.write(f"{int(time.time())}\treset\t-\n")
-    except OSError:
-        pass
-
-
-_key_since = {}
-
-
-def key_total(acc):
-    """All the key's API terminals spent since its credit last ran out, or since its ledger began (read again only
-    when it changed, at most every 2s); when it ran out is in _key_since"""
-    if not acc:
-        return None
-    now = time.time()
-    at, sig, total = _key_total.get(acc, (0.0, None, None))
-    if now - at < 2:
-        return total
-    path = os.path.join(COSTS, f"{acc}.tsv")
-    try:
-        st_ = os.stat(path)
-        new = (st_.st_size, st_.st_mtime)
-    except OSError:
-        _key_total[acc] = (now, None, None)
-        return None
-    if new != sig:
-        total, since = 0.0, None
-        try:
-            with open(path) as f:
-                for ln in f:
-                    parts = ln.split("\t")
-                    if parts[1:2] == ["reset"]:
-                        total, since = 0.0, int(parts[0]) if parts[0].isdigit() else None
-                        continue
-                    try:
-                        total += float(parts[1])
-                    except (IndexError, ValueError):
-                        pass
-        except OSError:
-            pass
-        _key_since[acc] = since
-    _key_total[acc] = (now, new, total)
-    return total
+# each key's ledger, shared by every pane on it and the account screen (bin/hivemux_credit.py)
+# 키마다의 장부. 그 키로 도는 모든 칸과 계정 화면이 함께 쓴다 (bin/hivemux_credit.py)
+add_cost, reset_cost = hivemux_credit.add, hivemux_credit.ran_out
 
 
 def usage_tokens(u):
@@ -2321,12 +2249,9 @@ async def run(argv):
             # only what this computer's API terminals spent with the key: other computers and programs on it are
             # not in it, so it says where / 이 컴퓨터의 API 터미널들이 그 키로 쓴 것만이다: 다른 컴퓨터나 프로그램에서
             # 쓴 것은 빠지니 어디서 쓴 것인지 적는다
-            all_ = key_total(key)
-            if all_ is not None:
-                since = _key_since.get(key)
-                when = time.strftime("%m-%d", time.localtime(since)) if since else ""
-                parts.append(f"{GRAY}{key} " + (tr(f"이 컴퓨터에서 {when} 크레딧 소진 뒤", f"on this computer since credit ran out {when}")
-                                                 if since else tr("이 컴퓨터에서", "on this computer")) + f" ${all_:.2f}")
+            credit = hivemux_credit.words(key, tr) if key else ""
+            if credit:
+                parts.append(f"{GRAY}{key} · {credit}")
             if st["busy"]:
                 parts.append(f"{GRAY}esc to interrupt")
             s = f"{GRAY} · ".join(parts)
