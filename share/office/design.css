@@ -558,3 +558,9 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .shh #rgo { order: 10; } .shh #rstop, .shh #rstart { order: 11; }
 .shh #rgo, .shh #rstop, .shh #rstart { min-height: 36px; }
 .shh::after { content: ""; order: 9; flex: 0 0 100%; height: 0; }
+/* the drawer's tabs: one part at a time (TA4) / 서랍의 탭: 한 부분씩 */
+.sheet3 > .dtabs { display: flex; width: max-content; margin: 0 22px 4px; }
+.sheet3 > .dtabs > * { flex: none; min-height: 34px; padding: 0 14px; font: 600 13px/1 var(--f-body); }
+.sheet3[data-tab="basic"] > [data-sec]:not([data-sec="basic"]), .sheet3[data-tab="model"] > [data-sec]:not([data-sec="model"]), .sheet3[data-tab="prompt"] > [data-sec]:not([data-sec="prompt"]) { display: none; }
+.sheet3 > [data-sec] { border-top: 0; }
+.sheet3 > [data-sec="basic"] > h3:first-child { display: none; }

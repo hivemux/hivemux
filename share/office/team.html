@@ -690,7 +690,7 @@ try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-tea
 const picked = hmProject.get();   // the project picked on any office page / 어느 사무실 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(oldTab(location.hash.slice(1))) ? oldTab(location.hash.slice(1)) : TABS.includes(oldTab(last.tab)) ? oldTab(last.tab) : 'status',
-  sel: '', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
+  sel: '', dtab: 'basic', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
 try {
   const cached = JSON.parse(localStorage.getItem('hm-projects') || '[]'), sel0 = document.getElementById('project');
@@ -1808,11 +1808,13 @@ function drawDetail() {
   if (!r.uses) r.uses = { advisor: r.advisor, subagents: r.subagents };
   const seg = (key, list, cur, label) => `<div class="seg wrap" role="group" aria-label="${esc(label)}">${list.map(([v, ko, en]) => `<button type="button" data-${key}="${v}" aria-pressed="${v === cur}">${en === undefined ? ko : tr(ko, en)}</button>`).join('')}</div>`;
   const k = kOf(r);
-  // three columns: the role and how it works, its model, its prompt / 세 칸: 역할과 일하는 방식, 모델, 지시문
+  // three parts, one shown at a time by the tabs under the head (TA4): how it works, its model, its prompt / 세 부분, 머리 밑 탭으로 하나씩: 일하는 방식, 모델, 지시문
+  box.dataset.tab = S.dtab;
   box.innerHTML = `<div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span><span class="saved" id="saved" aria-live="polite"></span>
       ${r.pane ? `<button class="btn small" type="button" id="rgo">${tr('창으로 이동', 'Go to window')}</button>` : ''}
       ${r.running ? `<button class="btn small" type="button" id="rstop">${tr('끄기', 'Stop')}</button>` : `<button class="btn small primary" type="button" id="rstart">▶ ${tr('시작', 'Start')}</button>`}<button class="btn small sq" type="button" data-act="dclose" aria-label="${tr('서랍 닫기', 'Close the drawer')}">✕</button></div>
-  <div>
+  <nav class="seg dtabs" role="tablist" aria-label="${tr('역할 설정', 'Role settings')}">${[['basic', '기본', 'Basics'], ['model', '모델', 'Model'], ['prompt', '지시문', 'Prompt']].map(([k, ko, en]) => `<button type="button" role="tab" data-act="dtab" data-k="${k}" aria-selected="${S.dtab === k}" aria-pressed="${S.dtab === k}">${tr(ko, en)}</button>`).join('')}</nav>
+  <div data-sec="basic">
     <h3>${tr('기본', 'Basics')}</h3>
     <div class="subline"><span title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}">${tr('세션 이름', 'Session name')} <code>${esc(r.session)}</code></span><span class="grow"></span>
       <span class="mv">${tr(`순서 ${at + 1} / ${flow.length}`, `${at + 1} of ${flow.length}`)}<button class="btn small sq" type="button" data-act="move" data-d="-1" ${at > 0 ? '' : 'disabled'} aria-label="${tr('앞으로', 'Earlier')}">←</button><button class="btn small sq" type="button" data-act="move" data-d="1" ${at < flow.length - 1 ? '' : 'disabled'} aria-label="${tr('뒤로', 'Later')}">→</button></span></div>
@@ -1835,7 +1837,7 @@ function drawDetail() {
       </div>
     </div>
   </div>
-  <div>
+  <div data-sec="model">
     <h3>${tr('모델', 'Model')}${r.level ? '' : `<span class="chip lead">${tr('직접 설정', 'Custom')}</span>`}</h3>
       <div class="handbody">
         <div class="field">${tr('역할 종류 (수준의 뜻이 달라집니다)', 'Kind (what each level means)')}${seg('kind', KINDS, r.kind, tr('역할 종류', 'Kind'))}</div>
@@ -1850,7 +1852,7 @@ function drawDetail() {
       </div>
     <div class="acts" style="margin-top:auto"><button class="btn danger" type="button" id="rdel">${tr('역할 삭제', 'Delete role')}</button></div>
   </div>
-  <div>
+  <div data-sec="prompt">
     <div class="grp">
       <div class="gh"><div class="ptabs" role="tablist" aria-label="${tr('지시문', 'Prompt')}"><button type="button" role="tab" id="tmine" aria-selected="${S.ptab === 'mine'}">${tr('지시문', 'Prompt')}</button><button type="button" role="tab" id="tfull" aria-selected="${S.ptab === 'full'}">${tr('최종 미리보기', 'Final preview')}</button></div><code class="muted">${esc(r.file || '')}</code></div>
     </div>
@@ -2145,6 +2147,7 @@ const ACT = {
   move: b => { const ids = flowOf(team()).map(r => r.id), i = ids.indexOf(S.sel), j = i + +b.dataset.d; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); },
   goto: b => post('/goto', S.ssh ? { pane: b.dataset.pane, ssh: S.ssh } : { pane: b.dataset.pane }),
   tlater: () => turnStep(1),
+  dtab: b => { S.dtab = b.dataset.k; const d = $('#detail'); d.dataset.tab = S.dtab; d.querySelectorAll('[data-act=dtab]').forEach(x => { const on = x.dataset.k === S.dtab; x.setAttribute('aria-selected', on); x.setAttribute('aria-pressed', on); }); },
   tkind: b => { S.tkind = b.dataset.k; S.bqKey = null; turnLive(team()); },
   tsel: b => { S.tsel = b.dataset.id; S.bqKey = null; turnLive(team()); },
   qsend: b => sendAnswers([+b.dataset.q]),
