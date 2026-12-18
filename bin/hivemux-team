@@ -540,7 +540,7 @@ def toml_dumps(d):
         if isinstance(v, list) and v and isinstance(v[0], dict):
             for t in v:
                 out += ["", f"[[{_toml_key(k)}]]"] + [f"{_toml_key(a)} = {_toml_value(b)}" for a, b in t.items()]
-    return "\n".join(out) + "\n"
+    return "\n".join(out).lstrip("\n") + "\n"
 
 
 # Tools a role does without. Every request carries the description of every tool: a role that had just started
