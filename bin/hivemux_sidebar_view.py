@@ -2458,7 +2458,10 @@ def main():
         """Polls every second, or at once when asked (a wake, a click), and wakes the loop to draw
         매초, 또는 부르면 바로 (깨움, 클릭) 읽고, 그리라고 루프를 깨운다"""
         while True:
-            want.wait(1.0)
+            # every second while a Claude runs or waits; every 3 s when all rest (a hook's wake still comes at once):
+            # each poll is a list-panes -a of every pane with 37 fields, the server's biggest steady cost after the status line
+            busy = any(p.get("@claude_state") in ("run", "wait") for p in PANES)
+            want.wait(1.0 if busy else 3.0)
             want.clear()
             try:
                 got = poll_once(scrolled)

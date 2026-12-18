@@ -135,7 +135,7 @@ detached="$(t list-sessions -F '#{session_attached} #{session_last_attached} #{s
 # 다른 Mac 에서 (ssh, hivemux connect): 이 터미널을 원격으로 표시한다 (상태줄에 호스트 이름)
 if [ -n "$HIVEMUX_REMOTE" ] || [ -n "$SSH_CONNECTION" ]; then
   me="$(tty 2>/dev/null)"
-  [ -n "$me" ] && t set -g @hivemux-remote-clients "$(t show -gqv @hivemux-remote-clients | tr ' ' '\n' | grep -vxF "$me" | tr '\n' ' ') $me "
+  [ -n "$me" ] && t set -g @hivemux-remote-clients "$(t show -gqv @hivemux-remote-clients | tr ' ' '\n' | grep -vxF "$me" | tr '\n' ' ') $me "; t refresh-client -S 2>/dev/null
   # which Mac it is ("<client> <Mac>" per line; hivemux connect passes HIVEMUX_FROM), for bin/hivemux-open-ui
   # 어느 Mac 인지 (한 줄에 "<화면> <Mac>". hivemux connect 가 HIVEMUX_FROM 을 넘긴다). bin/hivemux-open-ui 용
   # (only screens still attached: a missed detach leaves its line behind / 아직 붙은 화면만: 놓친 분리는 줄을 남긴다)
@@ -159,7 +159,7 @@ else
   # 이 Mac 의 터미널이 분리를 놓친 원격 화면의 이름을 물려받을 수 있다: 원격이 아니다
   me="$(tty 2>/dev/null)"
   case "$(t show -gqv @hivemux-remote-clients)" in
-    *"$me"*) [ -n "$me" ] && t set -g @hivemux-remote-clients " $(t show -gqv @hivemux-remote-clients | tr ' ' '\n' | grep -v '^$' | grep -vxF "$me" | tr '\n' ' ')" ;;
+    *"$me"*) [ -n "$me" ] && t set -g @hivemux-remote-clients " $(t show -gqv @hivemux-remote-clients | tr ' ' '\n' | grep -v '^$' | grep -vxF "$me" | tr '\n' ' ')"; t refresh-client -S 2>/dev/null ;;
   esac
 fi
 # the screens now attached, from their processes: this one, and one whose detach was missed / 지금 붙은 화면을 프로세스로: 이 화면과, 분리를 놓친 화면

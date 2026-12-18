@@ -256,7 +256,7 @@ case "$1" in
     if [ -n "${cur// /}" ]; then
       live="$("$TMUX_BIN" list-clients -F '#{client_name}' | grep -vxF "$2")"
       keep=""; [ -n "$live" ] && keep="$(printf '%s\n' $cur | grep -xF "$live" | tr '\n' ' ')"
-      "$TMUX_BIN" set -g @hivemux-remote-clients " $keep"
+      "$TMUX_BIN" set -g @hivemux-remote-clients " $keep"; "$TMUX_BIN" refresh-client -S 2>/dev/null
     fi
     ;;
   --list)

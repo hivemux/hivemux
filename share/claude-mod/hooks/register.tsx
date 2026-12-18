@@ -126,7 +126,7 @@ export const register: Register = on => {
     w = await where($)
     if (!w.id) return r
     await $.process.run(['mkdir', '-p', w.limits.replace(/\/[^/]+$/, ''), w.inbox.replace(/\/[^/]+$/, '')]).catch(() => undefined)
-    await tmux($, ['set', '-p', '-t', w.id, '@hivemux-mod', '1', ';', 'set', '-p', '-t', w.id, '@hivemux-mod-account', w.account])
+    await tmux($, ['set', '-p', '-t', w.id, '@hivemux-mod', '1', ';', 'set', '-p', '-t', w.id, '@hivemux-mod-account', w.account, ';', 'refresh-client', '-S'])
     const u = await $.session.usage()
     await measure($, w, u.context, u.rateLimits)
     await look($, w)

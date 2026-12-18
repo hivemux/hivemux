@@ -124,7 +124,7 @@ def sync():
     want_clients = " " + " ".join(sorted(remote)) + " " if remote else ""
     want_from = "\n".join(f"{c} {m}" for c, m in keep)
     if tmux("show", "-gqv", "@hivemux-remote-clients").strip() != want_clients.strip():
-        tmux("set", "-g", "@hivemux-remote-clients", want_clients)
+        tmux("set", "-g", "@hivemux-remote-clients", want_clients, ";", "refresh-client", "-S")
     if tmux("show", "-gqv", "@hivemux-remote-from").strip() != want_from.strip():
         tmux("set", "-g", "@hivemux-remote-from", want_from)
     return remote
