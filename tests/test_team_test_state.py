@@ -15,11 +15,16 @@ case "$*" in
     '  101 /usr/bin/python3 -m unittest discover -s tests -t .' \
     '  102 node server.js' \
     '  103 npm test' \
-    '  104 /bin/zsh -c cd x && npm run test:e2e' ;;
-  *-wwE*) printf '%s\n' \
-    '/usr/bin/python3 -m unittest discover PATH=/bin TMUX_PANE=%1 HOME=/h' \
-    'npm test TMUX_PANE=%3' \
-    '/bin/zsh -c cd x && npm run test:e2e TMUX_PANE=%4' ;;
+    '  104 /bin/zsh -c cd x && npm run test:e2e' \
+    '  105 npx jest --watch' \
+    '  106 npx vitest watch' ;;
+  *-wwE*) for pid in $(echo "$5" | tr ',' ' '); do case $pid in
+      101) echo '/usr/bin/python3 -m unittest discover PATH=/bin TMUX_PANE=%1 HOME=/h' ;;
+      103) echo 'npm test TMUX_PANE=%3' ;;
+      104) echo '/bin/zsh -c cd x && npm run test:e2e TMUX_PANE=%4' ;;
+      105) echo 'npx jest --watch TMUX_PANE=%5' ;;
+      106) echo 'npx vitest watch TMUX_PANE=%2' ;;
+    esac; done ;;
 esac
 """
 

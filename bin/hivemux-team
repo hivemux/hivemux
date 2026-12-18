@@ -1317,17 +1317,6 @@ def testing(rows):
         if p["pane"] in on:
             p["state"] = "test"
     return rows
-    try:
-        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
-        pids = [l.split(None, 1)[0] for l in ps.splitlines() if len(l.split(None, 1)) == 2 and TEST_CMD.search(l.split(None, 1)[1])]
-        env = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", ",".join(pids)], capture_output=True, text=True, timeout=5).stdout if pids else ""
-    except (OSError, subprocess.SubprocessError):
-        return rows
-    on = set(re.findall(r"(?:^|\s)TMUX_PANE=(%\d+)(?=\s|$)", env, re.M)) & idle
-    for p in rows:
-        if p["pane"] in on:
-            p["state"] = "test"
-    return rows
 
 
 def quiet_env(**extra):
