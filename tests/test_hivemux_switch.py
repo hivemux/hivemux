@@ -23,7 +23,9 @@ class HivemuxSwitch(unittest.TestCase):
     def attach(self, sess, rows, cols):
         m, sl = pty.openpty()
         fcntl.ioctl(sl, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        p = subprocess.Popen(["tmux", "attach", "-t", sess], env=self.env, stdin=sl, stdout=sl, stderr=sl, start_new_session=True)
+        # one TERM wherever it runs (env -i has none, and tmux will not attach without one)
+        p = subprocess.Popen(["tmux", "attach", "-t", sess], env={**self.env, "TERM": "xterm-256color"}, stdin=sl, stdout=sl, stderr=sl,
+                             start_new_session=True)
         self.addCleanup(p.kill)
         self.ptys.append(m)
         return len(self.ptys) - 1
@@ -62,8 +64,11 @@ class HivemuxSwitch(unittest.TestCase):
         for i in range(6):
             subprocess.run([SW, "-c", big, "B" if i % 2 == 0 else "A"], env=self.env)
             buf += self.drain(0.5, big_i)
-        offs = collections.Counter(len(m.group(1)) for m in re.finditer(r"( +)\x1b\[CRRRR", buf.decode("latin1")))
-        self.assertEqual(list(offs), [28], offs)        # 28 blanks + SSSS = the 32-wide sidebar, every time
+        # the columns the cursor moves before the main pane's RRRR: blanks, or (TERM=xterm-*) an erase plus one move
+        def travel(gap):
+            return gap.count(" ") + sum(int(n or 1) for n in re.findall(r"\x1b\[(\d*)C", gap))
+        offs = collections.Counter(travel(m.group(1)) for m in re.finditer(r"((?: |\x1b\[\d*[XC])+)RRRR", buf.decode("latin1")))
+        self.assertEqual(list(offs), [29], offs)        # SSSS + 28 blanks + the border = the 32-wide sidebar, every time
         self.assertEqual(self.t("display", "-p", "-t", "B:0", "#{window_width}").strip(), "120")
 
     def test_session_id_target_and_menu_rebind(self):

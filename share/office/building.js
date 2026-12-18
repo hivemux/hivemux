@@ -1192,7 +1192,7 @@ function drawBoard(c, w, h, room) {
   });
 }
 const roleName = s => String(s.label || s.role || s.name || '').replace('★ ', '');
-const stateWord = st => ({ run: tr('일함', 'working'), wait: tr('기다림', 'waiting'), shell: tr('셸 기다림', 'on a shell'), done: tr('끝남', 'done'), home: tr('퇴근', 'home') }[st] || tr('쉼', 'resting'));
+const stateWord = st => ({ run: tr('일함', 'working'), wait: tr('기다림', 'waiting'), shell: tr('셸 기다림', 'on a shell'), test: tr('테스트 기다림', 'on a test'), done: tr('끝남', 'done'), home: tr('퇴근', 'home') }[st] || tr('쉼', 'resting'));
 const escape = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
 // ── home: the Hive Residence across the plaza, a honeycomb of flats, one per bee ─────────────────────────

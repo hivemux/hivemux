@@ -47,6 +47,7 @@ import hivemux_i18n          # the screen's language, one place for every helper
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
 from hivemux_type import send   # the one way keys go into a pane
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
+import hivemux_testing       # panes a test still runs for (state "test")
 
 # a plain PATH (hivemux connect's window: /usr/bin:/bin) lacks /usr/sbin (lsof) and Homebrew: the office stopped there without a word
 os.environ["PATH"] = os.pathsep.join(dict.fromkeys(os.environ.get("PATH", "").split(os.pathsep) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/sbin", "/sbin"]))
@@ -337,6 +338,7 @@ def snapshot():
         p["bee"] = ids.get(p["pane_id"], p["session_name"] + "/claude")
     honey = tmux("show", "-gqv", "@hivemux-honey").split()
     today = time.strftime("%Y-%m-%d")
+    testing = hivemux_testing.panes_testing(p["pane_id"] for p in items if look(p) in ("idle", "done", "shell"))
     out = {
         "host": display_name(), "lang": lang(), "now": int(time.time()),
         "honey": int(honey[1]) if len(honey) == 2 and honey[0] == today and honey[1].isdigit() else 0,
@@ -348,7 +350,7 @@ def snapshot():
             # a team role: its role, team, place in the flow and diet line (the office seats a team together)
             # 팀 역할: 역할, 팀, 흐름 순서, 다이어트 기준 (사무실은 팀을 모아 앉힌다)
             **team_of(p),
-            "state": look(p), "at": int(p["@claude_state_at"]) if p["@claude_state_at"].isdigit() else 0,
+            "state": "test" if p["pane_id"] in testing else look(p), "at": int(p["@claude_state_at"]) if p["@claude_state_at"].isdigit() else 0,
             "agents": int(p["@claude_agents"]) if p["@claude_agents"].isdigit() else 0,
             "plan": bool(p["@claude_plan"]), "bee": p["bee"],
             "files": len([f for f in p["@claude_touched"].split(RS) if f]),
