@@ -1065,7 +1065,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(403, "{}")
         path = self.path.split("?", 1)[0]
         if path == "/ping":       # with where its files are: a server left from before an upgrade has none
-            return self.send(200, f"hivemux-office {SHARE} {STAMP}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
+            return self.send(200, f"hivemux-office {SHARE} {STAMP} id={mac_id()}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
         # the API (it runs tmux and ssh, consumes the page to go to, writes the artifacts' copies): only for
         # trusted() / API (tmux 와 ssh 를 돌리고, 갈 페이지를 가져가고, 아티팩트 사본을 쓴다): trusted() 만
         if path == "/alive":      # for hivemux-office itself: is a page open, and has it taken the page asked of it / 열린 페이지가 있나, 요청한 페이지를 가져갔나
@@ -1646,9 +1646,17 @@ def team_post(action, req):
     return {"ok": ok, "say": msg if isinstance(msg, str) else "", "id": msg if action in ("role/add", "assist/role") and ok else None}
 
 
+def mac_id(s=None):
+    """Who this computer's office is, from its secret (made before a server answers): another Mac's server forwarded
+    here by hivemux-ports answers with its own / 이 컴퓨터 사무실의 표, 비밀에서: hivemux-ports 로 이어진 다른 Mac 서버는 제 것을 답한다"""
+    s = secret() if s is None else s
+    return hashlib.sha256(("hivemux-office " + s).encode()).hexdigest()[:16] if s else ""
+
+
 def ping(port):
     """"ours" when our server answers on port, "old" when one of another install (one left running from
-    before an upgrade: brew removed its files, so its page no longer loads), else None
+    before an upgrade: brew removed its files, so its page no longer loads), "other" when another computer's
+    (forwarded by hivemux-ports: never ours, never stopped), else None
     port 에서 우리 서버가 답하면 "ours", 다른 설치본 서버면 (업그레이드 전부터 돌던 것: brew 가 파일을 지워
     페이지가 안 열린다) "old", 아니면 None"""
     try:
@@ -1658,11 +1666,15 @@ def ping(port):
         return None
     if not body.startswith("hivemux-office"):
         return None
-    return "ours" if body == f"hivemux-office {SHARE} {STAMP}" else "old"
+    m = re.search(r" id=([0-9a-f]*)$", body)
+    if m and m.group(1) != mac_id():
+        return "other"
+    return "ours" if body == f"hivemux-office {SHARE} {STAMP} id={mac_id()}" else "old"
 
 
 def stop_old(port):
-    """Stop the server of another install listening on port / port 에서 듣는 다른 설치본 서버를 끈다"""
+    """Stop the server of another install listening on port; only an office server, not the ssh forwarding another
+    Mac's (an older one answers with no id) / port 에서 듣는 다른 설치본 서버를 끈다. 사무실 서버만, 다른 Mac 것을 잇는 ssh 는 아니다"""
     lsof = shutil.which("lsof") or next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if os.path.exists(p)), "")
     try:
         if lsof:
@@ -1672,6 +1684,8 @@ def stop_old(port):
     except OSError:
         pids = []
     for pid in pids:
+        if "hivemux-office" not in subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout:
+            continue
         try:
             os.kill(int(pid), signal.SIGTERM)
         except (OSError, ValueError):
@@ -2233,7 +2247,7 @@ def main(argv):
             port = int(open(PORT_FILE).read())
         except (OSError, ValueError):
             port = None
-        if port and ping(port):
+        if port and ping(port) in ("ours", "old"):
             stop_old(port)
             start_server()
     elif argv[:1] == ["--build"]:
