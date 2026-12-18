@@ -179,12 +179,13 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 .goal:not(:focus-within):not(:hover) .starters { display: none; }
 .starters button { border: 1px solid var(--line); background: var(--soft); color: var(--fg2); border-radius: 999px; padding: 0 12px; font-size: 12px; font-weight: 600; min-height: 40px; text-align: left; }
 .starters button:hover { border-color: var(--edge); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; } .pair:has(#p-watch[hidden]) { grid-template-columns: minmax(0, 1fr); } @media (max-width: 900px) { .pair { grid-template-columns: minmax(0, 1fr); } }
 .flowcard { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .ch { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .ch b { font-size: 15px; } .ch span { font-size: 13px; color: var(--muted); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 760px) { .steps { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); } }
 .steps li { display: flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; text-align: center; padding: 6px; border-radius: 12px; font-size: 13px; line-height: 1.25; font-weight: 700; background: var(--soft2); color: var(--muted); overflow-wrap: break-word; min-width: 0; }
-.steps li.run { background: var(--run-solid); color: #fff; }
+.steps li.run { background: var(--run-bg); color: var(--run-fg); }
 .steps li.done { background: var(--done-bg); color: var(--done-fg); }
 .steps li.wait { background: var(--wait-bg); color: var(--wait-fg); box-shadow: inset 0 0 0 2px var(--wait); }
 .steps li.off { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
@@ -1209,10 +1210,10 @@ function renderProgress(m) {
   const t = team(), lead = leadOf(t);
   m.className = 'cols prog';
   m.innerHTML = `
-    <div class="nums" id="p-nums" role="group" aria-label="${tr('역할 상태', 'Role states')}"></div>
     <section class="col" aria-labelledby="h-goal"><h2 class="sec" id="h-goal">${lead ? tr(`리드(${esc(lead.name)})에게 목표`, `A goal for the lead (${esc(lead.name)})`) : tr('목표', 'Goal')}<em>${tr('리드가 계획해 역할에게 나눕니다', 'The lead plans it and assigns the work')}</em></h2>${goalCard(t)}</section>
+    <div class="nums" id="p-nums" role="group" aria-label="${tr('역할 상태', 'Role states')}"></div>
     <section class="col" aria-labelledby="h-roles"><h2 class="sec" id="h-roles">${tr('역할', 'Roles')}<em>${tr('기다리는 역할이 먼저 · 누르면 구성에서 열림', 'Waiting first · click a row to open it in Setup')}</em></h2><div class="card tblwrap" id="p-roles"></div></section>
-    <div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div><div class="card flowcard" id="p-wt" hidden></div>
+    <div class="pair"><div class="card flowcard" id="p-flow" aria-live="off"></div><div class="card flowcard" id="p-watch" hidden></div></div><div class="card flowcard" id="p-wt" hidden></div>
     <section class="col" id="p-tidy" aria-labelledby="h-tidy" hidden><h2 class="sec" id="h-tidy">${tr('정리할 것', 'To tidy')}<em>${tr('급하지 않은 관리', 'Not urgent')}</em></h2><div class="stack" id="p-tidyb"></div></section>`;
   bindGoal();
 }
@@ -1315,7 +1316,7 @@ function progFlow(t) {
     <li class="${step === 1 ? 'now' : 'ok'}"><b>${step === 1 ? 1 : '✓'}</b><div><b>${waiting ? tr('폴더 확인', 'Trust the folder') : tr('팀 시작', 'Start the team')}</b><span>${waiting ? tr('처음 여는 폴더라 역할이 이 폴더를 신뢰할지 묻습니다. 내 차례 탭에서 확인하십시오.', 'The folder is new to the roles, so they ask whether to trust it; confirm it on the My turn tab.') : tr('팀을 시작하면 역할마다 창이 열립니다.', 'Starting the team opens a window per role.')}</span></div></li>
     <li class="${step === 2 ? 'now' : ''}"><b>2</b><div><b>${lead ? tr(`리드(${esc(lead.name)})에게 목표 전달`, `Give the lead (${esc(lead.name)}) a goal`) : tr('리드에게 목표 전달', 'Give the lead a goal')}</b><span>${tr('리드가 계획을 세우고 업무를 나누어 팀원에게 배분합니다. 다른 역할에게 따로 지시할 필요는 없으며, 필요하면 각 역할의 창에 직접 지시할 수도 있습니다.', 'The lead plans the work and assigns it; there is no need to instruct each role separately. You may still address any role in its window.')}</span></div></li>
     <li><b>3</b><div><b>${tr('진행 확인', 'Monitoring')}</b><span>${tr('업무가 전달되면 이 목록과 사이드바의 ✉ 줄에 기록되고, 벌 사무실에 편지가 날아갑니다. 역할이 질문하면 내 차례 탭에 표시됩니다. 대화가 커지면 자동으로 다이어트합니다.', 'Hand-offs are listed here and as a ✉ line in the sidebar, and a letter flies in the bee office. A role with a question shows on the My turn tab. Large conversations are reduced automatically.')}</span></div></li></ol>`;
-  return `<div class="ch"><b>${tr('일의 흐름', 'Flow of work')}</b><span>${tr('지금 일이 있는 곳', 'Where the work is now')}</span></div>
+  return `<div class="ch"><b>${tr('오가는 일', 'Hand-offs')}</b><span>${tr('지금 일이 있는 곳', 'Where the work is now')}</span></div>
     ${roles.length ? `<ol class="steps" style="--n:${Math.min(roles.length, 8)}">${roles.map(r => `<li class="${kOf(r)}" title="${esc(r.name)} · ${tr(...STATE[kOf(r)])}">${esc(r.name)}${mark(r)}<span class="sr"> · ${tr(...STATE[kOf(r)])}</span></li>`).join('')}</ol>` : ''}
     ${hand.length ? `<ol class="handoffs" aria-label="${tr('최근 업무 전달', 'Recent hand-offs')}">${hand.slice(0, 6).map(li).join('')}</ol>
       ${hand.length > 6 ? `<details class="more"><summary>${tr(`이전 업무 전달 ${hand.length - 6}건`, `${hand.length - 6} earlier hand-offs`)}</summary><ol class="handoffs">${hand.slice(6).map(li).join('')}</ol></details>` : ''}` : guide}`;
