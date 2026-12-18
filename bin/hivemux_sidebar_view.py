@@ -2607,10 +2607,10 @@ def main():
             NOW_T = time.time()
             # Spinner for running windows in the top status line (driven by the visible sidebar)
             # 맨 위 창 목록의 작업 중 스피너 (보이는 사이드바 하나가 맡는다)
-            # 2 steps/s: each one is a tmux call and draws the whole status line again
-            # 초당 2번: 한 번마다 tmux 를 부르고 상태줄 전체를 다시 그린다
+            # 1 step/s: each one is a tmux call and draws the whole status line again
+            # 초당 1번: 한 번마다 tmux 를 부르고 상태줄 전체를 다시 그린다
             if visible:
-                spin = SPIN[int(NOW_T * 2) % len(SPIN)] if animating and not REMOTE_ON and any(look_of(p) == "run" for p in items) else ""
+                spin = SPIN[int(NOW_T) % len(SPIN)] if animating and not REMOTE_ON and any(look_of(p) == "run" for p in items) else ""
                 if spin != last_spin:
                     later.put(lambda spin=spin: tmux("set", *(("-g", "@claude_spin", spin) if spin else ("-gu", "@claude_spin"))))
                     last_spin = spin

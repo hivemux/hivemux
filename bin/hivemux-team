@@ -78,6 +78,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
 from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
+import hivemux_records       # role records in SQLite (ref add/search/show/export)
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
 
@@ -1148,7 +1149,7 @@ def build_prompt(session, folder, team, role):
     lines += ["", "## Notes",
               f"Keep {notes_path(folder, role['id'])} current and within {role['diet']['notes']} letters. Use these four headings, in this order, with no time or comment added: "
               "'## Now' (its first line a one-line summary), '## Next', '## Decisions', '## Key files'. Other sections go below them. The team page shows the first two.",
-              f"Update it after each piece of work. Records of finished work and the reasons of past decisions go to {ref_path(folder, role['id'])}, looked up when needed. Make no copies of the notes.",
+              f"Update it after each piece of work. Records of finished work and the reasons of past decisions go to the records database: {ref_how(role['id'])} Look them up when needed: {REF_FIND}. Make no copies of the notes.",
               "When the conversation is cleared (a fresh start), go on from these notes.",
               "When you wait on a teammate (an answer, a review, a commit), send the request first, then add under '## Now' a line "
               "'Waiting: <their role id> — <what> (since HH:MM)'; delete it when it comes. hivemux tells them if they rest while you wait. "
@@ -1159,7 +1160,7 @@ def build_prompt(session, folder, team, role):
               "'## Now' (a one-line summary, dates and deadlines, what is deployed: builds, PRs), '## Progress' (the goal, work just finished with its result's path), '## Next' (each role's next step), "
               "'## For the user' (what the user must do, and what needs approval: production deploys, database writes, sending outside), '## Decisions' (recent ones and who made them: the user or the lead), "
               "'## Good to know' (blockers and risks, [blocks] on what holds back a release, performance, cost, work put off).",
-              f"Write it anew each time; do not stack past boards. Decisions and finished work that drop off go to {ref_path(folder, role['id'])}. Each role's progress is in its notes, so do not copy it, and do not list single commits.",
+              f"Write it anew each time; do not stack past boards. Decisions and finished work that drop off go to the records database: {ref_how(role['id'])} Each role's progress is in its notes, so do not copy it, and do not list single commits.",
               "Record deploys as they move, with one command each, not in the board text: `hivemux team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress 12/40] [--item 'T12 text'] [--hold 'T13 text'] [--note text]`. "
               "A lane is a place work goes out to (dev, prod, ...); the stages commit, merge, deploy, verify are the default road; prod is its own lane (`--stages a,b,c` sets another). Put in 'Now' only a short line with the current release of each lane.",
               "Do not print progress at length to the user. After changing the board, run `hivemux team board-done` and write nothing after it: it counts the open questions in the questions file itself, "
@@ -2643,6 +2644,14 @@ def ref_path(folder, rid):
     return os.path.join(team_dir(folder), "notes", rid + "-ref.md")
 
 
+REF_FIND = "`hivemux team ref search <words> [--role <id>] [-n 5]` (short hits), then `hivemux team ref show <id>`"
+
+
+def ref_how(rid):
+    """How a role files a record / 역할이 기록을 남기는 법"""
+    return f"`hivemux team ref add {rid} '<title with the date>' -` with the body on stdin (a heredoc)."
+
+
 def work_dir(folder, role):
     """A role's own folder for what it keeps (a read-only role's reports) / 역할이 남길 것을 두는 자기 폴더 (읽기 전용 역할의 보고서)"""
     return os.path.join(team_dir(folder), "work", role["id"])
@@ -2724,6 +2733,11 @@ def notes_ask(path, most, ref, questions=""):
     """What a Claude is told to write before its conversation is cleared (bin/hivemux-sdk asks the same)
     대화를 비우기 전에 쓰게 하는 것 (bin/hivemux-sdk 도 같게 묻는다)"""
     n = len(_read(path))
+    rid = os.path.basename(ref)[:-len("-ref.md")]
+    try:
+        hivemux_records.ingest(os.path.dirname(ref))       # what old prompts appended to the ref file / 옛 프롬프트가 ref 파일에 붙인 것
+    except Exception:
+        pass
     q = (f"Questions waiting for the user's answer are carried over as they are when {questions} has them as (waiting for an answer). Add any it lacks, and do not copy them into the notes. "
          if questions else "Write questions to the user still unanswered word for word. ")
     name = talk_lang() or "the user's language"
@@ -2731,7 +2745,7 @@ def notes_ask(path, most, ref, questions=""):
           else "Write the notes in terse English, no prose; quote what the user must read word for word. ")
     return (f"(hivemux diet) The conversation is large, so it starts fresh soon. Bring {path} up to date within {most} letters (now {n}). "
             f"The fresh conversation reads all of it, so keep only what carries on: state, what comes next and the lines of the files it needs, decisions that still hold, the commands to start stopped background work again. {q}"
-            f"Move records of finished work, reasons of past decisions and lists of files to {ref}. Make no copies of the notes. Only that, nothing else.")
+            f"Move records of finished work and reasons of past decisions to the records database: {ref_how(rid)} Make no copies of the notes. Only that, nothing else.")
 
 
 def fresh_ask(files, again=False):
@@ -2968,8 +2982,8 @@ def on_stop(pane, transcript):
             if size > most * 1.5 and not tmux("show", "-pqv", "-t", pane, "@hivemux-diet-trim").strip():
                 tmux("set", "-p", "-t", pane, "@hivemux-diet-trim", "1")
                 ref = ref_path(folder, role["id"])
-                type_in(pane, ai(f"(hivemux 다이어트) {path} 가 아직 {size}자다. 새 대화가 통째로 읽으니 {most}자 이하로 줄여라: 바로 이어 할 일에 쓰지 않는 것은 {ref} 로 옮겨라. 이것만 해라.",
-                                 f"(hivemux diet) {path} is still {size} letters. The fresh conversation reads all of it: bring it within {most}, moving what the next steps do not need to {ref}. Only that."))
+                type_in(pane, ai(f"(hivemux 다이어트) {path} 가 아직 {size}자다. 새 대화가 통째로 읽으니 {most}자 이하로 줄여라: 바로 이어 할 일에 쓰지 않는 것은 기록 데이터베이스 ({ref_how(os.path.basename(ref)[:-7])}) 로 옮겨라. 이것만 해라.",
+                                 f"(hivemux diet) {path} is still {size} letters. The fresh conversation reads all of it: bring it within {most}, moving what the next steps do not need to the records database ({ref_how(os.path.basename(ref)[:-7])}). Only that."))
                 return
             tmux("set", "-pu", "-t", pane, "@hivemux-diet-trim")
             tmux("set", "-p", "-t", pane, "@hivemux-diet", "clear")
@@ -5043,6 +5057,8 @@ def main(argv):
         may_write(*args)
     elif cmd == "rename" and args:
         rename_team(session, " ".join(args))
+    elif cmd == "ref":
+        print(hivemux_records.main(os.path.join(team_dir(project(session)[1]), "notes"), args))
     elif cmd == "board-done":
         print(board_done_line(*project(session)))
     elif cmd == "ask":
