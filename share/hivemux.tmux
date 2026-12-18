@@ -133,6 +133,11 @@ set-hook -g client-detached        'run-shell -b "{ #{@hivemux-bin}/hivemux-conn
 set-hook -g client-attached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
 set-hook -g client-detached[1]     'run-shell -b "python3 #{@hivemux-bin}/hivemux_clients.py sync >/dev/null 2>&1; true"'
 set-hook -g client-resized         'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
+# A session made while a screen is attached (a team coming up, a restore) starts at tmux's default size; resized only when
+# first shown, its sidebar widened with the window and snapped back. Size it while it is hidden
+# 화면이 붙어 있는 동안 만든 세션 (팀 시작, 복원) 은 tmux 기본 크기로 시작한다. 처음 보일 때서야 커져 사이드바가 같이 넓어졌다
+# 줄어들었다. 숨어 있을 때 맞춘다
+set-hook -g session-created          'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
 # The largest screen sizes the windows (window-size largest, set by `hivemux-sidebar sizer`); a smaller screen sees
 # them cropped. Focus moves change nothing, so there is no client-focus-in hook.
 # 가장 큰 화면이 창 크기를 정한다 (window-size largest, `hivemux-sidebar sizer` 가 켠다). 작은 화면은 잘려 보인다.
