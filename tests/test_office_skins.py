@@ -22,7 +22,7 @@ class Skins(unittest.TestCase):
             for n in need:
                 self.assertIn(n, light, f"{k} light {n}")
                 self.assertIn(n, light | dark, f"{k} dark {n}")
-        dark_b = [v for sel, v in b.items() if sel.strip() == 'html[data-skin="b"]']
+        dark_b = [v for sel, v in b.items() if sel.startswith('html[data-skin="b"][data-mode="dark"]')]
         self.assertTrue(dark_b and all(n in dark_b[0] for n in need))
 
     def test_the_extension_token_list_is_covered(self):
