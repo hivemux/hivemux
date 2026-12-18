@@ -75,6 +75,10 @@ class HivemuxSwitch(unittest.TestCase):
         time.sleep(1)
         self.assertIn("hivemux-switch -c", self.t("list-keys", "-T", "root", "MouseDown3StatusLeft"))
         self.assertNotIn("switch-client -t=", self.t("list-keys", "-T", "root", "MouseDown3StatusLeft"))
+        # "$3" must reach the script as text (run-shell hands the command to sh, which would expand $3)
+        out = self.D + "/id"
+        self.t("run-shell", "-t", "A", "printf '%s' #{q:session_id} > " + out)
+        self.assertEqual(open(out).read(), self.t("display", "-p", "-t", "A", "#{session_id}").strip())
 
     def test_prev_next_last_and_window(self):
         big, _ = self.build()
