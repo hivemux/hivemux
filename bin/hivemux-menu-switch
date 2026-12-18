@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Rebind the status-line right-click menus so "Switch To" goes through hivemux-switch (windows grown to the screen first).
+# 상태줄 우클릭 메뉴의 "Switch To" 를 hivemux-switch 로 다시 묶는다 (창을 화면 크기로 먼저 키운다).
+bin="$(cd "$(dirname "$0")" && pwd)"
+TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
+t() { "$TMUX_BIN" ${HIVEMUX_SOCKET:+-L "$HIVEMUX_SOCKET"} "$@"; }
+for k in MouseDown3Status MouseDown3StatusLeft M-MouseDown3StatusLeft; do
+  t list-keys -T root "$k" 2>/dev/null | grep -F 'switch-client -t=#{session_id}#}' \
+    | sed "s|{switch-client -t=#{session_id}#}|{run-shell -b '$bin/hivemux-switch -c #{client_name} #{session_id}'#}|g" \
+    | t source-file -
+done
+exit 0
