@@ -55,8 +55,8 @@ def send(pane, *keys, to, literal=False, wait=None):
         if time.time() >= end:
             return False
         time.sleep(0.1)
-    tmux("if", "-F", "-t", pid, "#{pane_in_mode}", f"send-keys -t {pid} -X cancel", ";",
-         "send-keys", "-t", pid, *(("-l",) if literal else ()), *keys)
+    rest = (";", "send-keys", "-t", pid, *(("-l",) if literal else ()), *keys) if keys else ()   # no keys: only out of copy mode
+    tmux("if", "-F", "-t", pid, "#{pane_in_mode}", f"send-keys -t {pid} -X cancel", *rest)
     return True
 
 

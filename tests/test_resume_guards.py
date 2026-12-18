@@ -6,6 +6,15 @@ procs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(procs)
 
 FAKE = r'''#!/bin/bash
+# bin/hivemux_type.py send: `if -F ... ; send-keys ...` counts as the send-keys after ';'; "#{pane_id} #{pane_current_command}"
+# is answered from this fake's own pane_current_command answer
+case "$1" in if|if-shell) while [ $# -gt 0 ] && [ "$1" != ";" ]; do shift; done; [ $# -gt 0 ] || exit 0; shift; exec "$0" "$@" ;; esac
+case "$*" in *'#{pane_id} #{pane_current_command}'*)
+  t=; p=; for a; do [ "$p" = -t ] && t="$a"; p="$a"; done
+  c="$("$0" display -p -t "$t" '#{pane_current_command}')" || exit 1
+  [ -n "$c" ] || exit 0
+  case "$t" in %*) echo "$t $c" ;; *) echo "%$t $c" ;; esac; exit 0 ;;   # stand-in id: % and the target
+esac
 case "$1" in
   display|display-message) case "$*" in *pane_current_command*) echo "${FAKE_CMD:-zsh}" ;; esac ;;
   send-keys) shift; printf '%s\n' "$*" >> "$FAKE_DIR/typed" ;;
