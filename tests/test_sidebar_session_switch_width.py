@@ -47,7 +47,7 @@ class SessionSwitchWidth(unittest.TestCase):
 
 
     def test_two_screens_of_different_sizes(self):
-        """A small screen on session B, a big one switching between A and B: windows never change size, sidebar stays 32."""
+        """A small screen on session B, a big one switching between A and B: the sidebar stays 32 and the small screen's windows fit it."""
         D = tempfile.mkdtemp(dir="/tmp")
         self.addCleanup(shutil.rmtree, D, True)
         env = {**os.environ, "TMUX_TMPDIR": D}
@@ -96,7 +96,10 @@ class SessionSwitchWidth(unittest.TestCase):
             for _ in range(10):
                 drain(0.03)
                 self.assertEqual(set(widths()), {32})
-            self.assertEqual({l for l in t("list-windows", "-a", "-F", "#{window_width}").split()}, {"200"})
+        # the small screen's own session still fits it (nothing was grown to the big screen's size)
+        t("switch-client", "-c", big, "-t", "A")
+        drain(0.3)
+        self.assertEqual(t("display", "-p", "-t", "B:0", "#{window_width}").strip(), "120")
 
 
 if __name__ == "__main__":

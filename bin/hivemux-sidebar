@@ -126,13 +126,12 @@ case "$1" in
     read -r cw ch <<<"$(t list-clients -F '#{client_width} #{client_height} #{status}' | awk '
       { st = ($3 == "off") ? 0 : 1; if ($1 + 0 > w) w = $1 + 0; if ($2 - st > h) h = $2 - st } END { print w + 0, h + 0 }')"
     [ "${cw:-0}" -gt 0 ] && [ "${ch:-0}" -gt 0 ] || exit 0
-    # Every window, shown or not, and it stays at that size (manual): a smaller screen on another session had its
-    # windows at its own size, so a bigger screen switching there grew them, and the sidebar widened and snapped back
-    # 모든 창을, 보이는 것도 숨은 것도, 그 크기로 두고 그대로 둔다 (manual): 다른 세션에 있는 작은 화면의 창은 그 화면
-    # 크기였고, 큰 화면이 그리로 옮기면 창이 커지며 사이드바가 넓어졌다가 되돌아왔다
-    t list-windows -a -F '#{window_id} #{window_width} #{window_height}' | while read -r w ww wh; do
+    # skip windows some client is showing now (another terminal may have another size)
+    # 지금 어떤 클라이언트가 보고 있는 창은 건드리지 않는다 (다른 터미널은 크기가 다를 수 있다)
+    t list-windows -a -F '#{window_id} #{window_width} #{window_height} #{window_active}#{?session_attached,1,0}' | while read -r w ww wh shown; do
       [ "$ww" = "$cw" ] && [ "$wh" = "$ch" ] && continue
-      t resize-window -t "$w" -x "$cw" -y "$ch"
+      [ "$shown" = 11 ] && continue
+      t resize-window -t "$w" -x "$cw" -y "$ch" && t set -wu -t "$w" window-size
     done
     "$0" fix ;;
   sizer)

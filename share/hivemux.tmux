@@ -105,9 +105,14 @@ run-shell "{ #{@hivemux-bin}/hivemux-account env; } >/dev/null 2>&1; true"
 # front with "'… hivemux-sidebar fix' returned 1" lines
 # 훅은 아무것도 찍지 않는다: 한꺼번에 수십 번 도는 훅 (크기 바꿈) 하나가 실패하면 앞의 칸이
 # "'… hivemux-sidebar fix' returned 1" 줄로 가득 찼다
-set-hook -g after-new-window       'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; #{@hivemux-bin}/hivemux-sidebar presize; } >/dev/null 2>&1; true"'
+set-hook -g after-new-window       'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g after-new-session      'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
-set-hook -g client-session-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
+# The sidebar is put back to its width inside the hook itself (tmux command, no shell): with two screens of different
+# sizes on different sessions, a window grows when the bigger screen switches to it, and the sidebar widened for the
+# moment the shell job below (sleep, list, resize) needed. Another pane at the left keeps its own width.
+# 사이드바 폭은 훅 안에서 (셸 없이 tmux 명령으로) 바로 되돌린다: 크기가 다른 화면 둘이 다른 세션에 있을 때 큰 화면이
+# 옮겨 오면 창이 커져, 아래 셸 작업 (sleep, 목록, 크기 조정) 이 끝날 때까지 사이드바가 넓었다.
+set-hook -g client-session-changed "run-shell -C -t '{left}' \"resize-pane -t '{left}' -x #{?#{==:#{pane_title},hivemux-sidebar},#{?#{e|<:#{e|-:#{window_width},41},#{@hivemux-sidebar-width}},#{e|-:#{window_width},41},#{@hivemux-sidebar-width}},#{pane_width}}\" ; run-shell -b \"{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true\""
 set-hook -g session-window-changed 'run-shell -b "{ #{@hivemux-bin}/hivemux-sidebar ensure #{window_id}; } >/dev/null 2>&1; true"'
 set-hook -g pane-exited            'run-shell -b "{ #{@hivemux-bin}/hivemux-reap pane #{hook_pane}; #{@hivemux-bin}/hivemux-sidebar reap #{hook_window}; #{@hivemux-bin}/hivemux-sidebar reap; #{@hivemux-bin}/hivemux-sidebar ensure; } >/dev/null 2>&1; true"'
 set-hook -g after-kill-pane        'run-shell -b "{ #{@hivemux-bin}/hivemux-reap pane #{hook_pane}; #{@hivemux-bin}/hivemux-sidebar reap #{hook_window}; #{@hivemux-bin}/hivemux-sidebar reap; } >/dev/null 2>&1; true"'
@@ -121,7 +126,7 @@ set-hook -g window-unlinked        'run-shell -b "{ #{@hivemux-bin}/hivemux-side
 # window-resized 는 모든 창에서 한꺼번에 불린다 (터미널 크기 변경: 창마다 한 번). 처음 것만 작업을 띄운다:
 # bin/hivemux-sidebar fix 가 시작할 때 @hivemux-fix-pending 을 지우고 모든 창을 맞춘다.
 # 작업 50개가 한꺼번에 뜨면 서버의 열린 파일이 바닥났다 (칸이 "returned 1" 줄로 찼다)
-set-hook -g window-resized         "if -F '#{@hivemux-fix-pending}' '' 'set -g @hivemux-fix-pending 1 ; run-shell -b \"{ #{@hivemux-bin}/hivemux-sidebar fix; } >/dev/null 2>&1; true\"'"
+set-hook -g window-resized         "run-shell -C -t '{left}' \"resize-pane -t '{left}' -x #{?#{==:#{pane_title},hivemux-sidebar},#{?#{e|<:#{e|-:#{window_width},41},#{@hivemux-sidebar-width}},#{e|-:#{window_width},41},#{@hivemux-sidebar-width}},#{pane_width}}\" ; if -F '#{@hivemux-fix-pending}' '' 'set -g @hivemux-fix-pending 1 ; run-shell -b \"{ #{@hivemux-bin}/hivemux-sidebar fix; } >/dev/null 2>&1; true\"'"
 # client hooks name their client with #{hook_client}: #{client_name} there can be another client
 # (with two screens attached, a resize or detach of one named the other)
 # 클라이언트 훅은 #{hook_client} 로 그 클라이언트를 가리킨다: 거기서 #{client_name} 은 다른 클라이언트일 수 있다
