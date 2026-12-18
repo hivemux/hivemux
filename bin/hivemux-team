@@ -79,6 +79,7 @@ import hivemux_usage        # token usage index, kept after transcripts are dele
 from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_records       # role records in SQLite (ref add/search/show/export)
+import hivemux_testing       # panes a test still runs for (state "test")
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
 
@@ -1309,6 +1310,26 @@ def panes(session):
     return out
 
 
+def testing(rows):
+    """Rows whose turn is over while a test they started still runs get state "test" (bin/hivemux_testing.py)"""
+    on = hivemux_testing.panes_testing(p["pane"] for p in rows if p["state"] in ("idle", "done", "shell"))
+    for p in rows:
+        if p["pane"] in on:
+            p["state"] = "test"
+    return rows
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
+        pids = [l.split(None, 1)[0] for l in ps.splitlines() if len(l.split(None, 1)) == 2 and TEST_CMD.search(l.split(None, 1)[1])]
+        env = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", ",".join(pids)], capture_output=True, text=True, timeout=5).stdout if pids else ""
+    except (OSError, subprocess.SubprocessError):
+        return rows
+    on = set(re.findall(r"(?:^|\s)TMUX_PANE=(%\d+)(?=\s|$)", env, re.M)) & idle
+    for p in rows:
+        if p["pane"] in on:
+            p["state"] = "test"
+    return rows
+
+
 def quiet_env(**extra):
     """The environment for a background `claude -p`: no pane, so its hooks write on none (bin/hivemux-hook)
     배경 `claude -p` 의 환경: 칸이 없어 훅이 어느 칸에도 적지 않는다 (bin/hivemux-hook)"""
@@ -1409,7 +1430,7 @@ def status(session):
     if not os.path.isfile(os.path.join(path, "team.toml")):
         return {"project": session, "folder": folder, "team": None, **common}
     team = load(path)
-    have = {p["role"]: p for p in panes(session) if p["role"]}
+    have = {p["role"]: p for p in testing(panes(session)) if p["role"]}
     roles = []
     for r in ranked(team):
         p = have.get(r["id"]) or {}
@@ -2799,8 +2820,8 @@ def start_note(session, folder, team, role):
             break
         out += ["", "### " + q["head"], q["body"]]
     states = {"run": tr("일하는 중", "working"), "wait": tr("사용자를 기다림", "waiting for the user"),
-              "shell": tr("배경 셸을 기다림", "waiting on a background shell")}
-    by = {p["role"]: p for p in panes(session) if p["role"]}
+              "shell": tr("배경 셸을 기다림", "waiting on a background shell"), "test": tr("테스트 기다림", "waiting on a test")}
+    by = {p["role"]: p for p in testing(panes(session)) if p["role"]}
     mates = [f"- {session}-{r['id']} ({label(r)}): " + (states.get(by[r["id"]]["state"], tr("쉬는 중", "resting")) if r["id"] in by else tr("꺼짐", "off"))
              for r in ranked(team) if r["id"] != role["id"]]
     if mates:
