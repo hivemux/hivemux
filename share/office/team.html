@@ -1226,8 +1226,8 @@ function orphanNote(t) {
     <p class="muted small">${esc(names)}. ${tr('팀에서 뺀 역할의 Claude 가 남아 있습니다. 닫아도 대화는 남습니다.', 'A Claude of a role taken out of the team is still open. Closing it keeps the conversation.')}</p>
     <button class="btn small" type="button" data-act="orphans">${tr('모두 닫기', 'Close them')}</button></div>`;
 }
-const PGROUP = { run: 'run', wait: 'wait', shell: 'wait', idle: 'idle', done: 'idle', off: 'off' };
-const PORDER = { wait: 0, shell: 0, run: 1, idle: 2, done: 2, off: 3 };
+const PGROUP = { run: 'run', wait: 'wait', shell: 'wait', test: 'wait', idle: 'idle', done: 'idle', off: 'off' };
+const PORDER = { wait: 0, shell: 0, test: 0, run: 1, idle: 2, done: 2, off: 3 };
 S.pf = '';
 function progNums(t) {
   const n = { run: 0, wait: 0, idle: 0, off: 0 }; t.roles.forEach(r => n[PGROUP[kOf(r)]]++);
