@@ -103,6 +103,10 @@ class ReviveRealPane(unittest.TestCase):
         self.assertEqual(self.opt(self.panes["dead"], "@hivemux-revive"), "")
 
     def test_dead_revived_once_others_left(self):
+        # a second session in the same folder, its Claude up: it must not clear the first one's notice
+        tmux("new-session", "-d", "-s", "proj2", "-c", self.cwd, "cat")
+        tmux("set", "-t", "=proj2:", "@hivemux-folder", self.cwd)
+        tmux("set", "-p", "-t", "=proj2:", "@claude_session", "sid-other")
         r = self.sweep("--apply")
         self.assertEqual(r.returncode, 0, r.stderr)
         for _ in range(100):

@@ -577,20 +577,24 @@ def dead(p, t, off):
     return ""
 
 
-def tell_person(session, names):
-    """One notice per project naming the Claudes that did not come back; none clears it"""
-    folder = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", session], capture_output=True,
-                            text=True).stdout.strip()
-    if not folder:
-        return
+def tell_person(sessions, gave_up):
+    """One notice per project folder naming the Claudes that did not come back; none clears it. By folder, not by
+    session: two sessions in one folder must not clear each other's"""
+    by_folder = {}
+    for session in sessions:
+        folder = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", session], capture_output=True,
+                                text=True).stdout.strip()
+        if folder:
+            by_folder.setdefault(folder, []).extend(f"{session} {n}" for n in gave_up.get(session, []))
     sys.path.insert(0, HERE)
     import hivemux_notice
-    if not names:
-        hivemux_notice.clear("revive", folder)
-        return
-    text = say(f"{session}: {', '.join(names)} 창의 Claude 가 멈췄고 다시 띄우지 못했어요. 그 창에서 다시 시작해 주세요",
-               f"{session}: the Claude in {', '.join(names)} stopped and did not come back. Start it again there")
-    hivemux_notice.put("revive", folder, text, ask=True, mark="!", label="hivemux")
+    for folder, names in by_folder.items():
+        if not names:
+            hivemux_notice.clear("revive", folder)
+            continue
+        text = say(f"{', '.join(names)} 창의 Claude 가 멈췄고 다시 띄우지 못했어요. 그 창에서 다시 시작해 주세요",
+                   f"The Claude in {', '.join(names)} stopped and did not come back. Start it again there")
+        hivemux_notice.put("revive", folder, text, ask=True, mark="!", label="hivemux")
 
 
 def revive(apply=False):
@@ -639,10 +643,8 @@ def revive(apply=False):
                          env=env, start_new_session=True)
         started += 1
         time.sleep(1)
-    if apply:
-        for session in seen:
-            if gave_up.get(session) or os.path.exists(os.path.join(DATA, "notices", "revive.json")):
-                tell_person(session, gave_up.get(session, []))
+    if apply and (gave_up or os.path.exists(os.path.join(DATA, "notices", "revive.json"))):
+        tell_person(seen, gave_up)
     return 0
 
 
