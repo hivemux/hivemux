@@ -194,6 +194,8 @@ bind ( run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' prev"
 bind ) run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' next"
 bind L run-shell "#{@hivemux-bin}/hivemux-switch -c '#{client_name}' last"
 bind S choose-tree -Zw "run-shell \"#{@hivemux-bin}/hivemux-switch -c '#{client_name}' '%%'\""
+bind s choose-tree -Zs "run-shell \"#{@hivemux-bin}/hivemux-switch -c '#{client_name}' '%%'\""
+bind w choose-tree -Zw "run-shell \"#{@hivemux-bin}/hivemux-switch -c '#{client_name}' '%%'\""
 # prefix Shift+Up/Down  move the current task up/down in the sidebar (at a project's edge, the project moves)
 # 사이드바에서 지금 작업을 위/아래로 (프로젝트 끝이면 프로젝트가 움직인다)
 bind S-Up   run-shell -b "#{@hivemux-bin}/hivemux-order step up '#{pane_id}'"
