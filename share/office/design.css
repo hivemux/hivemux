@@ -564,3 +564,53 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .sheet3[data-tab="basic"] > [data-sec]:not([data-sec="basic"]), .sheet3[data-tab="model"] > [data-sec]:not([data-sec="model"]), .sheet3[data-tab="prompt"] > [data-sec]:not([data-sec="prompt"]) { display: none; }
 .sheet3 > [data-sec] { border-top: 0; }
 .sheet3 > [data-sec="basic"] > h3:first-child { display: none; }
+/* Report as the canvas (TA5): date row on top, tiles on their own, the summary an ink card, the timeline titled inside its card with details under it / 리포트: 캔버스대로 */
+.rep .day { display: flex; flex-direction: column; gap: 20px; padding: 0; }
+.rep .dayh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rep .dayh .nav { display: flex; align-items: center; gap: 10px; }
+.rep .dayh h2 { margin: 0; font: 700 22px/1.2 var(--f-body); letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+.rep .dayh .btn.sq { width: 40px; min-height: 40px; padding: 0; }
+.rep .dayh .dmeta { margin-left: 8px; font: 400 13.5px/1.3 var(--f-body); color: var(--muted); }
+.rep .dayh > .nav.noprint { margin-left: auto; }
+.rep .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1100px) { .rep .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .rep .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rep .tile { display: flex; flex-direction: column; gap: 8px; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3); box-shadow: var(--shadow, 0 1px 2px rgba(27,26,23,.06)); }
+.rep .tile span { font: 500 12.5px/1.3 var(--f-body); color: var(--muted); }
+.rep .tile b { font: 700 28px/1 var(--f-body); letter-spacing: -.02em; color: var(--fg); }
+.rep .tile i { font: 400 12.5px/1.4 var(--f-body); font-style: normal; color: var(--fg2); }
+.rep .story.ink { background: var(--fg); color: var(--bg); border-color: transparent; padding: 20px 22px; gap: 14px; }
+.rep .story.ink .sth { display: flex; align-items: center; gap: 10px; }
+.rep .story.ink h2 { margin: 0; font: 700 16px/1.2 var(--f-body); color: inherit; }
+.rep .story.ink .chip { height: 24px; padding: 0 9px; background: rgba(255,255,255,.14); color: inherit; font: 600 12px/1 var(--f-body); }
+.rep .story.ink .btn { margin-left: auto; background: rgba(255,255,255,.12); color: inherit; border-color: transparent; }
+.rep .story.ink p { margin: 0; font: 400 14.5px/1.7 var(--f-body); color: inherit; opacity: .92; }
+.rep .tl { padding: 20px; gap: 14px; }
+.rep .tl .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font: 400 13px/1 var(--f-body); color: var(--fg2); }
+.rep .tl .legend h2 { margin: 0 6px 0 0; font: 700 16px/1.2 var(--f-body); color: var(--fg); }
+.rep .tl .hover { border: 1px dashed var(--edge); background: transparent; border-radius: 12px; padding: 14px 16px; min-height: 58px; }
+.rep .tl .names > div { gap: 0; font: 500 14px/1.2 var(--f-body); align-items: flex-start; padding-top: 7px; box-sizing: border-box; }
+.rep .tl .track { background: var(--hover); }
+/* report, lower half (TA5): titles inside the cards, quiet rows / 리포트 아래: 제목은 카드 안 */
+.rep .card > h2.ct { margin: 0 0 4px; display: flex; align-items: center; gap: 10px; font: 700 16px/1.2 var(--f-body); color: var(--fg); }
+.rep .card > h2.ct em.n { font-style: normal; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; background: var(--honey); color: var(--honey-ink); font: 700 12px/1 var(--f-body); }
+.rep .routes, .rep .waits, .rep .costly, .rep .outs { padding: 20px; gap: 14px; display: flex; flex-direction: column; }
+.rep .route .who { width: auto; flex: 1 1 auto; font: 500 14px/1.3 var(--f-body); }
+.rep .route .track { flex: 0 0 140px; height: 6px; border-radius: 99px; background: var(--hover); }
+.rep .route .track i { border-radius: 99px; }
+.rep .route b.mono { font-size: 13px; }
+.rep .waitask { border: 0; background: none; padding: 0; gap: 10px; align-items: baseline; }
+.rep .waitask b { font: 700 14px/1.4 var(--f-body); } .rep .waitask .sub { font-size: 13px; }
+.rep .costly .row { grid-template-columns: minmax(0, 1fr) auto 80px; border-top: 0; padding: 6px 0; }
+.rep .costly .what { font: 500 14px/1.4 var(--f-body); } .rep .costly .meta { font-size: 13px; color: var(--muted); }
+.rep .rc { padding: 20px; gap: 12px; }
+.rep .rc .rch { gap: 8px; } .rep .rc .rch > b:not(.rt) { font: 700 15px/1.2 var(--f-body); } .rep .rc .rch .muted { font-size: 13px; }
+.rep .rc .rch .rt { margin-left: auto; font: 600 14px/1 var(--f-mono); }
+.rep .rc .meter { height: 8px; border-radius: 99px; background: var(--hover); } .rep .rc .meter i { background: var(--run); border-radius: 99px; }
+.rep .rc .rcl { font: 400 13px/1.6 var(--f-body); color: var(--fg2); }
+.rep .rcards { gap: 14px; }
+.rep .outs { display: flex; }
+.rep .outs .out { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; border: 0; padding: 0; }
+.rep .outs .op { font: 400 14px/1.4 var(--f-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep .outs .ot { grid-column: 1 / -1; font: 400 13px/1.2 var(--f-body); color: var(--fg2); }
+.chip.c-done { background: var(--done-bg); color: var(--done-fg); }
