@@ -2378,8 +2378,12 @@ def main():
     # a running sidebar does not rest: clear the mark here too (a shell resting since before the REST_SH fix
     # wakes without clearing it) / 돌고 있는 사이드바는 쉬지 않는다: 여기서도 표시를 지운다 (REST_SH 를
     # 고치기 전부터 쉬던 셸은 지우지 못하고 깬다)
-    tmux("set", "-pu", "-t", ME, "@hivemux-rest")
-    tmux("set", "-pu", "-t", ME, "@hivemux-respawn")      # bin/hivemux-sidebar respawn
+    # @hivemux-respawn: bin/hivemux-sidebar respawn. The title too: every check finds sidebars by it, and the
+    # creator's own title call can miss (12-19 20:01, under load)
+    if ME:
+        tmux("select-pane", "-t", ME, "-T", "hivemux-sidebar", ";", "set", "-p", "-t", ME, "allow-set-title", "off",
+             ";", "set", "-p", "-t", ME, "allow-rename", "off", ";", "set", "-pu", "-t", ME, "@hivemux-rest",
+             ";", "set", "-pu", "-t", ME, "@hivemux-respawn")
     try:
         if resumed:
             raise OSError
