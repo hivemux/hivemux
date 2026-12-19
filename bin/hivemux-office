@@ -63,7 +63,8 @@ LOGO = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-logo-512.pn
 APP_ICON = os.path.join(os.path.dirname(HERE), "share", "logo", "hivemux-app-icon.png")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
 OFFICE_DIR = os.path.join(DATA, "office")
-PORT_FILE = os.path.join(OFFICE_DIR, "port")
+# a preview (HIVEMUX_OFFICE_PORT) keeps its own file: it took over the live office's, and the office button opened the preview
+PORT_FILE = os.path.join(OFFICE_DIR, "port" + (f"-{os.environ['HIVEMUX_OFFICE_PORT']}" if os.environ.get("HIVEMUX_OFFICE_PORT") else ""))
 # the server's secret (0600, kept across restarts so an open page keeps working): the office's pages get it as a
 # cookie, this script's own requests send it as a header; a request without it, or from another origin, may not
 # act / 서버의 비밀 (0600, 다시 시작해도 그대로라 열린 페이지가 계속 된다): 사무실 페이지는 쿠키로, 이 스크립트의

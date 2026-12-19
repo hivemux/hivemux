@@ -91,7 +91,7 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=3", "-o", "ServerA
 # "<포트> <명령>". ssh 는 기본 PATH 만 준다.
 # A dev server started in the background (nohup … &) leaves the tmux tree for launchd or init (parent 1), so
 # those count too: a node, python, ruby … of this user working in a folder under home (not ~/Library or a
-# dot folder) or /tmp, and not hivemux's own (the bee office server). It may sit under a wrapper that was
+# dot folder, except hivemux's worktrees) or /tmp, and not hivemux's own (the bee office server). It may sit under a wrapper that was
 # left there instead (`npm exec vite`, `npx`, `pnpm`, a shell, nohup): up to four such steps to launchd
 # (the vite of `npm run dev &` was missed: its parent is npm, not launchd).
 # 백그라운드로 띄운 개발 서버(nohup … &)는 tmux 를 벗어나 launchd(부모 1) 아래로 가서, 그것도 센다:
@@ -129,7 +129,8 @@ cand=$(ps -A -o pid= -o ppid= -o uid= -o comm= | awk -v u="$(id -u)" -v sr="$sr"
 # lsof, else (a Linux server without it) /proc and ss / lsof, 없으면 (lsof 없는 Linux 서버) /proc 과 ss
 cwds() { if command -v lsof >/dev/null; then lsof -a -d cwd -p "$1" -Fpn 2>/dev/null
   else for p in $(echo "$1" | tr , ' '); do d=$(readlink "/proc/$p/cwd" 2>/dev/null) && printf 'p%s\nn%s\n' "$p" "$d"; done; fi; }
-orph=$([ -n "$cand" ] && cwds "$cand" | awk -v h="$HOME" '/^p/ { p = substr($0, 2) } /^n/ { d = substr($0, 2); if ((index(d, h "/") == 1 && index(d, h "/Library") != 1 && index(d, h "/.") != 1) || d ~ /^\/(private\/)?tmp\//) print p }' | paste -sd, -)
+# hivemux's worktrees sit in a dot folder: a preview started there counts
+orph=$([ -n "$cand" ] && cwds "$cand" | awk -v h="$HOME" -v w="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux/worktrees" '/^p/ { p = substr($0, 2) } /^n/ { d = substr($0, 2); if ((index(d, h "/") == 1 && index(d, h "/Library") != 1 && index(d, h "/.") != 1) || index(d, w) == 1 || d ~ /^\/(private\/)?tmp\//) print p }' | paste -sd, -)
 pids=$(printf '%s,%s' "$pids" "$orph" | sed 's/^,*//; s/,*$//')
 [ -n "$pids" ] || exit 0
 lis=$(if command -v lsof >/dev/null; then
@@ -143,11 +144,15 @@ fi)
 # hivemux's own servers (the bee office), detached or inside tmux: never forwarded. An office started from a pane was,
 # and the other Mac's office button opened this Mac's office. Only its programs, not any command with "hivemux" in it
 # (a hivemux.dev project's dev server); an extension's own program (hivemux-<name> run itself) is listed. One ps for all.
+# An office on a port outside the live one's 47380-47399 (bin/hivemux-office PORT + 20) is a preview of code being
+# changed (HIVEMUX_OFFICE_PORT=47500): listed, so the other Mac sees it. Started as bin/hivemux-office too (relative).
 own=$(ps -ww -o pid= -o command= -p "$(echo "$lis" | awk '{ print $2 }' | sort -u | paste -sd, -)" 2>/dev/null | while read -r p cmd; do
   a=${cmd%% *}
-  case "${a##*/}" in (hivemux-*) ;; (*) case "$cmd" in (*/bin/hivemux-*|*/bin/hivemux_*) echo "$p";; esac;; esac
+  case "${a##*/}" in (hivemux-*) ;; (*) case " $cmd" in
+    (*[/\ ]bin/hivemux-office\ *serve*) echo "o$p";;
+    (*[/\ ]bin/hivemux-*|*[/\ ]bin/hivemux_*) echo "$p";; esac;; esac
 done | paste -sd, -)
-echo "$lis" | awk -v own=",$own," '!index(own, "," $2 ",") { c = $0; sub(/^[^ ]+ [^ ]+ /, "", c); print $1, c }' | sort -un'''
+echo "$lis" | awk -v own=",$own," '!index(own, "," $2 ",") && !(index(own, ",o" $2 ",") && $1 >= 47380 && $1 < 47400) { c = $0; sub(/^[^ ]+ [^ ]+ /, "", c); print $1, c }' | sort -un'''
 
 
 # This Mac's clipboard image as PNG to argv 1 (screenshots are PNG; images copied from apps are often
