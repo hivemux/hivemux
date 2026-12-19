@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.129 — 2026-12-19
+
+- A kill that reaches far more than meant is refused before it runs, for every Claude and subagent: pkill/pgrep options after the pattern (macOS reads them as more patterns), a pkill pattern that matches common processes (claude, node, tmux, Chrome, `npm run dev`), several patterns or none, killall of a common name, `kill -1`. Commands inside `$(...)`, backticks, `sh -c`, `eval` and `timeout` are read too; text that only mentions them passes. Every hivemux Claude gets the rule at start.
+- Revive brings back every dead Claude in one sweep, a second apart, not 3 per five-minute save.
+- One sidebar per window: the ensure lock is taken over only when its runner is gone (or holds it over 2 minutes), and a pane started with the sidebar view counts even when it missed its title; extra ones close and the kept one returns to the set width. The view titles its own pane at start.
+
 ## 0.1.128 — 2026-12-19
 
 - Office previews reach the other Mac: `hivemux-ports` forwards an office server on a port outside the live 47380-47399 (also one started from a hivemux worktree or as `bin/hivemux-office`); the live office stays out. A preview keeps its own port file, and the live office ignores a preview's port left in its file, so the office button opens the live office again.
