@@ -40,6 +40,8 @@ width_for() { local ww="$1" w="$W"; [ $((ww - 41)) -lt "$w" ] && w=$((ww - 41));
 
 # the lock was taken less than 10 seconds ago (find -mtime -10s is BSD only) / 잠금이 10초 안에 잡혔다 (find -mtime -10s 는 BSD 에만 있다)
 young() { perl -e 'my @s = stat shift; exit !(@s && time - $s[9] < 10)' "$1"; }
+# held over 2 minutes: the live owner is stuck or its pid was reused
+stuck() { perl -e 'my @s = stat shift; exit !(@s && time - $s[9] >= 120)' "$1"; }
 sidebars_in() { t list-panes -t "$1" -F '#{pane_id} #{pane_title}' 2>/dev/null | awk -v T="$TITLE" '$2==T{print $1}'; }
 
 ensure_one() {
@@ -66,10 +68,17 @@ ensure_one() {
   # 창마다 잠금을 걸어 한 번만 만든다.
   local lock="${TMPDIR:-/tmp}/hivemux-ensure-$(id -u)-$(t display -p '#{pid}')-${win#@}"
   if ! mkdir "$lock" 2>/dev/null; then
-    # stale lock (crashed run) older than 10s: take it over / 10초 넘은 잠금은 비정상 종료로 보고 넘겨받는다
-    young "$lock" && return 0
-    rmdir "$lock" 2>/dev/null; mkdir "$lock" 2>/dev/null || return 0
+    # Take over only a lock whose owner is gone. Age alone is not enough: under load one split took
+    # over 10s and a second run made another sidebar (12-19 20:01).
+    local owner; owner="$(cat "$lock/pid" 2>/dev/null)"
+    if [ -n "$owner" ]; then
+      kill -0 "$owner" 2>/dev/null && ! stuck "$lock" && return 0
+    else
+      young "$lock" && return 0                                 # owner not written yet
+    fi
+    rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null; mkdir "$lock" 2>/dev/null || return 0
   fi
+  echo $$ > "$lock/pid"
   if [ -z "$(sidebars_in "$win")" ]; then
     n="$(t list-panes -t "$win" 2>/dev/null | wc -l | tr -d ' ')"
     if [ "${n:-0}" -ge 1 ]; then
@@ -82,7 +91,7 @@ ensure_one() {
       fi
     fi
   fi
-  rmdir "$lock" 2>/dev/null
+  rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null
 }
 
 case "$1" in
