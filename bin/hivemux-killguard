@@ -15,7 +15,9 @@ import shlex
 import sys
 
 KILLERS = {"pkill", "pgrep", "killall", "kill"}
-WRAPPERS = {"sudo", "nohup", "command", "exec", "env", "time", "nice", "caffeinate", "xargs"}
+# commands that run the next word as a command: options that take a value
+WRAPPERS = {"sudo": "ughpCDUrt", "nohup": "", "command": "", "exec": "a", "env": "uPS", "time": "", "nice": "n",
+            "caffeinate": "tw", "xargs": "IJLnPERSs", "timeout": "sk", "gtimeout": "sk"}
 # options of BSD pkill/pgrep that take a value
 VALUE_OPTS = set("FGgMNPstUuJc")
 # command lines a kill by pattern must never reach
@@ -166,9 +168,15 @@ def words(seg):
     while out and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", out[0]):
         out.pop(0)
     while out and os.path.basename(out[0]) in WRAPPERS:
-        out.pop(0)
+        wrap = os.path.basename(out.pop(0))
         while out and (out[0].startswith("-") or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", out[0])):
-            out.pop(0)
+            o = out.pop(0)
+            if o == "--":
+                break
+            if re.fullmatch(r"-[A-Za-z]", o) and o[1] in WRAPPERS[wrap] and out:
+                out.pop(0)                 # its value: nice -n 5, xargs -n 1
+        if wrap in ("timeout", "gtimeout") and out:
+            out.pop(0)                     # the duration
     return out
 
 

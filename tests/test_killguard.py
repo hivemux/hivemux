@@ -24,6 +24,8 @@ DENY = [
     'echo "$(pkill -9 node)"', 'echo "`killall node`"', 'x=$(echo "$(date)"); pkill -f claude',
     'bash -c "pkill -9 node"', "sh -c 'pkill -f node'", 'bash -lc "cd /x && killall node"', 'sudo sh -c "kill -9 -1"',
     'bash -o pipefail -c "pkill node"', 'eval "pkill -9 node"',
+    'timeout 5 pkill -9 node', 'gtimeout -k 2 5 killall node', 'nice -n 5 pkill -f claude', 'echo x | xargs -n 1 pkill -f',
+    'sudo -u root kill -9 -1',
 ]
 ALLOW = [
     'pkill -P 123 -f "build-a/index.js"', 'pkill -9 -P 1 -f "build-(a|base)/index.js"', 'pkill -P $(cat /tmp/x.pid) 2>/dev/null',
@@ -38,6 +40,7 @@ ALLOW = [
     'kill $(cat /tmp/x.pid)', 'echo "at $(date)"; pkill -f "/Users/me/proj/server.js"', 'kill `cat /tmp/x.pid`',
     'pkill -f "$HOME/proj/server.js"', 'bash -c "npm test"', 'bash script.sh pkill', 'sh -c \'echo "pkill node"\'',
     'echo $((1 + 2)); kill 123',
+    'timeout 5 pkill -f "/Users/me/proj/server.js"', 'nice -n 5 npm test',
 ]
 
 
