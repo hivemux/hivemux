@@ -1,0 +1,48 @@
+"""The Answers tab (canvas project-1219 TA9-11): its own tab and rail entry, answers out of My turn, past answers with reopen,
+the narrow thread view. Reads the page files; tests/test_team_answers.py covers the data."""
+import os, re, unittest
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+read = lambda *p: open(os.path.join(ROOT, *p), encoding="utf-8").read()
+
+
+class AnswersTab(unittest.TestCase):
+    def setUp(self):
+        self.html, self.shell, self.css = read("share", "office", "team.html"), read("share", "office", "shell.js"), read("share", "office", "design.css")
+
+    def test_its_own_tab_after_my_turn(self):
+        self.assertIn("const TABS = ['turn', 'answers', 'status', 'board', 'setup', 'report'];", self.html)
+        self.assertIn('id="tab-answers" data-tab="answers"', self.html)
+        self.assertIn("else if (S.tab === 'answers') renderAnswers(m);", self.html)
+
+    def test_answers_left_my_turn(self):
+        kinds = re.search(r"const TKINDS = (\[.*?\]);", self.html).group(1)
+        self.assertNotIn("'reply'", kinds)
+        turn = self.html[self.html.index("function turnItems(t)"):self.html.index("const TCHIP")]
+        self.assertNotIn("replies", turn)
+        forme = self.html[self.html.index("function forMe(t)"):]
+        self.assertNotIn("replies", forme[:forme.index("return out")])
+        self.assertNotIn("data-act=\"rdoneall\"", self.html)
+
+    def test_rail_entry_and_narrow_badge(self):
+        self.assertIn("ans.className = 'hm-turnbtn ans'", self.shell)
+        self.assertIn("nb.className = 'nb blue'", self.shell)
+        self.assertIn(".hm-turnbtn.ans {", self.css)
+        self.assertIn(".rail nav.seg.nav .nb.blue {", self.css)
+
+    def test_actions_go_to_the_rows_own_project(self):
+        for act in ("/team/reply/ask", "/team/reply/done", "/team/reply/reopen"):
+            self.assertRegex(self.html, re.escape(f"post('{act}', {{ ...ansWho(a)"))
+        self.assertIn('action == "reply/reopen"', read("bin", "hivemux-office"))
+
+    def test_past_and_empty_views(self):
+        for s in ("지난 답에서 찾기 (역할, 내용, 파일 이름)", "남은 답이 없습니다", "다시 열기", "앞선 대화 ${p.early.length}개 보기"):
+            self.assertIn(s, self.html)
+
+    def test_narrow_thread_fills_the_screen(self):
+        narrow = self.css[self.css.index("/* ── narrow screens (TA8"):]
+        self.assertIn("html.ans-thread .hdr", narrow)
+        self.assertIn(".answ .a-mview { display: flex; flex-direction: column; height: calc(100dvh - 64px); }", narrow)
+
+
+if __name__ == "__main__":
+    unittest.main()

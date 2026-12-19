@@ -841,6 +841,7 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .na
   .rail .foot { flex-direction: column; gap: 6px; padding-top: 10px; }
   .rail .foot .hm-theme { width: 40px; height: 36px; }
   .rail .foot kbd, .rail .foot .hm-fs { padding: 6px 8px; }
+  .answ .agrid { flex-wrap: nowrap; gap: 16px; } .answ .alist { width: 300px; } .answ .athread { flex: 1 1 0; }
 }
 @media print {
   .rail, .hdr #topact, .hdr .tabs, .hm-more, .rep .tl .hover { display: none !important; }
