@@ -1704,10 +1704,21 @@ def stop_old(port):
         time.sleep(.1)
 
 
-def running_port():
+def file_port():
+    """The port in PORT_FILE. The live office reads only its own range: a preview once wrote its port there, and the
+    office button kept opening the preview"""
     try:
         port = int(open(PORT_FILE).read())
     except (OSError, ValueError):
+        return None
+    if not os.environ.get("HIVEMUX_OFFICE_PORT") and not PORT <= port < PORT + 20:
+        return PORT
+    return port
+
+
+def running_port():
+    port = file_port()
+    if port is None:
         return None
     state = ping(port)
     if state == "old":
@@ -2258,10 +2269,7 @@ def main(argv):
     elif argv[:1] == ["--restart"]:
         # after an update (bin/hivemux-update): a running server starts again on the new code; none running, none started
         # 업데이트 뒤 (bin/hivemux-update): 돌던 서버가 새 코드로 다시 시작한다. 안 돌았으면 띄우지 않는다
-        try:
-            port = int(open(PORT_FILE).read())
-        except (OSError, ValueError):
-            port = None
+        port = file_port()
         if port and ping(port) in ("ours", "old"):
             stop_old(port)
             start_server()
