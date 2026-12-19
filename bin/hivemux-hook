@@ -32,11 +32,21 @@
 # - 칸이 기다리는 이유 (@claude_wait "<종류>\t<도구>\t<설명>": approve 승인, plan 계획 승인, ask 질문,
 #   input 입력, error 오류. 설명은 Bash 명령의 description 이나 질문 같은 한 줄) 와 한 턴에 고친 파일
 #   (@claude_touched, 탭으로 나눈 경로) 을 기록 -> 사이드바와 벌 사무실이 보여 준다
-# Never blocks Claude: always exits 0. It prints only for a team role: a read-only one's write decision, and a
-# line on a tool's result (a diet line, waiting in a loop).
+# Always exits 0. It prints a decision only to refuse a command that kills far more than meant (any Claude,
+# bin/hivemux-killguard), and for a team role: a read-only one's write decision, and a line on a tool's result
+# (a diet line, waiting in a loop).
 
 event="$1"
 input="$(cat)"
+# Before anything that needs tmux: every Claude and subagent on this Mac goes through here (12-19 20:00 one
+# pkill killed all of them)
+if [ "$event" = PreToolUse ]; then
+  case "$input" in
+    *pkill*|*pgrep*|*killall*|*kill*-1*)
+      deny="$(printf '%s' "$input" | python3 "$(dirname "$0")/hivemux-killguard" 2>/dev/null)"
+      [ -n "$deny" ] && { printf '%s\n' "$deny"; exit 0; } ;;
+  esac
+fi
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 JQ="$(command -v jq || echo /usr/bin/jq)"
 t() { "$TMUX_BIN" "$@" </dev/null >/dev/null 2>&1; }
