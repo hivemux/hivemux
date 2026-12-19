@@ -29,6 +29,7 @@ noindex: 옛 곳의 쉬는 워크트리를 Spotlight 가 안 보는 곳으로 �
 done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이것은 잃을 것이 없는지만 확인한다.
 """
 import json, os, shutil, subprocess, sys, time
+import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 
 HOME = os.path.expanduser("~")
 
@@ -286,12 +287,7 @@ def remove(d):
 
 
 def log(folder, line):
-    try:
-        os.makedirs(os.path.join(folder, ".hivemux"), exist_ok=True)
-        with open(os.path.join(folder, ".hivemux", "cleanup.log"), "a") as f:
-            f.write(f"{int(time.time())}\t{line}\n")
-    except OSError:
-        pass
+    hivemux_logs.log(os.path.join(folder, ".hivemux", "cleanup.log"), f"{int(time.time())}\t{line}")
 
 
 def project_folder(arg):

@@ -30,6 +30,7 @@ Environment (from bin/hivemux-claude) / 환경 (bin/hivemux-claude 가 준다):
   HIVEMUX_SDK_PROJECT   the project (tmux session) / 프로젝트 (tmux 세션)
 """
 import base64, glob, json, os, re, shutil, subprocess, sys, time
+import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_credit         # an API key's ledger: spent, ran out, recharged / API 키 장부: 쓴 돈, 소진, 충전
 
@@ -579,9 +580,7 @@ def record_role_conversation(pane, sid):
             team_module().record(pane, sid)
     except Exception as e:
         try:
-            os.makedirs(os.path.join(DATA, "sdk"), exist_ok=True)
-            with open(os.path.join(DATA, "sdk", "record.log"), "a") as f:
-                f.write("%s record %s %s: %r\n" % (time.strftime("%F %T"), pane, sid, e))
+            hivemux_logs.log(os.path.join(DATA, "sdk", "record.log"), "%s record %s %s: %r" % (time.strftime("%F %T"), pane, sid, e))
         except OSError:
             pass
 
@@ -594,9 +593,7 @@ def record_role_sdk(pane, sdk_sid):
             team_module().record_sdk(pane, sdk_sid)
     except Exception as e:
         try:
-            os.makedirs(os.path.join(DATA, "sdk"), exist_ok=True)
-            with open(os.path.join(DATA, "sdk", "record.log"), "a") as f:
-                f.write("%s record-sdk %s %s: %r\n" % (time.strftime("%F %T"), pane, sdk_sid, e))
+            hivemux_logs.log(os.path.join(DATA, "sdk", "record.log"), "%s record-sdk %s %s: %r" % (time.strftime("%F %T"), pane, sdk_sid, e))
         except OSError:
             pass
 
