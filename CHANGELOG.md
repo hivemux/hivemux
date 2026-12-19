@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.128 — 2026-12-19
+
+- Office previews reach the other Mac: `hivemux-ports` forwards an office server on a port outside the live 47380-47399 (also one started from a hivemux worktree or as `bin/hivemux-office`); the live office stays out. A preview keeps its own port file, and the live office ignores a preview's port left in its file, so the office button opens the live office again.
+- An office server started inside tmux is not forwarded; the office tells another Mac's forwarded server from its own (id in `/ping`) and never stops its ssh. The office button on this computer takes a page about another computer to this computer's building.
+- A Claude that died in its pane comes back: one try with the five-minute save, then a notice; `/exit` and clocked-out panes are left. Two sessions in one folder keep their own notice.
+- Keys go into a pane one way: copy mode is let out first, and the pane must be the kind the keys are for (a shell, a Claude, or any).
+- A team role's SendMessage to a teammate goes through the hivemux inbox (the native send is denied, so the text lands once), and each routed message is written to `native.log`.
+- A role whose turn is over while a test it started still runs shows "waiting on a test" on the team page, the start file and the office, not resting.
+- The report counts a team role's Agent SDK conversations (today's tokens were 0 for roles on API keys).
+- Role records in SQLite (`ref add/search/show/export`, ingest at diet, daily backup); only a team role's diet ingests them.
+- API key credit in one ledger: the account screen and SDK status line show "ran out 12-19" or "topped up (seen 12-12) · this computer $44.61".
+- Queue: `[queue]` generated files are left out when a piece is applied and rebuilt in one commit; a ship that fails on one piece's file pulls that piece and ships the rest.
+- fsguard: a root LaunchDaemon restarts fseventsd above a 4 GB footprint (macOS 27 leak), saving diagnostics first.
+- Fixes: `ps` output with bad bytes no longer hides a process from resume or the office; an extension marking one repo from two folders shows one mark; ports checks hivemux's own listeners with one `ps` per poll.
+
 ## 0.1.127 — 2026-12-19
 
 - Worktrees are made in `~/.local/share/hivemux/worktrees.noindex` (a `.noindex` name keeps Spotlight from indexing them); `hivemux worktree noindex` moves idle older ones there (a link stays at the old path; a team role's own stay) and each project's `.hivemux/work` to `work.noindex`, which `hivemux team up` also does.
