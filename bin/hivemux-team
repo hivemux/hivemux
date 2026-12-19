@@ -1141,9 +1141,9 @@ def build_prompt(session, folder, team, role):
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's My turn tab (with the heading); never point them to a file.")
-    lines.append("hivemux keeps your answer to what the user types in your window on the My turn tab until they mark it read (your window's text scrolls away as other work comes in); you need not do anything for that. "
-                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the My turn tab: answer in your window, and run "
-                 "`hivemux team reply --to <id> '<your answer, short: the conclusion and the file path for more>'` so it joins the same thread.")
+    lines.append("hivemux keeps your answer to what the user types in your window on the team page's Answers tab until they mark it done (your window's text scrolls away as other work comes in); you need not do anything for that. "
+                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the Answers tab: answer in your window, and run "
+                 "`hivemux team reply --to <id> '<your answer, short: the conclusion and the file path for more>'` so it joins the same thread (short markdown and line breaks are kept).")
     if role["readonly"]:
         lines.append(f"You are a read-only role: do not change the project's files; hand what needs fixing to the role that owns it. "
                      f"You may write only your notes, the questions file and, for reports and check scripts, {work_dir(folder, role)}/ (and what you own).")
@@ -3448,6 +3448,13 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
 REPLY_KEEP, REPLY_TEXT = 60, 3000
 
 
+def reply_text(t):
+    """An answer's text kept with its line breaks (lists, code blocks); trailing spaces and runs of blank lines go
+    답 글: 줄바꿈은 그대로 (목록, 코드), 줄 끝 공백과 여러 빈 줄만 줄인다"""
+    lines = [ln.rstrip() for ln in str(t or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:REPLY_TEXT]
+
+
 def replies_path(folder):
     return os.path.join(team_dir(folder), "replies.json")
 
@@ -3478,6 +3485,33 @@ def past_replies(folder, days=7):
     return sorted(out, key=lambda x: -x["at"])
 
 
+def answers_list(folder, past=False, team=None):
+    """The Answers tab's threads, newest first: open ones, or those marked done (past). Each with its role's name
+    내 질문의 답 탭의 대화, 최신순: 열린 것, 또는 확인 완료한 것 (past). 역할 이름과 함께"""
+    try:
+        team = team or load(team_dir(folder))
+        names = {r["id"]: label(r) for r in team["role"]}
+    except Exception:
+        names = {}
+    out = [{"id": i.get("id"), "role": i.get("role", ""), "name": names.get(i.get("role", ""), i.get("role", "")), "at": i.get("at", 0),
+            "done_at": i.get("done_at", 0), "thread": i.get("thread", [])}
+           for i in _replies(folder)["items"] if i.get("state") == ("done" if past else "open")]
+    return sorted(out, key=lambda x: -(x["done_at"] if past else x["at"]))
+
+
+def reply_reopen(session, rid):
+    """The Answers tab's Reopen on a past answer: it is open again / 지난 답의 다시 열기: 다시 열린 답이 된다"""
+    session, folder = project(session)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        it = next((x for x in d["items"] if x.get("id") == rid and x.get("state") == "done"), None)
+        if not it:
+            die(tr("그 답을 찾을 수 없습니다", "That answer was not found"))
+        it["state"] = "open"
+        it.pop("done_at", None)
+        _replies_put(folder, d)
+
+
 def reply_cmd(session, args):
     """hivemux team reply <what was asked> <the answer> [--role R]  |  hivemux team reply --to <id> <the answer> [--role R]"""
     to, role_id, text, i = None, None, [], 0
@@ -3491,7 +3525,7 @@ def reply_cmd(session, args):
         else:
             text.append(args[i])
             i += 1
-    clean = lambda t: " ".join(str(t).split())[:REPLY_TEXT]
+    clean = reply_text
     if (to and len(text) != 1) or (not to and len(text) != 2) or not all(clean(t) for t in text):
         die(tr("쓰는 법: reply <물은 것> <답>  또는  reply --to <id> <답>", "Usage: reply <what was asked> <the answer>  or  reply --to <id> <the answer>"))
     session, folder = project(session)
@@ -3514,7 +3548,7 @@ def reply_cmd(session, args):
                   "thread": [{"who": "user", "text": clean(text[0]), "at": now}, {"who": "role", "text": clean(text[1]), "at": now}]}
             d["items"].append(it)
         _replies_put(folder, d)
-    print(tr("답을 내 차례에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept on My turn (until marked read)"))
+    print(tr("답을 내 질문의 답에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept in Answers (until marked done)"))
 
 
 def worth_a_card(q, ans):
@@ -3584,7 +3618,7 @@ def reply_done(session, rid):
 def reply_ask(session, rid, text):
     """The team page's Ask more: the follow-up joins the thread and is typed to the role that answered
     팀 화면의 더 물어보기: 덧붙인 질문이 대화에 쌓이고, 답한 역할에게 입력된다"""
-    text = " ".join(str(text or "").split())[:REPLY_TEXT]
+    text = reply_text(text)
     if not text:
         die(tr("물을 말을 적으십시오", "Write what to ask"))
     session, folder = project(session)
@@ -3601,7 +3635,7 @@ def reply_ask(session, rid, text):
                    f"{label(who) if who else '?'}: not running or has text in its prompt; not sent"))
         it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
         _replies_put(folder, d)
-    type_in(pane, ai(f"[reply {rid}] 사용자가 내 차례에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the My turn tab: ") + text)
+    type_in(pane, ai(f"[reply {rid}] 사용자가 내 질문의 답에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Answers tab: ") + " ".join(text.split()))
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
 

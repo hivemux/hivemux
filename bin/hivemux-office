@@ -1162,6 +1162,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = local_team_state("")["projects"]
             out += remote_projects()
             return self.send(200, json.dumps({"projects": out}, ensure_ascii=False))
+        if path == "/team/answers":         # the Answers tab: ?project=&ssh=&scope=one|all&past=1
+            q = query(self.path)
+            items = answers(q.get("project", ""), q.get("ssh") or None, q.get("scope", "one"), q.get("past") == "1")
+            return self.send(200, json.dumps({"items": items}, ensure_ascii=False))
         if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
             q = query(self.path)
             folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
@@ -1577,12 +1581,42 @@ def project_menu_run(name, i):
 
 
 def my_turn(folder):
-    """What waits for the person in a project: open questions + answers not yet marked read (files only, cheap; the "my turn" count)
-    사람을 기다리는 것: 열린 질문 + 확인 전 답 (파일만 읽는다, "내 차례" 숫자)"""
+    """What waits for the person in a project: open questions (files only, cheap; the "my turn" count). Answers to what
+    they asked count on their own (my_answers) / 사람을 기다리는 것: 열린 질문 (파일만, "내 차례" 숫자). 물은 것의 답은 따로 센다"""
     try:
-        return len(teams.open_questions(folder)) + len(teams.open_replies(folder))
+        return len(teams.open_questions(folder))
     except Exception:
         return 0
+
+
+def my_answers(folder):
+    """Answers to what the person asked, not yet marked done (the "Answers" count) / 확인 완료 전인 내 질문의 답 수"""
+    try:
+        return len(teams.open_replies(folder))
+    except Exception:
+        return 0
+
+
+def answers(project, ssh=None, scope="one", past=False, remotes=True):
+    """The Answers tab's threads: this project's, or every project's (this computer's, then each connected one's), open or past
+    내 질문의 답 탭의 대화: 이 프로젝트, 또는 모든 프로젝트 (이 컴퓨터, 그다음 붙어 있는 컴퓨터마다), 열린 것 또는 지난 것"""
+    def local(names):
+        where, out = teams.folders(), []
+        for n in names:
+            f = where.get(n, "")
+            if f and os.path.isfile(os.path.join(f, ".hivemux", "team.toml")):
+                out += [{**a, "project": n} for a in teams.answers_list(f, past)]
+        return out
+    def remote(host, name):
+        ok, got = remote_team(host, ["answers", name, "1" if past else ""], timeout=6)
+        return [{**a, "ssh": host} for a in got.get("items", [])] if ok else []
+    if scope != "all":
+        items = remote(ssh, project) if ssh else local([project])
+    else:
+        items = local([p["name"] for p in local_team_state("")["projects"] if p["team"]])
+        for host, _ in (connections() if remotes else []):     # a connected Mac answers for itself only, no loop back
+            items += remote(host, "")
+    return sorted(items, key=lambda x: -(x.get("done_at", 0) if past else x.get("at", 0)))
 
 
 def local_team_state(project):
@@ -1596,6 +1630,7 @@ def local_team_state(project):
     for p in projects:
         p["marks"] = marks.get(p["folder"], [])
         p["turn"] = my_turn(p["folder"]) if p["team"] else 0
+        p["ans"] = my_answers(p["folder"]) if p["team"] else 0
     out = {"lang": lang(), "projects": projects, "templates": teams.templates(), **take_nav(), "project": None}
     if project and any(p["name"] == project for p in projects):
         ok, st = team_call(teams.detail, project)
@@ -1671,6 +1706,8 @@ def team_post(action, req):
         ok, msg = team_call(teams.deploy_close, project, str(req.get("lane") or ""), str(req.get("id") or ""))
     elif action == "reply/done":
         ok, msg = team_call(teams.reply_done, project, str(req.get("id") or ""))
+    elif action == "reply/reopen":
+        ok, msg = team_call(teams.reply_reopen, project, str(req.get("id") or ""))
     elif action == "reply/ask":
         ok, msg = team_call(teams.reply_ask, project, str(req.get("id") or ""), str(req.get("text") or ""))
     elif action == "save":
@@ -2258,6 +2295,8 @@ def main(argv):
         kind = argv[1]
         if kind == "state":
             out = local_team_state(argv[2])
+        elif kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
+            out = {"items": answers(argv[2], None, "one" if argv[2] else "all", len(argv) > 3 and argv[3] == "1", remotes=False)}
         elif kind == "report":
             ok, rep = team_call(teams.report, argv[2], (argv[3] if len(argv) > 3 else "") or None)
             out = {"ok": ok, "report": rep if ok else None, "say": "" if ok else rep}
