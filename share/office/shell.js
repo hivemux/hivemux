@@ -56,16 +56,37 @@
       const w = list.filter(x => +x.turn > 0), n = w.reduce((a, x) => a + +x.turn, 0);
       turn.hidden = !n;
       const tl = nav && nav.querySelector('a[href^="/team"]');
-      if (tl) { let nb = tl.querySelector('.nb'); if (!nb) { nb = document.createElement('b'); nb.className = 'nb'; tl.append(nb); } nb.textContent = n || ''; nb.hidden = !n; }
+      if (tl) { let nb = tl.querySelector('.nb:not(.blue)'); if (!nb) { nb = document.createElement('b'); nb.className = 'nb'; tl.append(nb); } nb.textContent = n || ''; nb.hidden = !n; }
       if (!n) return;
       const cur = hmProject.get(), here = list.filter(x => x.name === cur.name && (x.ssh || '') === cur.ssh).reduce((a, x) => a + +x.turn, 0);
       turn.textContent = ''; const c = document.createElement('b'); c.className = 'c'; c.textContent = n;
       const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 차례', 'My turn');
-      const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `Here ${here} · elsewhere ${n - here}`); t.append(tb, ts); turn.append(c, t);
+      const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `${here} here · ${n - here} elsewhere`); t.append(tb, ts); turn.append(c, t);
       turn.title = w.map(x => x.name + ' ' + x.turn).join(' \u00b7 ');
       turn.onclick = () => { const best = w.slice().sort((a, b) => b.turn - a.turn)[0]; hmProject.set(best.name, best.ssh || ''); if (!location.pathname.startsWith('/team')) location.href = '/team'; };
     };
-    rail.append(turn); drawTurn(); addEventListener('hm-projects', drawTurn); hmProject.onchange(drawTurn);
+    // "answers": what roles answered to what the person asked, under My turn while any is open (TA9); the narrow bar's
+    // Team gets it as a second, blue badge / "내 질문의 답": 열린 답이 있을 때만 내 차례 밑에. 좁은 화면의 팀에는 파란 두 번째 숫자
+    const ans = document.createElement('button'); ans.type = 'button'; ans.className = 'hm-turnbtn ans'; ans.hidden = true;
+    const drawAns = () => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('hm-projects') || '[]'); } catch (e) { /* none yet / 아직 없다 */ }
+      const w = list.filter(x => +x.ans > 0), n = w.reduce((a, x) => a + +x.ans, 0);
+      ans.hidden = !n;
+      const tl = nav && nav.querySelector('a[href^="/team"]');
+      if (tl) { let nb = tl.querySelector('.nb.blue'); if (!nb) { nb = document.createElement('b'); nb.className = 'nb blue'; tl.append(nb); } nb.textContent = n || ''; nb.hidden = !n; }
+      if (!n) return;
+      const cur = hmProject.get(), here = list.filter(x => x.name === cur.name && (x.ssh || '') === cur.ssh).reduce((a, x) => a + +x.ans, 0);
+      ans.textContent = ''; const c = document.createElement('b'); c.className = 'c'; c.textContent = n;
+      const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 질문의 답', 'Answers');
+      const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `${here} here · ${n - here} elsewhere`); t.append(tb, ts); ans.append(c, t);
+      ans.title = w.map(x => x.name + ' ' + x.ans).join(' \u00b7 ');
+      ans.onclick = () => {
+        if (!here) { const best = w.slice().sort((a, b) => b.ans - a.ans)[0]; hmProject.set(best.name, best.ssh || ''); }
+        if (location.pathname.startsWith('/team')) location.hash = 'answers'; else location.href = '/team#answers';
+      };
+    };
+    rail.append(turn, ans); drawTurn(); drawAns(); addEventListener('hm-projects', () => { drawTurn(); drawAns(); }); hmProject.onchange(() => { drawTurn(); drawAns(); });
     if (nav) rail.append(nav);
     rail.append(foot);
     // narrow screens: "more" in the bottom bar opens what the rail has and the bar does not (extensions, colours, text size,

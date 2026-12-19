@@ -410,7 +410,6 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bd { display: flex; flex-direction: column; gap: 24px; max-width: 1440px; }
 .bd .sec em.n { margin-left: 0; background: var(--alert); color: #fff; border-radius: 999px; padding: 0 8px; font-style: normal; font-size: 12px; }
 .rp { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-.sec #b-rall { margin-left: auto; }
 .rp details { align-self: stretch; } .rp summary { cursor: pointer; font-size: 13px; color: var(--fg2); padding: 4px 0; }
 .rp .th { display: flex; flex-direction: column; gap: 6px; }
 .rp .msg { font-size: 15px; line-height: 1.6; padding: 8px 12px; border-radius: 12px; max-width: 92%; overflow-wrap: anywhere; }
@@ -637,6 +636,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
   <div class="ttl" id="ttl"><h1>&nbsp;</h1><p data-t="불러오는 중…|Loading…">불러오는 중…</p></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
     <button class="tab" role="tab" type="button" id="tab-turn" data-tab="turn" aria-controls="main" data-t="내 차례|My turn">내 차례</button>
+    <button class="tab" role="tab" type="button" id="tab-answers" data-tab="answers" aria-controls="main" data-t="내 질문의 답|Answers">내 질문의 답</button>
     <button class="tab" role="tab" type="button" id="tab-status" data-tab="status" aria-controls="main" data-t="현황|Status">현황</button>
     <button class="tab" role="tab" type="button" id="tab-board" data-tab="board" aria-controls="main" data-t="상황판|Board">상황판</button>
     <button class="tab" role="tab" type="button" id="tab-setup" data-tab="setup" aria-controls="main" data-t="구성|Setup">구성</button>
@@ -680,7 +680,7 @@ words();
 addEventListener('hm-lang', () => { if (D) render(); else words(); });   // a language's table came in / 언어 표가 왔다
 const FULL = {};                     // role -> its last final preview / 역할 -> 마지막 최종 미리보기
 const oldTab = t => t === 'progress' ? 'status' : t;   // old links and the remembered tab / 옛 주소와 기억한 탭
-const TABS = ['turn', 'status', 'board', 'setup', 'report'];
+const TABS = ['turn', 'answers', 'status', 'board', 'setup', 'report'];
 const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
 // 프로젝트 없는 /team (사무실의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
@@ -690,6 +690,7 @@ try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-tea
 const picked = hmProject.get();   // the project picked on any office page / 어느 사무실 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(oldTab(location.hash.slice(1))) ? oldTab(location.hash.slice(1)) : TABS.includes(oldTab(last.tab)) ? oldTab(last.tab) : 'status',
+  ascope: 'one', apast: false, asel: '', aview: '', aearly: new Set(), afull: new Set(), adraft: {}, aq: '', amore: 20, akey: null,
   sel: '', dtab: 'basic', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
 try {
@@ -860,7 +861,8 @@ function render() {
   $('#tabs').hidden = !t;
   $('#tabs').setAttribute('aria-label', tr('팀 화면', 'Team page'));
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
-  { const nq = t ? (t.questions || []).length + (t.replies || []).length : 0, tt = $('#tab-turn'); if (tt) tt.innerHTML = tr('내 차례', 'My turn') + (nq ? ` <span class="chip lead">${nq}</span>` : ''); }
+  { const nq = t ? (t.questions || []).length : 0, tt = $('#tab-turn'); if (tt) tt.innerHTML = tr('내 차례', 'My turn') + (nq ? ` <span class="chip lead">${nq}</span>` : ''); }
+  { const na = t ? (t.replies || []).length : 0, ta = $('#tab-answers'); if (ta) ta.innerHTML = tr('내 질문의 답', 'Answers') + (na ? ` <span class="chip lead eb">${na}</span>` : ''); }
   m.setAttribute('role', t ? 'tabpanel' : 'region'); m.setAttribute('aria-labelledby', t ? 'tab-' + S.tab : 'ttl');
   drawTop(); drawTitle();
   if (!D.projects.length) {
@@ -872,6 +874,7 @@ function render() {
   else if (S.tab === 'report') renderReport(m);
   else if (S.tab === 'board') renderBoard(m);
   else if (S.tab === 'turn') renderTurn(m);
+  else if (S.tab === 'answers') renderAnswers(m);
   else renderProgress(m);
   live();
 }
@@ -884,7 +887,7 @@ function drawTop() {
   if (!t) { put('#chips', ''); put('#topact', ''); setSub(tr('팀 없음', 'No team'), false); return; }
   const running = t.roles.filter(r => r.running).length, n = forMe(t).length, work = t.roles.filter(r => kOf(r) === 'run').length, rest = t.roles.filter(r => PGROUP[kOf(r)] === 'idle').length;
   setSub(running ? tr(`일하는 중 ${work}/${t.roles.length}`, `Working ${work}/${t.roles.length}`) : '', running > 0);
-  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip run"><span class="dot run"></span>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip idle"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
+  put('#chips', running ? `<span class="chip wait"><span class="dot wait"></span>${tr(`나를 기다림 ${n}`, `Waiting for me ${n}`)}</span><span class="chip c-run"><i></i>${tr(`일함 ${work}`, `Working ${work}`)}</span><span class="chip idle"><span class="dot idle"></span>${tr(`쉼 ${rest}`, `Resting ${rest}`)}</span>` : '');
   put('#topact', running ? `<button class="btn" type="button" data-act="tdown">${tr('팀 멈추기', 'Stop team')}</button>`
     : t.roles.length ? `<button class="btn primary" type="button" data-act="tup">▶ ${tr('팀 시작', 'Start team')}</button>` : '');
 }
@@ -964,6 +967,7 @@ function live() {
   }
   if (S.tab === 'setup' && $('#s-chart')) { put('#s-chart', orgChart(t)); sheetLive(); }
   if (S.tab === 'turn' && $('#t-list')) turnLive(t);
+  if (S.tab === 'answers' && $('#a-body')) ansLive(t);
   if (S.tab === 'board' && $('#b-dp')) boardLive(t);
 }
 
@@ -1361,7 +1365,6 @@ function progWatch(t) {
 function forMe(t) {
   const out = [], trust = t.roles.filter(r => r.trust);
   if (trust.length) out.push({ kind: 'trust', roles: trust });
-  (t.replies || []).slice().reverse().forEach(r => out.push({ kind: 'reply', rp: r }));
   (t.questions || []).forEach(q => out.push({ kind: 'q', q, r: qRole(t, q) }));
   t.roles.filter(r => kOf(r) === 'wait' && !r.trust).forEach(r => out.push({ kind: 'wait', r }));
   return out;
@@ -1372,7 +1375,7 @@ function forMe(t) {
 // stay in S.drafts so a poll that redraws the questions keeps what is typed
 // 답은 질문한 역할에게 바로, 역할마다 한 메시지로 간다 (bin/hivemux-team question_answer). 쓰던 답은 S.drafts 에
 // 두어, 질문을 다시 그려도 입력한 것이 남는다
-S.drafts = {}; S.rdrafts = {};
+S.drafts = {};
 // a little markdown: headings, bullets, **bold**, `code`, [막음]/[blocks] / 조금의 마크다운: 제목, 목록, 굵게, 코드, [막음]
 const mdInline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
 function mdLite(text) {
@@ -1471,24 +1474,22 @@ function qPreview(path) {
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
-const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['reply', '답변', 'Answers'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
+const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
 function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
     <div class="trow"><div class="seg tfilter" role="group" aria-label="${tr('종류 거르기', 'Filter by kind')}" id="t-filter"></div><div id="t-scope"></div></div>
     <div class="tgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
-      <div class="tkeys muted small"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
+      <div class="tkeys muted small"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
     <section class="tdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
-    <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn" type="button" data-act="rdoneall" id="b-rall" hidden>${tr('모두 확인 완료', 'Mark all read')}</button><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
+    <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null;
-  S.rpKey = null;
-  m.oninput = e => { const tr_ = e.target.closest('textarea[data-r]'); if (tr_) { S.rdrafts[tr_.dataset.r] = tr_.value; return; } const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; boardBar(team()); } };
-  m.onkeydown = e => { const tr_ = e.target.closest('textarea[data-r]'); if (tr_ && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); askMore(tr_.dataset.r); return; }
-    const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([+ta.dataset.q]); return; }
+  m.oninput = e => { const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; boardBar(team()); } };
+  m.onkeydown = e => { const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([+ta.dataset.q]); return; }
     if (/^(TEXTAREA|INPUT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'j' || e.key === 'k') { e.preventDefault(); turnStep(e.key === 'j' ? 1 : -1); }
-    const key = e.key.toLowerCase(), hit = key === 'e' ? $('[data-act=rdone]') : key === 'r' ? $('textarea[data-r]') : key === 'w' ? $('#t-detail [data-act=goto]') : key === 'l' ? 'later' : null;
-    if (hit === 'later') { e.preventDefault(); turnStep(1); } else if (hit) { e.preventDefault(); key === 'r' ? hit.focus() : hit.click(); } };
+    const key = e.key.toLowerCase(), hit = key === 'w' ? $('#t-detail [data-act=goto]') : key === 'l' ? 'later' : null;
+    if (hit === 'later') { e.preventDefault(); turnStep(1); } else if (hit) { e.preventDefault(); hit.click(); } };
 }
 // what waits on the person, oldest first: approvals (a role is blocked), then questions in file order, then answers by time
 // 사람을 기다리는 것, 오래된 순: 승인(역할이 막힘), 질문(파일 순서), 답변(시간 순)
@@ -1500,10 +1501,9 @@ function turnItems(t) {
   if (trust.length) out.push({ id: 'trust', kind: 'approve', title: tr('이 폴더를 신뢰할지 확인', 'Trust this folder'), who: trust.map(r => r.name).join(', '), trust });
   t.roles.filter(r => kOf(r) === 'wait' && !r.trust).forEach(r => out.push({ id: 'w:' + r.id, kind: 'approve', title: tr(`${r.name}의 응답 대기`, `${r.name} is waiting`), who: r.name, since: r.since, r }));
   (t.questions || []).forEach(q => { const r = qRole(t, q); out.push({ id: 'q:' + q.i, kind: 'q', title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r }); });
-  (t.replies || []).forEach(rp => { const last = rp.thread[rp.thread.length - 1]; out.push({ id: 'r:' + rp.id, kind: 'reply', title: String(last.text).replace(/\s+/g, ' ').slice(0, 60), who: (flowOf(t).find(x => x.id === rp.role) || {}).name || '', at: rp.at, rp }); });
   return out;
 }
-const TCHIP = { past: ['done', '확인함', 'Read'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'], reply: ['run', '답변', 'Answer'] };
+const TCHIP = { past: ['done', '확인함', 'Read'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'] };
 function turnStep(d) {
   const t = team(); if (!t) return;
   const its = (S.tkind === 'past' ? pastItems(t) : turnItems(t)).filter(x => S.tkind === 'all' || x.kind === S.tkind); if (!its.length) return;
@@ -1522,13 +1522,6 @@ function qDetail(t, x) {
     <div class="iacts"><button class="btn primary" type="button" data-act="qsend" data-q="${q.i}">${tr('보내기', 'Send')} <kbd>⌘↵</kbd></button><span style="flex:1"></span>
       ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
       <button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button><button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
-}
-function rpDetail(t, x) {
-  const r = x.rp;
-  return `<div class="card rp"><div class="qh"><span class="chip c-run">${tr('답변', 'Answer')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(r.at)}</time></div>
-    <div class="th">${r.thread.length > 2 ? `<details><summary>${tr(`앞선 대화 ${r.thread.length - 2}개`, `${r.thread.length - 2} earlier messages`)}</summary><div class="th">${r.thread.slice(0, -2).map(msgHtml).join('')}</div></details>` : ''}${r.thread.slice(-2).map(msgHtml).join('')}</div>
-    <div class="ans"><label class="sr" for="rp${r.id}">${tr('더 물어보기', 'Ask more')}</label><textarea id="rp${r.id}" data-r="${r.id}" rows="2" placeholder="${tr('더 물어볼 것 (⌘Enter 로 보내기)', 'Ask more (⌘Enter sends)')}">${esc(S.rdrafts[r.id] || '')}</textarea></div>
-    <div class="iacts"><button class="btn primary" type="button" data-act="rdone" data-r="${r.id}">${tr('확인 완료', 'Mark read')}</button><button class="btn" type="button" data-act="rask" data-r="${r.id}">${tr('더 물어보기', 'Ask more')}</button></div></div>`;
 }
 function pastDetail(t, x) {
   return `<div class="card rp"><div class="qh"><span class="chip c-done">${tr('확인함', 'Read')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div><div class="th">${x.rp.thread.map(msgHtml).join('')}</div></div>`;
@@ -1556,7 +1549,7 @@ function turnAll() {
 const NARROW = matchMedia('(max-width: 767px)');
 NARROW.addEventListener('change', () => { S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team()); });
 const itemKey = x => x.id + (x.q ? x.q.head : x.rp ? x.rp.thread.length + ':' + x.rp.at : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
-const itemDetail = (t, x) => x.kind === 'q' ? qDetail(t, x) : x.kind === 'reply' ? rpDetail(t, x) : x.kind === 'past' ? pastDetail(t, x) : apDetail(t, x);
+const itemDetail = (t, x) => x.kind === 'q' ? qDetail(t, x) : x.kind === 'past' ? pastDetail(t, x) : apDetail(t, x);
 function turnLive(t) {
   // the scope sets the kind first, so 'past' lists past items on the first draw / 범위가 먼저 종류를 정한다
   const scope = NARROW.matches ? 'one' : S.tscope;
@@ -1578,11 +1571,8 @@ function turnLive(t) {
     const open = new Set((t.questions || []).map(q => String(q.i)));
     Object.keys(S.drafts).forEach(k => { if (!open.has(k)) delete S.drafts[k]; });
     Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
-    const rids = new Set((t.replies || []).map(r => r.id));
-    Object.keys(S.rdrafts).forEach(k => { if (!rids.has(k)) delete S.rdrafts[k]; });
     put('#t-detail', NARROW.matches ? its.map(x => itemDetail(t, x)).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
   }
-  if ($('#b-rall')) $('#b-rall').hidden = (t.replies || []).length < 2;
   boardBar(t);
 }
 // the board is read-only: what is shipping, what the lead wrote, what each role is on. Answers live on the My turn tab.
@@ -1641,16 +1631,206 @@ function deployCards(dep) {
 // the answers kept for the user (hivemux team reply): a thread each, until marked read; more can be asked in the same thread
 // 사용자에게 남겨 둔 답: 확인 완료까지 대화 하나씩. 같은 대화에 더 물을 수 있다
 const msgHtml = m => `<div class="msg ${m.who === 'user' ? 'user' : 'role'}"><div class="md">${mdLite(m.text)}</div><time>${when(m.at)}</time></div>`;
-async function askMore(id) {
-  const text = (S.rdrafts[id] || '').trim();
+// ── Answers to my questions (TA9-11): what roles answered when the person asked them in their windows. Kept until marked
+// done; a follow-up joins the thread. Questions a role asks the person stay on My turn (the other way round)
+// ── 내 질문의 답: 역할 창에서 물어본 것에 역할이 해 준 답. 확인 완료까지 남고, 더 물으면 같은 대화에 붙는다
+const ANS = { all: null, allAt: 0, past: null, pastKey: '', busy: false };
+const ansIni = n => /^[가-힣]/.test(n || '') ? n[0] : String(n || '?').slice(0, 2);
+const ansKey = a => (a.ssh || '') + '|' + a.project + '|' + a.id;
+const ansWho = a => ({ project: a.project, ...(a.ssh ? { ssh: a.ssh } : {}) });
+const ansPlain = s => String(s || '').replace(/```[\s\S]*?```/g, ' ').replace(/\*\*|[`#>]/g, '').replace(/\s+/g, ' ').trim();
+// the list shows an answer's first paragraph / 목록에는 답의 첫 문단
+const ansLead = s => ansPlain(String(s || '').replace(/```[\s\S]*?```/g, '').split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+[.)])\s)/).find(x => x.trim()) || s);
+const ansFirst = a => a.thread.find(m => m.who === 'user') || a.thread[0] || { text: '', at: a.at };
+const ansLastRole = a => a.thread.slice().reverse().find(m => m.who === 'role') || { text: '' };
+const ansWaiting = a => (a.thread[a.thread.length - 1] || {}).who === 'user';
+function ansAgo(at) {
+  const s = Date.now() / 1000 - at, d = new Date(at * 1000);
+  if (s < 60) return tr('방금', 'now');
+  if (s < 3600) return tr(`${Math.floor(s / 60)}분 전`, `${Math.floor(s / 60)}m ago`);
+  if (s < 86400 && new Date().toDateString() === d.toDateString()) return tr(`${Math.floor(s / 3600)}시간 전`, `${Math.floor(s / 3600)}h ago`);
+  return ansDay(at);
+}
+function ansDay(at) {
+  const d = new Date(at * 1000), y = new Date(Date.now() - 864e5), t = d.toTimeString().slice(0, 5);
+  if (new Date().toDateString() === d.toDateString()) return tr(`오늘 ${t}`, `Today ${t}`);
+  if (y.toDateString() === d.toDateString()) return tr(`어제 ${t}`, `Yesterday ${t}`);
+  return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// an answer's short markdown: paragraphs, - and 1. lists, ``` code, **bold**, `code` (a path in it marked) / 답의 짧은 마크다운
+function ansMd(text) {
+  const path = c => !/\s|\(/.test(c) && (/\//.test(c) || /\.\w{1,5}$/.test(c));
+  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, (m, c) => `<span class="ic${path(c) ? ' path' : ''}">${c}</span>`);
+  let out = '', list = '', code = null;
+  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
+  for (const raw of String(text || '').split('\n')) {
+    if (code !== null) { if (/^\s*```/.test(raw)) { out += `<pre class="cb">${esc(code.join('\n'))}</pre>`; code = null; } else code.push(raw); continue; }
+    if (/^\s*```/.test(raw)) { close(); code = []; continue; }
+    const l = raw.trimEnd(), ul = l.match(/^\s*[-*]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
+    if (ul || ol) { const k = ul ? 'ul' : 'ol'; if (list !== k) { close(); out += `<${k}>`; list = k; } out += `<li>${inl((ul || ol)[1])}</li>`; continue; }
+    close();
+    if (!l.trim()) continue;
+    const h = l.match(/^#{1,6}\s+(.*)/);
+    out += h ? `<p><b>${inl(h[1])}</b></p>` : `<p>${inl(l)}</p>`;
+  }
+  if (code !== null) out += `<pre class="cb">${esc(code.join('\n'))}</pre>`;
+  close();
+  return out;
+}
+// this project's open answers come with the team's data; every project's and the past ones are asked for
+// 이 프로젝트의 열린 답은 팀 자료에 온다. 모든 프로젝트와 지난 답은 따로 묻는다
+function ansHere(t) {
+  return (t.replies || []).map(rp => ({ ...rp, name: (role(rp.role) || {}).name || rp.role || '', project: S.project, ...(S.ssh ? { ssh: S.ssh } : {}) })).sort((a, b) => b.at - a.at);
+}
+const ansAllN = () => (D.projects || []).reduce((n, p) => n + (+p.ans || 0), 0);
+async function ansFetch(force) {
+  if (ANS.busy) return;
+  const wantAll = S.ascope === 'all' && !S.apast, pk = S.apast || ansEmpty() ? (S.ascope === 'all' ? 'all' : KEY()) : '';
+  const due = wantAll && (force || Date.now() - ANS.allAt > 4000), pdue = pk && (force || ANS.pastKey !== pk);
+  if (!due && !pdue) return;
+  ANS.busy = true;
+  try {
+    if (due) { const r = await (await fetch('/team/answers?scope=all', { cache: 'no-store' })).json(); ANS.all = r.items || []; ANS.allAt = Date.now(); }
+    if (pdue) { const r = await (await fetch('/team/answers?' + QS() + '&past=1&scope=' + (S.ascope === 'all' ? 'all' : 'one'), { cache: 'no-store' })).json(); ANS.past = r.items || []; ANS.pastKey = pk; }
+  } catch (e) { /* the next poll asks again / 다음 폴링에서 다시 묻는다 */ }
+  ANS.busy = false;
+  if (S.tab === 'answers' && team()) ansLive(team());
+}
+const ansOpen = t => S.ascope === 'all' ? (ANS.all || ansHere(t)) : ansHere(t);
+const ansEmpty = () => { const t = team(); return !!t && !S.apast && !ansOpen(t).length; };
+function renderAnswers(m) {
+  m.className = 'cols';
+  m.innerHTML = `<div class="answ" style="grid-column:1/-1">
+    <div class="ahead"><div class="asub">${tr('역할 창에서 내가 물어본 것에 역할이 해 준 답입니다. 확인 완료를 누르기 전까지 여기 남습니다.', 'What roles answered when you asked them in their windows. Each one stays here until you mark it done.')}</div>
+      <div class="adir"><span class="way"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/></svg>${tr('나 → 역할 → 나', 'You → role → you')}</span><span>${tr('역할이 나에게 묻는 질문은 내 차례에 있습니다.', 'Questions that roles ask you are in My turn.')}</span><a href="#turn">${tr('내 차례로', 'Go to My turn')}</a></div>
+      <div class="arow" id="a-row"></div></div>
+    <div id="a-body"></div></div>`;
+  S.akey = null;
+  m.oninput = e => { const ta = e.target.closest('textarea[data-a]'); if (ta) S.adraft[ta.dataset.a] = ta.value; const q = e.target.closest('#a-find'); if (q) { S.aq = q.value; S.amore = 20; S.akey = null; ansLive(team()); } };
+  m.onkeydown = e => {
+    const ta = e.target.closest('textarea[data-a]');
+    if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ansAsk(ta.dataset.a); return; }
+    if (/^(TEXTAREA|INPUT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey || S.apast) return;
+    const k = e.key.toLowerCase();
+    if (k === 'j' || k === 'k') { e.preventDefault(); ansStep(k === 'j' ? 1 : -1); }
+    else if (e.key === 'E') { e.preventDefault(); ACT.adoneall(); }
+    else if (k === 'e') { const b = $('#a-thread [data-act=adone]'); if (b) { e.preventDefault(); b.click(); } }
+    else if (k === 'r') { const x = $('textarea[data-a]'); if (x) { e.preventDefault(); x.focus(); } }
+    else if (k === 'w') { const b = $('#a-thread [data-act=goto]'); if (b) { e.preventDefault(); b.click(); } }
+  };
+}
+function ansStep(d) {
+  const its = ansOpen(team() || {}); if (!its.length) return;
+  const i = Math.max(0, its.findIndex(a => ansKey(a) === S.asel)), n = its[Math.min(its.length - 1, Math.max(0, i + d))];
+  S.asel = ansKey(n); ansLive(team());
+}
+function ansLive(t) {
+  if (!$('#a-body')) return;
+  ansFetch();
+  const here = (t.replies || []).length, alln = Math.max(ansAllN(), here), its = ansOpen(t), narrow = NARROW.matches;
+  const seg = (k, on, label) => `<button type="button" data-act="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+  put('#a-row', `<div class="segb" role="group" aria-label="${tr('보기', 'View')}">${seg('aopen', !S.apast, tr(`열린 답 ${its.length}`, `Open ${its.length}`))}${seg('apast', S.apast, tr('지난 답 보기', 'Show past answers'))}</div><span style="flex:1"></span>`
+    + (!S.apast && its.length > 1 && !narrow ? `<button type="button" class="btn small" data-act="adoneall">${tr('모두 확인 완료', 'Mark all done')} <kbd>⇧E</kbd></button>` : '')
+    + (narrow ? '' : `<div class="segb" role="group" aria-label="${tr('프로젝트 범위', 'Project scope')}">${seg('aone', S.ascope !== 'all', tr(`이 프로젝트 ${here}`, `This project ${here}`))}${seg('aall', S.ascope === 'all', tr(`모든 프로젝트 ${alln}`, `All projects ${alln}`))}</div>`));
+  document.documentElement.classList.toggle('ans-thread', narrow && !S.apast && !!S.asel && S.aview === 'thread' && its.some(a => ansKey(a) === S.asel));
+  if (S.apast) return ansPastLive();
+  if (!its.some(a => ansKey(a) === S.asel)) S.asel = its[0] ? ansKey(its[0]) : '';
+  const sel = its.find(a => ansKey(a) === S.asel);
+  const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), Math.floor(Date.now() / 60000)].join('#');
+  if (S.akey === key) return;
+  S.akey = key;
+  const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]');
+  if (!its.length) return put('#a-body', ansEmptyHtml(t));
+  if (narrow && S.aview === 'thread' && sel) { put('#a-body', ansNarrowThread(sel, its)); const th = $('.a-thr'); if (th) th.scrollTop = th.scrollHeight; return; }
+  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="al">${its.map(ansRow).join('')}</div></section>`);
+  put('#a-body', `<div class="agrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl">${tr('최신순', 'Newest first')}</div><div class="al">${its.map(ansRow).join('')}</div>
+      <div class="akeys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인 완료', 'Mark done')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
+    <section class="card athread" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
+  if (draft) { const x = $(`textarea[data-a="${CSS.escape(draft.dataset.a)}"]`); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
+}
+function ansRow(a) {
+  const on = ansKey(a) === S.asel, wait = ansWaiting(a);
+  return `<button type="button" class="ai${on ? ' on' : ''}" aria-pressed="${on}" data-act="asel" data-k="${esc(ansKey(a))}">
+    <span class="ai-h">${wait ? '' : `<span class="dot run" aria-label="${tr('안 읽음', 'Unread')}"></span>`}<span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span><span class="tm">${ansAgo(a.at)}</span></span>
+    <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span>
+    <span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span>
+    <span class="ai-m">${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
+}
+// one message: the role's as markdown (a long one cut, with "show all"), the person's in a bubble / 말 하나: 역할은 마크다운 (길면 잘림), 나는 말풍선
+function ansMsg(a, m, last, small) {
+  const me = m.who === 'user', k = ansKey(a) + ':' + m.at + ':' + m.text.length, lines = m.text.split('\n').length, long = !me && !last && (lines > (small ? 6 : 14) || m.text.length > (small ? 400 : 1200));
+  const full = S.afull.has(k), more = Math.max(1, lines - (small ? 4 : 7));
+  return `<div class="m"><span class="av${me ? ' me' : ''}">${esc(me ? tr('나', 'You') : ansIni(a.name))}</span><div style="min-width:0">
+    <div class="mh"><b>${esc(me ? tr('나', 'You') : a.name)}</b>${small ? '' : `<span>→ ${esc(me ? a.name : tr('나', 'you'))}</span>`}<span class="mono">${hm(m.at)}</span>${last && !me ? `<span class="chip sm c-run">${tr('새 답', 'New')}</span>` : ''}</div>
+    ${me ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : `<div class="md${long && !full ? ' clip' : ''}">${ansMd(m.text)}</div>`}
+    ${long && !full ? `<div class="cut"><button type="button" class="btn ghost small" data-act="afull" data-k="${esc(k)}">${tr(`전체 보기 · ${more}줄 더`, `Show all · ${more} more lines`)}</button></div>` : ''}</div></div>`;
+}
+// the thread: the first question as its title, the last three messages, the ones before folded / 대화: 첫 질문이 제목, 마지막 셋, 그 앞은 접힘
+function ansParts(a) {
+  const rest = a.thread.slice(a.thread.indexOf(ansFirst(a)) + 1), open = S.aearly.has(ansKey(a)), cut = open ? 0 : Math.max(0, rest.length - 3);
+  return { rest, early: rest.slice(0, cut), shown: rest.slice(cut) };
+}
+function ansThread(a, its) {
+  const p = ansParts(a), q = ansFirst(a), rounds = a.thread.filter(m => m.who === 'role').length, r = a.project === S.project && (a.ssh || '') === S.ssh ? role(a.role) : null;
+  return `<div class="row ath"><span class="chip c-run"><i></i>${tr('답', 'Answer')}</span><span class="who">${esc(a.name)} → ${tr('나', 'you')} · ${esc(a.project)} · ${tr(`말 ${a.thread.length}개 · ${rounds}번 오감`, `${a.thread.length} messages · ${rounds} rounds`)}</span><span style="flex:1"></span><span class="who mono">${its.indexOf(a) + 1} / ${its.length}</span>
+      ${r && r.pane ? `<button type="button" class="btn small" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 보기', 'Open window')} <kbd>W</kbd></button>` : ''}</div>
+    <div class="aq"><span class="lbl">${tr(`내가 물은 것 · ${hm(q.at)}`, `You asked · ${hm(q.at)}`)}</span><div class="q">${esc(ansPlain(q.text))}</div></div>
+    ${p.early.length ? `<button type="button" class="amore" data-act="aearly" data-k="${esc(ansKey(a))}" aria-expanded="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>${tr(`앞선 대화 ${p.early.length}개 보기 · ${hm(p.early[0].at)}–${hm(p.early[p.early.length - 1].at)}`, `Show ${p.early.length} earlier messages · ${hm(p.early[0].at)}–${hm(p.early[p.early.length - 1].at)}`)}</button>` : ''}
+    <div class="msgs">${p.shown.map((m, i) => ansMsg(a, m, i === p.shown.length - 1)).join('')}</div>
+    <div class="cmp"><label class="lbl" for="a-ask">${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}</label>
+      <textarea id="a-ask" class="ta" rows="3" data-a="${esc(ansKey(a))}" placeholder="${tr('같은 대화에 이어서 물어보기 (⌘Enter로 보내기)', 'Continue this conversation (⌘Enter to send)')}">${esc(S.adraft[ansKey(a)] || '')}</textarea>
+      <div class="row"><button type="button" class="btn primary" data-act="aask" data-k="${esc(ansKey(a))}">${tr('보내기', 'Send')} <kbd>⌘↵</kbd></button><span class="hint">${tr(`${esc(a.name)} 창으로 보냅니다. 답이 오면 이 대화에 이어서 붙습니다.`, `Goes to the ${esc(a.name)} window. The reply joins this conversation.`)}</span><button type="button" class="btn" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')} <kbd>E</kbd></button></div></div>`;
+}
+// narrow: one answer on the whole screen, back to the list at the top, asking more above the bottom bar (TA10)
+// 좁은 화면: 답 하나가 화면 전체, 위에 목록으로 돌아가기, 아래 막대 위에 더 물어보기
+function ansNarrowThread(a, its) {
+  const p = ansParts(a), q = ansFirst(a);
+  return `<div class="a-mview"><div class="a-mtop"><button type="button" class="backb" data-act="aback" aria-label="${tr(`내 질문의 답 목록으로, 열린 답 ${its.length}개`, `Back to answers, ${its.length} open`)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>${tr('답', 'Answers')}<em>${its.length}</em></button><span style="flex:1"></span><button type="button" class="btn small" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')}</button></div>
+    <div class="a-meta"><div class="who"><span class="chip sm c-run">${tr('답', 'Answer')}</span>${esc(a.name)} → ${tr('나', 'you')} · ${esc(a.project)} · ${ansAgo(a.at)}</div><div class="q">${esc(ansPlain(q.text))}</div>
+      ${p.early.length ? `<div class="row"><span class="who">${tr(`말 ${a.thread.length}개 · 앞선 ${p.early.length}개 접힘`, `${a.thread.length} messages · ${p.early.length} earlier hidden`)}</span><button type="button" class="btn ghost small" data-act="aearly" data-k="${esc(ansKey(a))}" aria-expanded="false">${tr('펼치기', 'Expand')}</button></div>` : ''}</div>
+    <div class="a-thr"><div class="msgs">${p.shown.map((m, i) => ansMsg(a, m, i === p.shown.length - 1, true)).join('')}</div></div>
+    <div class="a-mcmp"><label for="a-ask" class="sr">${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}</label><textarea id="a-ask" class="ta" rows="1" data-a="${esc(ansKey(a))}" placeholder="${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}">${esc(S.adraft[ansKey(a)] || '')}</textarea>
+      <button type="button" class="sendb" data-act="aask" data-k="${esc(ansKey(a))}" aria-label="${tr('보내기', 'Send')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
+}
+function ansEmptyHtml(t) {
+  const pn = ANS.past ? ANS.past.length : 0, tn = (t.questions || []).length;
+  return `<section class="card aempty" aria-label="${tr('빈 상태', 'Empty')}"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="var(--done)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16.2 9.6"/></svg>
+    <div class="et">${tr('남은 답이 없습니다', 'No answers left')}</div>
+    <p>${tr('역할 창에서 물어본 것에 답이 오면 여기에 모입니다.', 'When a role answers something you asked in its window, it shows up here.')}${pn ? ' ' + tr(`확인 완료한 답 ${pn}개는 지난 답에서 다시 볼 수 있습니다.`, `The ${pn} answers you marked done are in past answers.`) : ''}</p>
+    <div class="row"><button type="button" class="btn" data-act="apast">${tr('지난 답 보기', 'Show past answers')}</button>${tn ? `<a class="btn ghost" href="#turn">${tr(`내 차례 ${tn}개 보기`, `See My turn (${tn})`)}</a>` : ''}</div></section>`;
+}
+function ansPastLive() {
+  const all = ANS.past || [], q = (S.aq || '').toLowerCase();
+  const hit = q ? all.filter(a => (a.name + ' ' + a.project + ' ' + a.thread.map(m => m.text).join(' ')).toLowerCase().includes(q)) : all, shown = hit.slice(0, S.amore);
+  const key = ['past', S.ascope, ANS.pastKey, all.length, all.map(a => a.id + a.done_at).join(','), q, S.amore, Math.floor(Date.now() / 60000)].join('#');
+  if (S.akey === key) return;
+  S.akey = key;
+  const box = $('#a-body'), focus = document.activeElement && document.activeElement.id === 'a-find';
+  const head = `<div class="row apsearch"><label for="a-find" class="sr">${tr('지난 답에서 찾기 (역할, 내용, 파일 이름)', 'Search past answers (role, text, file name)')}</label><input id="a-find" type="search" value="${esc(S.aq || '')}" placeholder="${tr('지난 답에서 찾기 (역할, 내용, 파일 이름)', 'Search past answers (role, text, file name)')}"><span class="who">${tr(`확인 완료한 답 ${hit.length}개 · 최신순`, `${hit.length} answers marked done · newest first`)}</span></div>`;
+  const rows = shown.map(a => `<div class="pr"><div class="pl"><span class="ai-h"><span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span></span>
+      <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span><span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span></div>
+      <div class="r"><span class="chip sm c-done">${tr('확인 완료', 'Done')} · ${ansDay(a.done_at)}</span><button type="button" class="btn small" data-act="areopen" data-k="${esc(ansKey(a))}">${tr('다시 열기', 'Reopen')}</button></div></div>`).join('');
+  if (box.querySelector('.apsearch') && focus) { box.querySelector('.apsearch .who').textContent = tr(`확인 완료한 답 ${hit.length}개 · 최신순`, `${hit.length} answers marked done · newest first`); put(box.querySelector('.aplist'), rows + ansPastMore(hit)); return; }
+  put('#a-body', `<div class="apast">${head}<section class="card aplist" aria-label="${tr('지난 답 목록', 'Past answers')}">${ANS.past ? rows + ansPastMore(hit) : ''}</section></div>`);
+}
+const ansPastMore = hit => hit.length > S.amore ? `<div class="akeys amorep"><button type="button" class="btn ghost small" data-act="amorep">${tr(`${Math.min(20, hit.length - S.amore)}개 더 보기`, `Show ${Math.min(20, hit.length - S.amore)} more`)}</button></div>` : '';
+const ansFind = k => [...ansOpen(team() || {}), ...(ANS.past || [])].find(a => ansKey(a) === k);
+async function ansAsk(k) {
+  const a = ansFind(k), text = (S.adraft[k] || '').trim();
+  if (!a) return;
   if (!text) return toast(tr('물을 말을 적으십시오', 'Write what to ask.'));
-  const r = await post('/team/reply/ask', { ...P(), id, text });
-  if (r.ok) delete S.rdrafts[id];
+  const r = await post('/team/reply/ask', { ...ansWho(a), id: a.id, text });
+  if (r.ok) delete S.adraft[k];
   toast(r.say || (r.ok ? tr('보냈습니다', 'Sent.') : tr('보내지 못했습니다', 'Could not send.')));
-  S.rpKey = null; load();
+  S.akey = null; ANS.allAt = 0; load();
+}
+async function ansDone(list) {
+  const rs = await Promise.all(list.map(a => post('/team/reply/done', { ...ansWho(a), id: a.id })));
+  if (rs.some(r => !r.ok)) toast(rs.length > 1 ? tr('일부는 표시하지 못했습니다', 'Some could not be marked.') : rs[0].say || tr('표시하지 못했습니다', 'Could not mark it.'));
+  S.akey = null; S.aview = ''; ANS.allAt = 0; ANS.pastKey = ''; S.sig = ''; load();
 }
 function boardLive(t) {
-  const nq = ((t.questions || []).length) + ((t.replies || []).length);
+  const nq = (t.questions || []).length;
   if ($('#b-turn')) { $('#b-turn').hidden = !nq; put('#b-tn', String(nq)); put('#b-tt', tr(`내 차례 ${nq}개가 기다립니다`, `${nq} waiting for your turn`)); }
   const dep = t.deploys;
   put('#b-dp', dep && dep.releases ? deployCards(dep) : '');
@@ -1690,7 +1870,7 @@ function boardBar(t) {
   info.textContent = ready.length ? tr(`답 ${ready.length}개 → ${who.length}개 역할에 한 통씩 (${who.join(', ')}). 역할마다 한 번만 깨어납니다.`, `${ready.length} answers → one message to each of ${who.length} roles (${who.join(', ')}); each wakes once.`)
     : tr('적은 답이 없습니다. 답을 여러 개 적고 모두 보내기를 누르면 역할마다 한 통으로 묶어 보냅니다.', 'No answers yet. Write several and Send all bundles them, one message per role.');
   all.disabled = !ready.length;
-  $('#b-bar').hidden = !qs.length && !((t && t.replies) || []).length;
+  $('#b-bar').hidden = !qs.length;
 }
 // Sending waits 5 s with an Undo; the drafts stay until it goes / 보내기는 5초 동안 되돌릴 수 있다. 가기 전까지 초안은 그대로
 function sendAnswers(ids) {
@@ -2143,6 +2323,19 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
 document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.rtbl tbody tr[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ACT[r.dataset.act](r, e); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
+  asel: b => { S.asel = b.dataset.k; S.aview = 'thread'; S.akey = null; ansLive(team()); if (!NARROW.matches) { const x = $('#a-thread'); if (x && x.getBoundingClientRect().top < 0) x.scrollIntoView({ block: 'start' }); } else window.scrollTo(0, 0); },
+  aback: () => { S.aview = ''; S.akey = null; ansLive(team()); window.scrollTo(0, 0); },
+  aopen: () => { S.apast = false; S.akey = null; ansLive(team()); },
+  apast: () => { S.apast = true; S.aview = ''; S.akey = null; ANS.pastKey = ''; ansLive(team()); },
+  aone: () => { S.ascope = 'one'; S.akey = null; ANS.pastKey = ''; ansLive(team()); },
+  aall: () => { S.ascope = 'all'; S.akey = null; ANS.pastKey = ''; ansFetch(true); ansLive(team()); },
+  aearly: b => { S.aearly.add(b.dataset.k); S.akey = null; ansLive(team()); },
+  afull: b => { S.afull.add(b.dataset.k); S.akey = null; ansLive(team()); },
+  aask: b => ansAsk(b.dataset.k),
+  adone: b => { const a = ansFind(b.dataset.k); if (a) { b.disabled = true; ansDone([a]); } },
+  adoneall: () => { const its = ansOpen(team() || {}); if (its.length) ansDone(its); },
+  areopen: async b => { const a = ansFind(b.dataset.k); if (!a) return; b.disabled = true; const r = await post('/team/reply/reopen', { ...ansWho(a), id: a.id }); if (!r.ok) toast(r.say || tr('다시 열지 못했습니다', 'Could not reopen it.')); S.akey = null; ANS.pastKey = ''; ANS.allAt = 0; S.sig = ''; load(); },
+  amorep: () => { S.amore += 20; S.akey = null; ansLive(team()); },
   pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'status') live(); },
   tscope: b => { S.tscope = b.dataset.k; if (S.tscope !== 'past' && S.tkind === 'past') S.tkind = 'all'; S.bqKey = null; turnLive(team()); },
   pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
@@ -2164,10 +2357,7 @@ const ACT = {
     b.closest('.opts').querySelectorAll('.opt').forEach(x => x.setAttribute('aria-pressed', String(S.picks[q] === x.dataset.v))); boardBar(team()); },
   qprev: b => qPreview(b.dataset.p),
   qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
-  rask: b => askMore(b.dataset.r),
   dpclose: async b => { const r = await post('/team/deploy/close', { ...P(), lane: b.dataset.lane, id: b.dataset.id }); toast(r.say || (r.ok ? tr('닫았습니다', 'Closed.') : tr('닫지 못했습니다', 'Could not close.'))); S.sig = ''; load(); },
-  rdoneall: async () => { const ids = ((team() || {}).replies || []).map(r => r.id); const rs = await Promise.all(ids.map(id => post('/team/reply/done', { ...P(), id }))); if (rs.some(r => !r.ok)) toast(tr('일부는 표시하지 못했습니다', 'Some could not be marked.')); S.rpKey = null; S.sig = ''; load(); },
-  rdone: async b => { b.disabled = true; const r = await post('/team/reply/done', { ...P(), id: b.dataset.r }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.rpKey = null; S.sig = ''; load(); },
   qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },
   trust: async () => { const r = await post('/team/trust', P()); toast(r.say); S.sig = ''; setTimeout(load, 1500); },
   wstop: async b => { b.disabled = true; const x = await post('/team/watch/stop', { ...P(), name: b.dataset.name }); toast(x.say); load(); },
