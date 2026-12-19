@@ -54,6 +54,56 @@ class Answers(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.say(T.reply_reopen, None, rid)        # open already
 
+    def test_done_answers_stay_30_days_at_most_200_open_ones_always(self):
+        now, day = int(T.time.time()), 86400
+        old = [{"id": f"o{i}", "state": "done", "done_at": now - 31 * day, "thread": []} for i in range(3)]
+        done = [{"id": f"d{i}", "state": "done", "done_at": now - day + i, "thread": []} for i in range(T.REPLY_KEEP)]
+        opn = [{"id": f"n{i}", "state": "open", "at": now - 90 * day, "thread": []} for i in range(5)]
+        T._replies_put(self.d, {"items": opn + old + done})
+        ids = [i["id"] for i in T._replies(self.d)["items"]]
+        self.assertEqual(T.REPLY_DAYS, 30)
+        self.assertEqual(len(ids), T.REPLY_KEEP)
+        self.assertEqual(ids[:5], [f"n{i}" for i in range(5)])          # open ones never go
+        self.assertNotIn("o0", ids)                                       # past 30 days
+        self.assertNotIn("d0", ids)                                       # oldest done over the cap
+        self.assertIn(f"d{T.REPLY_KEEP - 1}", ids)
+
+    def test_past_answers_list_cuts_at_30_days(self):
+        now = int(T.time.time())
+        T._put(T.replies_path(self.d), T.json.dumps({"items": [{"id": "x", "role": "dev", "state": "done", "done_at": now - 31 * 86400, "thread": []},
+                                                               {"id": "y", "role": "dev", "state": "done", "done_at": now - 29 * 86400, "thread": []}]}))
+        self.assertEqual([a["id"] for a in T.answers_list(self.d, past=True)], ["y"])
+
+
+class PastQuestions(unittest.TestCase):
+    """My turn's 지난 것 lists answered questions (answers have their own tab), lead 12-19"""
+    def test_answered_stamps_read_in_both_languages(self):
+        now = T.time.mktime((2026, 12, 19, 12, 0, 0, 0, 0, -1))
+        at = T.answered_at("## 리드 · 15:18 (답변함 · 12월 17일 15:39)", now)
+        self.assertEqual(T.time.localtime(at)[:5], (2026, 12, 17, 15, 39))
+        self.assertEqual(T.time.localtime(T.answered_at("## lead · 1 (answered · Dec 18 09:05)", now))[:5], (2026, 12, 18, 9, 5))
+        self.assertEqual(T.time.localtime(T.answered_at("## lead · (answered · Dec 30 09:05)", now))[0], 2025)   # ahead: last year
+        self.assertIsNone(T.answered_at("## 리드 · 15:53 (answered)", now))
+        self.assertIsNone(T.answered_at("## 리드 · 15:53 (답변 받음)", now))
+
+    def test_past_lists_answered_questions_of_the_last_7_days(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".hivemux"))
+        today = T.time.strftime("%m월 %d일 %H:%M").lstrip("0")
+        long_ago = T.time.strftime("%m월 %d일 %H:%M", T.time.localtime(T.time.time() - 20 * 86400))
+        open(os.path.join(d, ".hivemux", "questions.md"), "w").write(
+            f"## 개발 · 1 (답변함 · {today})\n배포할까요?\n- **사용자 답 (팀 화면)**: 네\n\n"
+            f"## 개발 · 2 (답변함 · {long_ago})\n옛 질문\n\n## 개발 · 3 (답을 기다림)\n열린 질문\n\n## 리드 · 4 (answered)\n손으로\n")
+        team = {"role": [{"id": "lead", "name": "리더", "lead": True}, {"id": "dev", "name": "개발"}]}
+        got = T.past_questions(d, team)
+        self.assertEqual([(q["role"], q["body"]) for q in got], [("dev", "배포할까요?\n- **사용자 답 (팀 화면)**: 네")])
+
+    def test_team_page_sends_past_questions_not_replies(self):
+        src = open(os.path.join(BIN, "hivemux-team"), encoding="utf-8").read()
+        self.assertIn('"past": past_questions(folder, team)', src)
+        self.assertNotIn("def past_replies", src)
+
 
 class OfficeCounts(unittest.TestCase):
     def test_my_turn_counts_questions_and_answers_count_apart(self):

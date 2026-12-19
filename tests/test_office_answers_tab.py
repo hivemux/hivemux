@@ -43,6 +43,22 @@ class AnswersTab(unittest.TestCase):
         self.assertIn("html.ans-thread .hdr", narrow)
         self.assertIn(".answ .a-mview { display: flex; flex-direction: column; height: calc(100dvh - 64px); }", narrow)
 
+    def test_my_turn_past_is_answered_questions(self):
+        past = self.html[self.html.index("function pastItems(t)"):self.html.index("function turnItems(t)")]
+        self.assertIn("pq.head != null", past)                  # an older Mac's reply rows are left out
+        self.assertNotIn("rp.thread", past)
+        self.assertIn("mdLite(x.pq.body)", self.html)
+
+    def test_ask_more_sends_once_qa_12_19(self):
+        self.assertIn("if (!e.repeat) ansAsk(ta.dataset.a)", self.html)
+        ask = self.html[self.html.index("async function ansAsk(k)"):self.html.index("async function ansDone")]
+        self.assertIn("ASKING.has(k)", ask)
+        self.assertIn("finally { ASKING.delete(k); }", ask)
+
+    def test_leaving_answers_shows_the_tabs_again_qa_12_19(self):
+        tab = self.html[self.html.index("function setTab(tab)"):self.html.index("function setTab(tab)") + 400]
+        self.assertIn("classList.remove('ans-thread')", tab)
+
 
 if __name__ == "__main__":
     unittest.main()

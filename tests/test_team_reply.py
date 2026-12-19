@@ -56,7 +56,7 @@ class Reply(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.say(T.reply_cmd, None, args)
 
-    def keep(self, opts, lead=True, answer="네, 12시에 나갔습니다"):
+    def keep(self, opts, lead=True, answer="네, 12시에 나갔습니다", rid="lead"):
         opts = dict(opts)
 
         def fake_tmux(*a):
@@ -67,7 +67,7 @@ class Reply(unittest.TestCase):
             return ""
         T.tmux = fake_tmux
         T.last_answer = lambda t: answer
-        T.keep_answer("%1", self.d, {"id": "lead", "lead": lead}, "/x")
+        T.keep_answer("%1", self.d, {"id": rid, "lead": lead}, "/x")
         return opts
 
     def test_the_leads_answer_is_kept_without_being_told_to(self):
@@ -77,8 +77,12 @@ class Reply(unittest.TestCase):
         self.assertTrue(got[0]["auto"])
         self.assertNotIn("@hivemux-lastq", opts)           # one prompt, one answer
 
-    def test_nothing_is_kept_for_other_roles_empty_answers_or_no_prompt(self):
-        self.keep({"@hivemux-lastq": "q", "@hivemux-lastq-at": "100"}, lead=False)
+    def test_every_roles_answer_is_kept_lead_12_19(self):
+        self.keep({"@hivemux-lastq": "테스트 다 돌았어?", "@hivemux-lastq-at": "100"}, lead=False, rid="dev")
+        got = T.open_replies(self.d)
+        self.assertEqual((got[0]["role"], got[0]["thread"][0]["text"]), ("dev", "테스트 다 돌았어?"))
+
+    def test_nothing_is_kept_for_empty_answers_or_no_prompt(self):
         self.keep({"@hivemux-lastq": "q", "@hivemux-lastq-at": "100"}, answer="")
         self.keep({})
         self.assertEqual(T.open_replies(self.d), [])

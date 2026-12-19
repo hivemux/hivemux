@@ -1483,7 +1483,7 @@ def status(session):
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
-                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_replies(folder), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
+                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
                      "worktrees": worktrees_view(folder), "today": today_view(session, folder, team),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
@@ -3441,11 +3441,10 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
 
 
 # ── answers kept for the user (.hivemux/replies.json) / 사용자에게 남겨 두는 답 ────────────────────────────────
-# The user mostly talks with the lead, whose window scrolls as other work comes in; the answer to what they asked is written
-# here too (hivemux team reply), shown on the Board tab until the user marks it read, and a follow-up from there joins the same thread.
-# 사용자는 주로 리드와 이야기하고, 그 창은 다른 일이 오가며 흘러간다. 물은 것의 답을 여기에도 적어 (hivemux team reply),
-# 사용자가 확인 완료를 누를 때까지 상황판에 둔다. 거기서 더 물으면 같은 대화에 쌓인다.
-REPLY_KEEP, REPLY_TEXT = 60, 3000
+# A role's window scrolls as other work comes in; the answer to what the user typed there is written here too
+# (keep_answer, hivemux team reply), shown on the Answers tab until marked done, and a follow-up joins the same thread.
+# Open answers always stay; done ones REPLY_DAYS, at most REPLY_KEEP in all (lead 12-19).
+REPLY_KEEP, REPLY_DAYS, REPLY_TEXT = 200, 30, 3000
 
 
 def reply_text(t):
@@ -3468,7 +3467,12 @@ def _replies(folder):
 
 
 def _replies_put(folder, d):
-    d["items"] = d["items"][-REPLY_KEEP:]
+    # done ones past REPLY_DAYS go, then the oldest done while over REPLY_KEEP; open ones are never dropped
+    cut, items = time.time() - REPLY_DAYS * 86400, d["items"]
+    items = [i for i in items if i.get("state") != "done" or i.get("done_at", 0) >= cut]
+    done = sorted((i for i in items if i.get("state") == "done"), key=lambda i: i.get("done_at", 0))
+    drop = {id(i) for i in done[:max(0, len(items) - REPLY_KEEP)]}
+    d["items"] = [i for i in items if id(i) not in drop]
     _put(replies_path(folder), json.dumps(d, ensure_ascii=False, indent=1))
 
 
@@ -3477,11 +3481,40 @@ def open_replies(folder, team=None):
     return [i for i in _replies(folder)["items"] if i.get("state") == "open"]
 
 
-def past_replies(folder, days=7):
-    """Answers marked read in the last days, newest first: the My turn tab's "past" list / 최근 며칠 안에 확인한 답 (내 차례의 지난 것)"""
-    cut = time.time() - days * 86400
-    out = [{"id": i.get("id"), "role": i.get("role"), "thread": i.get("thread", [])[-2:], "at": i.get("done_at", 0)}
-           for i in _replies(folder)["items"] if i.get("state") == "done" and i.get("done_at", 0) >= cut]
+ANSWERED_AT_RE = re.compile(r"\((?:답변함|answered)\s*·\s*(?:(\d+)월\s*(\d+)일|([A-Za-z]{3})\s+(\d+))\s+(\d+):(\d+)\)", re.I)
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def answered_at(head, now=None):
+    """When a heading was marked answered, from its stamp (no year: this year, or last if that is ahead); None without one
+    제목의 답변함 시각 (해가 없다: 올해, 앞날이면 작년). 표시가 없으면 None"""
+    m = ANSWERED_AT_RE.search(head)
+    if not m:
+        return None
+    mon = int(m.group(1)) if m.group(1) else (MONTHS.index(m.group(3).lower()) + 1 if m.group(3).lower() in MONTHS else 0)
+    day = int(m.group(2) or m.group(4))
+    now = now or time.time()
+    try:
+        for y in (time.localtime(now).tm_year, time.localtime(now).tm_year - 1):
+            t = time.mktime((y, mon, day, int(m.group(5)), int(m.group(6)), 0, 0, 0, -1))
+            if t <= now + 86400:
+                return int(t)
+    except (OverflowError, ValueError):
+        pass
+    return None
+
+
+def past_questions(folder, team=None, days=7):
+    """Questions answered in the last days, newest first: the My turn tab's "past" list (answers have their own tab).
+    A heading marked by hand with no time is left out: when it was answered is not known
+    최근 며칠 안에 답한 질문, 최신순: 내 차례의 지난 것 (답은 따로 탭이 있다). 시각 없이 손으로 표시한 것은 뺀다"""
+    lines, secs = question_sections(_read(os.path.join(team_dir(folder), "questions.md")))
+    team = team or load(team_dir(folder))
+    cut, out = time.time() - days * 86400, []
+    for i, h, b in secs:
+        at = answered_at(h) if ANSWERED_RE.search(h) else None
+        if at and at >= cut:
+            out.append({"i": i, "head": h[3:].strip(), "role": (asker(team, h) or {}).get("id", ""), "body": "\n".join(b).strip()[:4000], "at": at})
     return sorted(out, key=lambda x: -x["at"])
 
 
@@ -3493,9 +3526,10 @@ def answers_list(folder, past=False, team=None):
         names = {r["id"]: label(r) for r in team["role"]}
     except Exception:
         names = {}
+    cut = time.time() - REPLY_DAYS * 86400
     out = [{"id": i.get("id"), "role": i.get("role", ""), "name": names.get(i.get("role", ""), i.get("role", "")), "at": i.get("at", 0),
             "done_at": i.get("done_at", 0), "thread": i.get("thread", [])}
-           for i in _replies(folder)["items"] if i.get("state") == ("done" if past else "open")]
+           for i in _replies(folder)["items"] if i.get("state") == ("done" if past else "open") and (not past or i.get("done_at", 0) >= cut)]
     return sorted(out, key=lambda x: -(x["done_at"] if past else x["at"]))
 
 
@@ -3559,11 +3593,9 @@ def worth_a_card(q, ans):
 
 
 def keep_answer(pane, folder, role, transcript):
-    """Stop in the lead's window: the answer to what the user just typed is kept on the Board without anyone being told to
-    (the lead's window scrolls on as other work comes in). A turn the lead already kept with `hivemux team reply` is not kept twice
-    리더 창의 Stop: 사용자가 방금 친 말의 답을 아무에게도 시키지 않고 상황판에 남긴다. 리더가 `hivemux team reply` 로 남긴 턴은 두 번 남기지 않는다"""
-    if not role.get("lead"):
-        return
+    """Stop in any role's window: the answer to what the user typed there (not a teammate's or hivemux's message, see on_prompt)
+    is kept on the Answers tab without anyone being told to. A turn the role already kept with `hivemux team reply` is not kept twice
+    역할 창의 Stop: 사용자가 그 창에 친 말의 답을 Answers 탭에 남긴다. 역할이 `hivemux team reply` 로 남긴 턴은 두 번 남기지 않는다"""
     q = tmux("show", "-pqv", "-t", pane, "@hivemux-lastq").strip()
     since = tmux("show", "-pqv", "-t", pane, "@hivemux-lastq-at").strip()
     if not q:
@@ -3577,7 +3609,7 @@ def keep_answer(pane, folder, role, transcript):
     with locked(replies_path(folder)):
         d = _replies(folder)
         if any(x.get("role") == role["id"] and x.get("at", 0) >= int(since or 0) for x in d["items"]):
-            return              # kept by the lead itself this turn / 리더가 이 턴에 직접 남겼다
+            return              # kept by the role itself this turn / 역할이 이 턴에 직접 남겼다
         d["items"].append({"id": f"r{now}{len(d['items']) % 100:02d}", "role": role["id"], "at": now, "state": "open", "auto": True,
                            "thread": [{"who": "user", "text": q[:600], "at": int(since or now)}, {"who": "role", "text": ans[:REPLY_TEXT], "at": now}]})
         _replies_put(folder, d)
