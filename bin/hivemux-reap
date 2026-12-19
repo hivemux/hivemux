@@ -525,7 +525,7 @@ def due_worktrees():
 
 # ── revive: a Claude that died in its pane comes back ──
 SHELLS = re.compile(r"^-?(zsh|bash|fish|sh|dash|tcsh|ksh|login)$")
-REVIVE_MOST = 3          # starts per sweep, a second apart (many dead at once must not starve the server)
+REVIVE_MOST = 100        # starts per sweep, a second apart: all dead come back in one sweep, not 3 per 5 minutes
 REVIVE_RESET = 1800      # a try is spent until the Claude has been seen up this long after it
 BUSY = re.compile(r"hivemux-(resume|account|shift|claude-update|team)\b")
 FIELDS = ("pane_id", "pane_pid", "pane_current_command", "session_name", "window_name", "@hivemux-role",

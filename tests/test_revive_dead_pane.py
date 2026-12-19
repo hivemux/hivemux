@@ -134,6 +134,23 @@ class ReviveRealPane(unittest.TestCase):
         time.sleep(1.5)
         self.assertEqual(self.runs(), [self.panes["dead"]])
 
+    def test_many_dead_all_revived_in_one_sweep(self):
+        # 12-19 20:00: 48 Claudes killed at once came back 3 per 5-minute sweep (over an hour)
+        for i in range(4):
+            tmux("new-window", "-t", "proj", "-c", self.cwd, "env", "PS1=%% ", "zsh", "-f")
+            pane = tmux("display", "-p", "#{pane_id}").stdout.strip()
+            tmux("set", "-p", "-t", pane, "@claude_session", f"sid-more{i}")
+            tmux("set", "-p", "-t", pane, "@claude_cwd", self.cwd)
+        time.sleep(0.5)
+        r = self.sweep("--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 5, r.stdout)
+        for _ in range(600):
+            if len(self.runs()) >= 5:
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(set(self.runs())), 5)
+
 
 class DeadRules(unittest.TestCase):
     @classmethod
