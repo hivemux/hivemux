@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""PreToolUse guard (bin/hivemux-hook): refuse a Bash command that would kill far more than meant.
+
+12-19 20:00 a subagent ran `pkill -9 -f "build-(a|base)/index.js" -P 1`. macOS pkill stops reading options at the
+pattern, so `-P` and `1` became more patterns: every process of the user with a "1" in its command line got
+SIGKILL (all Claudes in every project, Chrome tabs, Slack). Only commands at command position are judged; text
+that merely mentions them (messages, grep, heredocs) passes. What cannot be read passes too.
+
+Hook JSON on stdin; prints one deny decision or nothing. Always exits 0.
+"""
+import json
+import os
+import re
+import shlex
+import sys
+
+KILLERS = {"pkill", "pgrep", "killall", "kill"}
+# commands that run the next word as a command: options that take a value
+WRAPPERS = {"sudo": "ughpCDUrt", "nohup": "", "command": "", "exec": "a", "env": "uPS", "time": "", "nice": "n",
+            "caffeinate": "tw", "xargs": "IJLnPERSs", "timeout": "sk", "gtimeout": "sk"}
+# options of BSD pkill/pgrep that take a value
+VALUE_OPTS = set("FGgMNPstUuJc")
+# command lines a kill by pattern must never reach
+PROTECTED = [
+    "claude", "claude --resume 26454967-985a-46c4 -n eval-system-planner --model opus",
+    "/opt/homebrew/bin/tmux new-session -d -s 0", "tmux", "-zsh", "/bin/zsh", "zsh", "bash", "/bin/bash -c x", "sh",
+    "node", "npm run dev", "python3", "python3 -m http.server 8000", "ssh", "git status",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Google Chrome Helper (Renderer) --type=renderer --renderer-client-id=12 --seatbelt-client=159",
+    "/Applications/Slack.app/Contents/MacOS/Slack", "/Applications/Claude.app/Contents/MacOS/Claude",
+    "Finder", "Dock", "WindowServer", "launchd", "hivemux", "hivemux-sidebar-view",
+]
+PROTECTED_NAMES = {"claude", "Claude", "tmux", "zsh", "bash", "sh", "node", "python", "python3", "Google Chrome",
+                   "Google Chrome Helper", "Google Chrome Helper (Renderer)", "Google Chrome Helper (GPU)", "Slack",
+                   "Finder", "Dock", "ssh", "git", "launchd", "login", "Terminal", "iTerm2", "Ghostty"}
+RULE = ("Stop only what you started: `kill <pid>` with the pid you saved when you started it, or a pattern that "
+        "names only your own process by its full unique path (`pkill -f '/full/path/my-server.js'`). On macOS every "
+        "pkill/pgrep option goes BEFORE the pattern (`pkill -9 -P 1 -f 'pattern'`); after it, options are read as "
+        "more patterns. Never kill by a common name (node, chrome, claude, python) or with killall.")
+
+
+SUBST = "SUBST"                            # stands in for the output of $(...) or `...`
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+
+
+def subst_end(cmd, i, close=")"):
+    """cmd[i:] is just past '$(' (or a backtick): index just past its end, or -1"""
+    depth, q, n = 1, "", len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q == "'":
+            if c == "'":
+                q = ""
+        elif c == "\\":
+            i += 2; continue
+        elif close == "`" and c == "`":
+            return i + 1
+        elif c == "$" and cmd[i + 1:i + 2] == "(":
+            j = subst_end(cmd, i + 2)
+            if j < 0:
+                return -1
+            i = j; continue
+        elif q == '"':
+            if c == '"':
+                q = ""
+        elif c in "'\"":
+            q = c
+        elif close == ")" and c == "(":
+            depth += 1
+        elif close == ")" and c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def segments(cmd):
+    """Simple commands of a shell line: split at ; & | ( ) and newlines outside quotes; heredoc bodies left out.
+    $(...) and `...` (quoted or not) are judged as commands of their own and leave SUBST in the word."""
+    out, cur, q, i, n = [], [], "", 0, len(cmd)
+    heredocs, inner = [], []
+    while i < n:
+        c = cmd[i]
+        if q == "'":
+            cur.append(c)
+            if c == "'":
+                q = ""
+        elif q == '"':
+            if c == "\\" and i + 1 < n:
+                cur.append(cmd[i:i + 2]); i += 2; continue
+            if (c == "$" and cmd[i + 1:i + 2] == "(") or c == "`":
+                start = i + (2 if c == "$" else 1)
+                j = subst_end(cmd, start, ")" if c == "$" else "`")
+                if j < 0:
+                    return None
+                inner += segments(cmd[start:j - 1]) or []
+                cur.append(SUBST); i = j; continue
+            cur.append(c)
+            if c == '"':
+                q = ""
+        else:
+            if c == "\\" and i + 1 < n:
+                cur.append(cmd[i:i + 2]); i += 2; continue
+            if c in "'\"":
+                q = c; cur.append(c)
+            elif c == "<" and cmd[i:i + 2] == "<<" and cmd[i:i + 3] != "<<<":
+                m = re.match(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", cmd[i:])
+                if m:
+                    heredocs.append(m.group(2)); i += m.end(); continue
+                cur.append(c)
+            elif c == "&" and (cmd[i - 1:i] in (">", "<") or cmd[i + 1:i + 2] == ">"):
+                cur.append(c)              # 2>&1, &>file
+            elif (c == "$" and cmd[i + 1:i + 2] == "(") or c == "`":
+                start = i + (2 if c == "$" else 1)
+                j = subst_end(cmd, start, ")" if c == "$" else "`")
+                if j < 0:
+                    return None
+                inner += segments(cmd[start:j - 1]) or []
+                cur.append(SUBST); i = j; continue
+            elif c in ";&|()\n":
+                out.append("".join(cur)); cur = []
+                if c == "\n" and heredocs:
+                    # skip each heredoc body up to its end line
+                    for tag in heredocs:
+                        m = re.compile(r"^\s*" + re.escape(tag) + r"\s*$", re.M).search(cmd, i + 1)
+                        i = m.end() if m else n
+                    heredocs = []
+                    continue
+            else:
+                cur.append(c)
+        i += 1
+    if q:
+        return None
+    out.append("".join(cur))
+    return [s for s in out + inner if s.strip()]
+
+
+def shell_c(args):
+    """the command string of `sh -c '...'`, or None"""
+    seen_c, i = False, 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-o", "-O", "+o", "+O"):
+            i += 2; continue
+        if a.startswith(("-", "+")) and a not in ("-", "--"):
+            seen_c = seen_c or (not a.startswith("--") and "c" in a[1:])
+            i += 1; continue
+        return a if seen_c else None
+    return None
+
+
+def words(seg):
+    try:
+        w = shlex.split(seg)
+    except ValueError:
+        return []
+    # redirections
+    out, skip = [], False
+    for t in w:
+        if skip:
+            skip = False; continue
+        if re.fullmatch(r"\d*(>>?|<|&>)", t):
+            skip = True; continue
+        if re.match(r"\d*(>>?|<|&>)", t):
+            continue
+        out.append(t)
+    while out and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", out[0]):
+        out.pop(0)
+    while out and os.path.basename(out[0]) in WRAPPERS:
+        wrap = os.path.basename(out.pop(0))
+        while out and (out[0].startswith("-") or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", out[0])):
+            o = out.pop(0)
+            if o == "--":
+                break
+            if re.fullmatch(r"-[A-Za-z]", o) and o[1] in WRAPPERS[wrap] and out:
+                out.pop(0)                 # its value: nice -n 5, xargs -n 1
+        if wrap in ("timeout", "gtimeout") and out:
+            out.pop(0)                     # the duration
+    return out
+
+
+def broad(pattern, full, icase):
+    try:
+        r = re.compile(pattern, re.I if icase else 0)
+    except re.error:
+        return ""
+    for s in PROTECTED:
+        line = s if full else os.path.basename(s.split(" ")[0])
+        if r.search(line):
+            return s
+    return ""
+
+
+def judge_pkill(name, args):
+    """getopt stops at the first operand: anything after it is a pattern"""
+    i, flags, opts, dashes = 0, set(), {}, False
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            i += 1; dashes = True; break
+        if not a.startswith("-") or a == "-":
+            break
+        if name == "pkill" and re.fullmatch(r"-(\d+|[A-Z][A-Z0-9]+)", a):
+            i += 1; continue               # the signal (-9, -KILL); -P, -F... are options
+        body = a[1:]
+        for k, ch in enumerate(body):
+            if ch in VALUE_OPTS:
+                if k + 1 < len(body):
+                    opts[ch] = body[k + 1:]
+                elif i + 1 < len(args):
+                    opts[ch] = args[i + 1]; i += 1
+                else:
+                    opts[ch] = ""
+                break
+            flags.add(ch)
+        i += 1
+    pats = args[i:]
+    late = [p for p in pats[1:] if p.startswith("-") and len(p) > 1] if dashes else \
+        [p for p in pats if p.startswith("-") and len(p) > 1]
+    if late:
+        return (f"`{name}` option {' '.join(late)} comes after the pattern: macOS {name} reads it as one more "
+                f"pattern, so this matches every process whose command line contains {late[-1]!r} or what follows.")
+    if name != "pkill":
+        return ""
+    if len(pats) > 1:
+        return f"pkill with {len(pats)} patterns kills what matches any of them: {' '.join(map(repr, pats))}."
+    if not pats:
+        if set(opts) & set("PgsF"):
+            return ""
+        return "pkill without a pattern kills every process of the user it selects."
+    hit = broad(pats[0], "f" in flags, "i" in flags)
+    if hit:
+        return f"pkill pattern {pats[0]!r} also matches {hit!r}: too broad."
+    return ""
+
+
+def judge_killall(args):
+    names, regex, i = [], False, 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-u", "-t", "-c"):
+            i += 2; continue
+        if a == "-m":
+            regex = True
+        elif a.startswith("-") and not names:
+            pass
+        else:
+            names.append(a)
+        i += 1
+    if not names:
+        return "killall without a name kills every process of the user it selects."
+    for n in names:
+        if (regex and broad(n, False, False)) or n in PROTECTED_NAMES:
+            return f"killall {n!r} kills every process by that name, including ones that are not yours."
+    return ""
+
+
+def judge_kill(args):
+    i = 0
+    if args[:1] and args[0] in ("-s", "-n"):
+        i = 2
+    elif args[:1] and args[0].startswith("-") and args[0] != "--":
+        i = 1                              # the signal, or -l
+    if args[i:i + 1] == ["--"]:
+        i += 1
+    if "-1" in args[i:]:
+        return "kill -1 as a target signals every process of the user."
+    return ""
+
+
+def judge(cmd):
+    segs = segments(cmd)
+    if not segs:
+        return ""
+    for seg in segs:
+        w = words(seg)
+        if not w:
+            continue
+        name = os.path.basename(w[0])
+        if name in SHELLS or name == "eval":
+            sub = shell_c(w[1:]) if name in SHELLS else " ".join(w[1:])
+            why = judge(sub) if sub else ""
+            if why:
+                return why
+            continue
+        if name not in KILLERS:
+            continue
+        why = (judge_pkill(name, w[1:]) if name in ("pkill", "pgrep") else
+               judge_killall(w[1:]) if name == "killall" else judge_kill(w[1:]))
+        if why:
+            return why
+    return ""
+
+
+def main():
+    try:
+        d = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    if d.get("tool_name") != "Bash":
+        return 0
+    cmd = (d.get("tool_input") or {}).get("command") or ""
+    try:
+        why = judge(cmd)
+    except Exception:
+        return 0
+    if why:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": f"(hivemux) Refused: {why} {RULE}"}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

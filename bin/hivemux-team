@@ -658,6 +658,12 @@ WORKTREE_RULE = ("(hivemux) Make a worktree for a piece of work with `hivemux wo
                  "When the work is finished (merged, or dropped), remove it yourself: `hivemux worktree done <path>`. It checks that nothing is lost and says why when it will not remove; "
                  "then push or commit what is missing, or ask the user, and run it again. Do not delete a worktree by hand.")
 
+# 12-19 20:00 one misordered pkill killed every Claude on the Mac; bin/hivemux-killguard refuses such commands
+KILL_RULE = ("(hivemux) Stopping processes: stop only what you started, with `kill <pid>` of the pid you saved when you started it, "
+             "or a pattern naming only your own process by its full path. On macOS every pkill/pgrep option goes before the pattern "
+             "(`pkill -9 -P 1 -f 'pattern'`): after it, options are read as more patterns and match nearly everything. "
+             "Never kill by a common name (node, chrome, claude, npm run dev) or with killall.")
+
 
 # ── teams ──────────────────────────────────────────────────────────────────────────────────────────────
 def load(folder):
@@ -5220,7 +5226,7 @@ def main(argv):
     elif cmd == "pages" and args and args[0] in (*PAGES, "default"):
         set_pages(session, args[0])
     elif cmd == "pages-rule" and len(args) == 1:
-        print("\n".join(x for x in (pages_rule(args[0]), WORKTREE_RULE) if x), end="")
+        print("\n".join(x for x in (pages_rule(args[0]), WORKTREE_RULE, KILL_RULE) if x), end="")
     elif cmd == "move" and len(args) == 2:
         sys.exit(0 if move_role(session, args[0], args[1]) else 1)
     elif cmd == "trust":

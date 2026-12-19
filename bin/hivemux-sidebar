@@ -42,7 +42,10 @@ width_for() { local ww="$1" w="$W"; [ $((ww - 41)) -lt "$w" ] && w=$((ww - 41));
 young() { perl -e 'my @s = stat shift; exit !(@s && time - $s[9] < 10)' "$1"; }
 # held over 2 minutes: the live owner is stuck or its pid was reused
 stuck() { perl -e 'my @s = stat shift; exit !(@s && time - $s[9] >= 120)' "$1"; }
-sidebars_in() { t list-panes -t "$1" -F '#{pane_id} #{pane_title}' 2>/dev/null | awk -v T="$TITLE" '$2==T{print $1}'; }
+# Sidebar panes of a window as "id titled view": the title, or started with the view. A split whose title call never ran
+# (12-19 20:01, under load) was invisible to every title check: ensure made another, fix never resized it.
+sidebars_in() { t list-panes -t "$1" -F '#{pane_id} #{pane_title} #{m:*hivemux-sidebar-view*,#{pane_start_command}}' 2>/dev/null |
+  awk -v T="$TITLE" '$2==T || $NF==1 {print $1, ($2==T) ? 1 : 0, $NF}'; }
 
 ensure_one() {
   local win="$1" n
@@ -52,8 +55,20 @@ ensure_one() {
   # normal one and gets its sidebar)
   # hivemux-attach 의 시작용 세션 "0" 은 복원하는 동안만 건너뛴다 (그대로 남은 "0" 은 보통 세션이므로 사이드바를 단다)
   [ -n "$(t show -gqv @hivemux-starting)" ] && [ "$(t display -p -t "$win" '#{session_name}' 2>/dev/null)" = 0 ] && return 0
-  local sb; sb="$(sidebars_in "$win" | head -1)"
-  if [ -n "$sb" ]; then
+  local all sb; all="$(sidebars_in "$win")"
+  if [ -n "$all" ]; then
+    # one per window: keep a running titled one (then running, then titled), give it the title if it has none, close the other view panes
+    sb="$(printf '%s\n' "$all" | awk '{ k = $3 * 2 + $2; if (k > best) { best = k; id = $1 } } END { print id }')"
+    local p titled view extra=""
+    while read -r p titled view; do
+      if [ "$p" = "$sb" ]; then
+        [ "$titled" = 1 ] || t select-pane -t "$p" -T "$TITLE" \; set -p -t "$p" allow-set-title off \; set -p -t "$p" allow-rename off
+      elif [ "$view" = 1 ]; then
+        t kill-pane -t "$p" && extra=1
+      fi
+    done <<<"$all"
+    # the closed pane's columns went to its neighbour, often the kept sidebar (it stood at 90)
+    [ -n "$extra" ] && t resize-pane -t "$sb" -x "$(width_for "$(t display -p -t "$win" '#{window_width}')")"
     # the window comes on screen: a resting sidebar wakes (see REST_SH in bin/hivemux_sidebar_view.py)
     # 창이 화면에 나옴: 쉬던 사이드바를 깨운다 (bin/hivemux_sidebar_view.py 의 REST_SH 참고)
     [ -n "$(t show -pqv -t "$sb" @hivemux-rest)" ] && kill -USR2 "$(t display -p -t "$sb" '#{pane_pid}')" 2>/dev/null
