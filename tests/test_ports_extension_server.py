@@ -45,7 +45,8 @@ class DetachedServerTest(unittest.TestCase):
                 os.chmod(os.path.join(tmp, name), 0o755)
             # the script puts Homebrew first in PATH: keep the fakes ahead of it
             script = ports.REMOTE.replace("PATH=/opt/homebrew/bin:/usr/local/bin:$PATH", "PATH=$PATH", 1)
-            env = dict(os.environ, HOME=tmp, PATH=tmp + os.pathsep + os.environ.get("PATH", ""),
+            # other tests may leave XDG_DATA_HOME set: the worktree folder is under HOME here
+            env = dict({k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}, HOME=tmp, PATH=tmp + os.pathsep + os.environ.get("PATH", ""),
                        FAKE_COMM=comm, FAKE_ARGS=args, FAKE_PPID=ppid, FAKE_PORT=port,
                        FAKE_CWD=(cwd or "$HOME/project").replace("$HOME", tmp))
             out = subprocess.run(["/bin/sh", "-c", script], env=env, capture_output=True, text=True, timeout=60).stdout
