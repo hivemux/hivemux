@@ -19,6 +19,11 @@ DENY = [
     'pkill node', 'pkill -f claude', 'pkill -9 -f .', 'pkill -f "npm run dev"', 'sudo pkill -9 -f tmux',
     'cd /x && pkill -f "a" "b"', 'pkill -u esteban',
     'killall node', 'killall "Google Chrome"', 'kill -9 -1', 'kill -- -1',
+    # $(...) / backticks no longer switch the check off; sh -c and eval are read (QA 12-19)
+    'pkill -9 -f "$(pwd)/build/index.js" -P 1', 'echo "at $(date)"; pkill -9 node', 'pkill -9 -f $(pwd)/b.js -P 1',
+    'echo "$(pkill -9 node)"', 'echo "`killall node`"', 'x=$(echo "$(date)"); pkill -f claude',
+    'bash -c "pkill -9 node"', "sh -c 'pkill -f node'", 'bash -lc "cd /x && killall node"', 'sudo sh -c "kill -9 -1"',
+    'bash -o pipefail -c "pkill node"', 'eval "pkill -9 node"',
 ]
 ALLOW = [
     'pkill -P 123 -f "build-a/index.js"', 'pkill -9 -P 1 -f "build-(a|base)/index.js"', 'pkill -P $(cat /tmp/x.pid) 2>/dev/null',
@@ -30,6 +35,9 @@ ALLOW = [
     "python3 - <<'EOF'\npkill -9 -f x -P 1\nkillall node\nEOF\necho ok",
     'git commit -m "fix\npkill -f x -P 1 was bad"',
     'ls; echo "unbalanced', 'npm test',
+    'kill $(cat /tmp/x.pid)', 'echo "at $(date)"; pkill -f "/Users/me/proj/server.js"', 'kill `cat /tmp/x.pid`',
+    'pkill -f "$HOME/proj/server.js"', 'bash -c "npm test"', 'bash script.sh pkill', 'sh -c \'echo "pkill node"\'',
+    'echo $((1 + 2)); kill 123',
 ]
 
 

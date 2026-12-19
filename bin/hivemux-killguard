@@ -37,10 +37,47 @@ RULE = ("Stop only what you started: `kill <pid>` with the pid you saved when yo
         "more patterns. Never kill by a common name (node, chrome, claude, python) or with killall.")
 
 
+SUBST = "SUBST"                            # stands in for the output of $(...) or `...`
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+
+
+def subst_end(cmd, i, close=")"):
+    """cmd[i:] is just past '$(' (or a backtick): index just past its end, or -1"""
+    depth, q, n = 1, "", len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q == "'":
+            if c == "'":
+                q = ""
+        elif c == "\\":
+            i += 2; continue
+        elif close == "`" and c == "`":
+            return i + 1
+        elif c == "$" and cmd[i + 1:i + 2] == "(":
+            j = subst_end(cmd, i + 2)
+            if j < 0:
+                return -1
+            i = j; continue
+        elif q == '"':
+            if c == '"':
+                q = ""
+        elif c in "'\"":
+            q = c
+        elif close == ")" and c == "(":
+            depth += 1
+        elif close == ")" and c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
 def segments(cmd):
-    """Simple commands of a shell line: split at ; & | ( ) ` $( and newlines outside quotes; heredoc bodies left out."""
+    """Simple commands of a shell line: split at ; & | ( ) and newlines outside quotes; heredoc bodies left out.
+    $(...) and `...` (quoted or not) are judged as commands of their own and leave SUBST in the word."""
     out, cur, q, i, n = [], [], "", 0, len(cmd)
-    heredocs = []
+    heredocs, inner = [], []
     while i < n:
         c = cmd[i]
         if q == "'":
@@ -50,8 +87,13 @@ def segments(cmd):
         elif q == '"':
             if c == "\\" and i + 1 < n:
                 cur.append(cmd[i:i + 2]); i += 2; continue
-            if c == "$" and cmd[i + 1:i + 2] == "(":
-                return None                # a command inside a quoted string: not read
+            if (c == "$" and cmd[i + 1:i + 2] == "(") or c == "`":
+                start = i + (2 if c == "$" else 1)
+                j = subst_end(cmd, start, ")" if c == "$" else "`")
+                if j < 0:
+                    return None
+                inner += segments(cmd[start:j - 1]) or []
+                cur.append(SUBST); i = j; continue
             cur.append(c)
             if c == '"':
                 q = ""
@@ -67,9 +109,14 @@ def segments(cmd):
                 cur.append(c)
             elif c == "&" and (cmd[i - 1:i] in (">", "<") or cmd[i + 1:i + 2] == ">"):
                 cur.append(c)              # 2>&1, &>file
-            elif c == "$" and cmd[i + 1:i + 2] == "(":
-                out.append("".join(cur)); cur = []; i += 2; continue
-            elif c in ";&|()`\n":
+            elif (c == "$" and cmd[i + 1:i + 2] == "(") or c == "`":
+                start = i + (2 if c == "$" else 1)
+                j = subst_end(cmd, start, ")" if c == "$" else "`")
+                if j < 0:
+                    return None
+                inner += segments(cmd[start:j - 1]) or []
+                cur.append(SUBST); i = j; continue
+            elif c in ";&|()\n":
                 out.append("".join(cur)); cur = []
                 if c == "\n" and heredocs:
                     # skip each heredoc body up to its end line
@@ -84,7 +131,21 @@ def segments(cmd):
     if q:
         return None
     out.append("".join(cur))
-    return [s for s in out if s.strip()]
+    return [s for s in out + inner if s.strip()]
+
+
+def shell_c(args):
+    """the command string of `sh -c '...'`, or None"""
+    seen_c, i = False, 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-o", "-O", "+o", "+O"):
+            i += 2; continue
+        if a.startswith(("-", "+")) and a not in ("-", "--"):
+            seen_c = seen_c or (not a.startswith("--") and "c" in a[1:])
+            i += 1; continue
+        return a if seen_c else None
+    return None
 
 
 def words(seg):
@@ -142,7 +203,7 @@ def judge_pkill(name, args):
                 elif i + 1 < len(args):
                     opts[ch] = args[i + 1]; i += 1
                 else:
-                    opts[ch] = "$(...)"    # its value came from a command substitution
+                    opts[ch] = ""
                 break
             flags.add(ch)
         i += 1
@@ -209,6 +270,12 @@ def judge(cmd):
         if not w:
             continue
         name = os.path.basename(w[0])
+        if name in SHELLS or name == "eval":
+            sub = shell_c(w[1:]) if name in SHELLS else " ".join(w[1:])
+            why = judge(sub) if sub else ""
+            if why:
+                return why
+            continue
         if name not in KILLERS:
             continue
         why = (judge_pkill(name, w[1:]) if name in ("pkill", "pgrep") else
