@@ -1137,7 +1137,7 @@ def build_prompt(session, folder, team, role):
                  "A question asked again (still open, or one you reopen) is a new call. "
                  "In your answer, in the user's language, say in one line how many questions you put and what each asks in a few words, and that they are on the team page's My turn tab. "
                  "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
-                 "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered), so a cleared conversation never loses a question. "
+                 "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered · <the time now as Dec 19 15:39>), so a cleared conversation never loses a question and My turn's Past can show it (without the time it cannot). "
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's My turn tab (with the heading); never point them to a file.")

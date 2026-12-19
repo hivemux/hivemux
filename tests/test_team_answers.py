@@ -99,6 +99,11 @@ class PastQuestions(unittest.TestCase):
         got = T.past_questions(d, team)
         self.assertEqual([(q["role"], q["body"]) for q in got], [("dev", "배포할까요?\n- **사용자 답 (팀 화면)**: 네")])
 
+    def test_roles_are_told_to_stamp_the_answered_heading_qa_12_19(self):
+        src = open(os.path.join(BIN, "hivemux-team"), encoding="utf-8").read()
+        self.assertIn("to (answered · <the time now as Dec 19 15:39>)", src)
+        self.assertIsNotNone(T.answered_at("## 개발 · 1 (answered · Dec 19 15:39)"))
+
     def test_team_page_sends_past_questions_not_replies(self):
         src = open(os.path.join(BIN, "hivemux-team"), encoding="utf-8").read()
         self.assertIn('"past": past_questions(folder, team)', src)

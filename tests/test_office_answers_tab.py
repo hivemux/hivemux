@@ -49,6 +49,10 @@ class AnswersTab(unittest.TestCase):
         self.assertNotIn("rp.thread", past)
         self.assertIn("mdLite(x.pq.body)", self.html)
 
+    def test_past_has_no_send_bar_or_keys_qa_12_19(self):
+        self.assertIn("$('#b-bar').hidden = !qs.length || S.tkind === 'past';", self.html)
+        self.assertIn("keys.hidden = S.tkind === 'past'", self.html)
+
     def test_ask_more_sends_once_qa_12_19(self):
         self.assertIn("if (!e.repeat) ansAsk(ta.dataset.a)", self.html)
         ask = self.html[self.html.index("async function ansAsk(k)"):self.html.index("async function ansDone")]

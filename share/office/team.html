@@ -1482,7 +1482,7 @@ function renderTurn(m) {
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
     <div class="trow"><div class="seg tfilter" role="group" aria-label="${tr('종류 거르기', 'Filter by kind')}" id="t-filter"></div><div id="t-scope"></div></div>
     <div class="tgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
-      <div class="tkeys muted small"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
+      <div class="tkeys muted small" id="t-keys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
     <section class="tdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
     <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null;
@@ -1578,6 +1578,7 @@ function turnLive(t) {
     Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
     put('#t-detail', NARROW.matches ? its.map(x => itemDetail(t, x)).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
   }
+  const keys = $('#t-keys'); if (keys) keys.hidden = S.tkind === 'past';
   boardBar(t);
 }
 // the board is read-only: what is shipping, what the lead wrote, what each role is on. Answers live on the My turn tab.
@@ -1878,7 +1879,7 @@ function boardBar(t) {
   info.textContent = ready.length ? tr(`답 ${ready.length}개 → ${who.length}개 역할에 한 통씩 (${who.join(', ')}). 역할마다 한 번만 깨어납니다.`, `${ready.length} answers → one message to each of ${who.length} roles (${who.join(', ')}); each wakes once.`)
     : tr('적은 답이 없습니다. 답을 여러 개 적고 모두 보내기를 누르면 역할마다 한 통으로 묶어 보냅니다.', 'No answers yet. Write several and Send all bundles them, one message per role.');
   all.disabled = !ready.length;
-  $('#b-bar').hidden = !qs.length;
+  $('#b-bar').hidden = !qs.length || S.tkind === 'past';     // nothing to answer in Past (QA 12-19)
 }
 // Sending waits 5 s with an Undo; the drafts stay until it goes / 보내기는 5초 동안 되돌릴 수 있다. 가기 전까지 초안은 그대로
 function sendAnswers(ids) {
