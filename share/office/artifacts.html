@@ -224,6 +224,15 @@ function draw() {
   }).join('');
 }
 
+// newest first, then one head per day (list order is not by time)
+function dayGroups(rows, day) {
+  rows.sort((a, b) => b.at - a.at);
+  const cnt = {};
+  rows.forEach(p => { p.day = day(p); cnt[p.day] = (cnt[p.day] || 0) + 1; });
+  rows.forEach((p, i) => { p.head = i === 0 || rows[i - 1].day !== p.day ? p.day : ''; p.n = cnt[p.day]; });
+  return rows;
+}
+
 function drawFiles(q) {
   $('#accs').hidden = true;      // the project is the rail's choice: no filter row here / 프로젝트는 왼쪽 막대의 선택: 여기엔 거르는 줄이 없다
   const rows = D.pages.filter(p => (!PROJ || p.project === PROJ) && (!q || [p.title, p.project, p.rel].some(v => String(v).toLowerCase().includes(q))));
@@ -235,9 +244,7 @@ function drawFiles(q) {
   // grouped by day, newest first: today, yesterday, then the date / 날짜별로, 새것 먼저: 오늘, 어제, 그다음 날짜
   const day = p => { const d = new Date(p.at * 1000), n = new Date(), k = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
     return k === 0 ? tr('오늘', 'Today') : k === 1 ? tr('어제', 'Yesterday') : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const cnt = {};
-  rows.forEach(p => { p.day = day(p); cnt[p.day] = (cnt[p.day] || 0) + 1; });
-  rows.forEach((p, i) => { p.head = i === 0 || rows[i - 1].day !== p.day ? p.day : ''; p.n = cnt[p.day]; });
+  dayGroups(rows, day);
   $('#list').innerHTML = rows.slice(0, 200).map(p => (p.head ? `<div class="grp"><b>${esc(p.head)}</b><span>${p.n}</span></div>` : '') + `<div class="item">
       <div style="min-width:0">
         <div class="title" title="${esc(p.title)}">${esc(p.title)}</div>
