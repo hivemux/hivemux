@@ -156,6 +156,21 @@
     document.body.prepend(shell);
     head.hidden = true;        // stays in the page: its script measures it / 페이지 안에 남는다: 스크립트가 잰다
     if (picker) hmProject.enhance(picker.querySelector('select'));
+    // a bar on top (themes B, C, G) sheds words step by step when its parts do not fit, never overflows: what fits
+    // depends on the extensions, the counts and the language, not on the window alone
+    const fit = () => {
+      const top = innerWidth >= 768 && getComputedStyle(rail).flexDirection === 'row';
+      let i = 0; rail.removeAttribute('data-fit');
+      while (top && i < 2 && rail.scrollWidth > rail.clientWidth + 1) rail.dataset.fit = ++i;
+      // icons only: the word as a tooltip (only titles this set are taken back)
+      if (nav) for (const a of nav.querySelectorAll(':scope > a')) {
+        if (rail.dataset.fit === '2' && (!a.title || a.dataset.fitTitle)) { a.title = a.textContent.trim(); a.dataset.fitTitle = 1; }
+        else if (rail.dataset.fit !== '2' && a.dataset.fitTitle) { a.removeAttribute('title'); delete a.dataset.fitTitle; }
+      }
+    };
+    new ResizeObserver(fit).observe(rail);
+    new MutationObserver(fit).observe(rail, { childList: true, subtree: true, characterData: true });
+    addEventListener('hm-theme', fit); addEventListener('hm-scale', fit);
     show();
   }
 

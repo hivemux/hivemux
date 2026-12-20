@@ -709,6 +709,9 @@ function url() {
   const day = S.tab === 'report' && S.date && R && !R.today ? '&date=' + S.date : '';
   history.replaceState(null, '', '/team?' + QS() + day + '#' + S.tab);
   if (S.project) hmProject.set(S.project, S.ssh);
+  // the picker follows at once, not when the new project's data arrives (attributes too: the enhanced button watches them)
+  const sel = document.getElementById('project'), i = D && D.projects ? D.projects.findIndex(same) : -1;
+  if (sel && i >= 0 && sel.options[i]) { sel.value = String(i); [...sel.options].forEach((o, k) => o.toggleAttribute('selected', k === i)); }
   if (S.project) try { localStorage.setItem('hivemux-team-last', JSON.stringify({ project: S.project, ssh: S.ssh, tab: S.tab })); } catch (e) { /* private window / 사생활 보호 창 */ }
 }
 url();
