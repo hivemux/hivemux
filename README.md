@@ -172,13 +172,13 @@ the work out, and the roles pass what they finish down the flow.
   you read (answers, questions, the board) is in your language: hivemux's
   setting, else your Mac's language, else your system's locale, else the
   language you write in.
-- **The Board tab.** One page for what the team is doing. At the top are the
-  open questions with a box for each answer: **Send** sends one, **Send all**
-  bundles every answer you wrote into one message per role, so each role wakes
-  once. Answers go straight to the role that asked, not through the lead, and are
-  written under their questions. Below that is the lead's board
-  (`.hivemux/board.md`, kept under 4,000 letters: now, progress, next, for you,
-  decisions, good to know), then each role's notes (now and next). Roles write
+- **The My turn tab and the Board tab.** The team page's **My turn** tab holds what
+  waits for you: the open questions with a box for each answer. **Send** sends one,
+  **Send all** bundles every answer you wrote into one message per role, so each
+  role wakes once. Answers go straight to the role that asked, not through the
+  lead, and are written under their questions. The **Board** tab shows the lead's
+  board (`.hivemux/board.md`, kept under 4,000 letters: now, progress, next, for
+  you, decisions, good to know), then each role's notes (now and next). Roles write
   their progress in their notes instead of reporting it to the lead. The lead only
   prints "Board updated" on screen, so less is printed and read again.
 - **Diets.** hivemux notes how much context each Claude carries. A role past its
