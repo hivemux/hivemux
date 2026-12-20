@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -68,8 +69,9 @@ class DetachedServerTest(unittest.TestCase):
         self.assertTrue(self.listed("Python", "Python bin/hivemux-office serve", port="47500", cwd=wt))
         self.assertTrue(self.listed("Python", "/x/Python /h/bin/hivemux-office serve", port="47510", cwd=wt.replace("worktrees", "worktrees.noindex")))
         self.assertFalse(self.listed("Python", "Python bin/hivemux-office serve", port="47380", cwd=wt))
-        # other dot folders stay out
-        self.assertFalse(self.listed("node", "node /h/.cache/x/server.js", cwd="$HOME/.cache/x"))
+        # other dot folders stay out; unknowable when the fake HOME sits under /tmp (forwarded on purpose)
+        if not re.match(r"/(private/)?tmp(/|$)", os.path.realpath(tempfile.gettempdir())):
+            self.assertFalse(self.listed("node", "node /h/.cache/x/server.js", cwd="$HOME/.cache/x"))
 
     def test_office_started_inside_tmux_is_not_forwarded(self):
         # started from a pane (its parent alive): the other Mac got this office on its own localhost:47380
