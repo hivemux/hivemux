@@ -95,5 +95,17 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.ib.state("dev", f), "acked")
 
 
+    def test_sweep_stale_copy(self):
+        mid = self.ib.send("dev", "lead", "do x")
+        box = f"[m{mid}] from lead: do x"
+        self.assertEqual(self.ib.sweep("dev", box, 10), "young")
+        self.assertEqual(self.ib.sweep("dev", box, 90), "enter")      # not acked: send it
+        self.ib.ack("dev", box)
+        self.assertEqual(self.ib.sweep("dev", box, 90), "clear")      # acked: Enter would read it twice
+        self.assertEqual(self.ib.sweep("dev", "my own draft", 90), "")
+        self.assertEqual(self.ib.sweep("dev", "[m123456789] not ours", 90), "")
+        self.assertEqual(self.ib.sweep("dev", None, 90), "")
+
+
 if __name__ == "__main__":
     unittest.main()

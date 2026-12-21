@@ -145,6 +145,18 @@ class Inbox:
                 pass
         return mid
 
+    # ── a stale copy of one of its own messages in the role's prompt box ──
+    def sweep(self, role, box, idle_for, grace=60):
+        """What to do about the text in an idle role's prompt box: 'enter' (its own message not acked: send it), 'clear' (acked:
+        Enter would make the role read it twice), 'young' (idle less than `grace`: look again), '' (nothing of ours)
+        역할 입력창에 남은 자기 메시지의 낡은 복사본: enter(확인 안 됨, 보낸다), clear(확인됨, 지운다), young(아직 일러), ''"""
+        m = ID_RE.match(box or "")
+        if not m or not os.path.exists(self.path(role, m.group(1), "msg")):
+            return ""
+        if idle_for < grace:
+            return "young"
+        return "clear" if self.state(role, m.group(1)) == "acked" else "enter"
+
     # ── look ──
     def overdue(self, role, after=600, now=None):
         """Action messages older than `after` seconds still not acked, and the stuck ones / 오래 확인 안 된 것, 걸린 것"""

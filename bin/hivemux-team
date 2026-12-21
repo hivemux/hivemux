@@ -77,7 +77,7 @@ import hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
-from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
+from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, prompt_text, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_records       # role records in SQLite (ref add/search/show/export)
 import hivemux_testing       # panes a test still runs for (state "test")
@@ -4124,7 +4124,8 @@ def question_answer(session, answers):
         for who, items in groups.values():
             pane = live.get(who["id"])
             if not pane or not prompt_free(pane):
-                left.append(label(who))
+                left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed") if not pane
+                            else tr("쓰던 글이 있어 기다림", "text in its prompt box")))
                 continue
             first = {i: next((x.strip().lstrip("#>*- ").strip() for x in hx_body(b) if x.strip()), "") for i, _, b in secs}
             # the same heading may head several questions (one role, one minute): the start of the question tells them apart / 같은 제목이 여럿일 수 있어 질문 첫 줄로 가른다
@@ -4145,13 +4146,22 @@ def question_answer(session, answers):
             lines[i] = answered(lines[i], stamp)
         if done:
             _put(path, "\n".join(lines) + "\n")
-    for pane, msg in msgs:
-        type_in(pane, msg)
-    msg = tr(f"{', '.join(sent)}에게 보냈습니다", f"Sent to {', '.join(sent)}") if sent else ""
+    waits = []
+    for (pane, msg), name in zip(msgs, sent):
+        if not type_in(pane, msg):      # kept in the mod's file (busy / dialog) goes by itself: a wait, not a failure / 저절로 나간다
+            st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
+            if tmux("show", "-pqv", "-t", pane, "@hivemux-mod").strip() == "1" and st in ("run", "wait"):
+                waits.append((name, tr("대화창이 열려 있음", "a dialog is open") if st == "wait" else tr("작업 중", "it is working")))
+            else:
+                left.append((name, tr("입력창에 넣지 못함", "could not be put in")))
+    held = {n for n, _ in waits} | {n for n, _ in left}
+    ok = [n for n in sent if n not in held]
+    msg = tr(f"{', '.join(ok)}에게 보냈습니다", f"Sent to {', '.join(ok)}") if ok else ""
+    if waits:
+        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 기다리는 중 · {w}", f"{n}: waiting · {w}") for n, w in waits)
     if left:
-        msg += (" · " if msg else "") + tr(f"{', '.join(left)}: 돌고 있지 않거나 입력창에 쓰던 글이 있어 보내지 못했습니다",
-                                           f"{', '.join(left)}: not running or has text in its prompt; not sent")
-    if not sent:
+        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 못 보냄 · {w}", f"{n}: not sent · {w}") for n, w in left)
+    if not sent or not (ok or waits):
         die(msg)
     print(msg)
 
@@ -4576,6 +4586,29 @@ def inbox_typer(session):
     return typer
 
 
+def inbox_sweep(ib, session, folder):
+    """A role idle for a minute whose prompt box still holds one of its own [m<id>] messages (a stale copy): not acked -> Enter,
+    acked -> cleared (Enter would make it read twice). True while a young one is still to be looked at again; every act is logged
+    역할이 1분 쉬었는데 입력창에 자기 [m<id>] 메시지가 남아 있다: 확인 전이면 Enter, 확인됐으면 지운다"""
+    again = False
+    for r in ib.roles():
+        p = next((x for x in panes(session) if x["role"] == r and not SHELLS.match(x["cmd"])), None)
+        if not p or tmux("show", "-pqv", "-t", p["pane"], "@claude_state").strip() not in ("done", "idle"):
+            continue
+        box = prompt_text(p["pane"])
+        try:
+            idle = time.time() - int(tmux("display", "-p", "-t", p["pane"], "#{window_activity}").strip() or 0)
+        except ValueError:
+            continue
+        what = ib.sweep(r, box, idle)
+        if what == "young":
+            again = True
+        elif what:
+            send(p["pane"], "Enter" if what == "enter" else "C-u", to="claude")
+            open(os.path.join(ib.root, "_sweep.log"), "a").write(f"{time.strftime('%F %T')} {r} {what} {box[:20]}\n")
+    return again
+
+
 def inbox_run(session, most=900):
     """Type what waits, retry what is not acked, until nothing is left or `most` seconds: one runner per project; it ends
     (no watch, no wake-ups). What is stuck goes to the lead once, as a message / 하나만 돌고 끝난다. 걸린 것은 리드에게 한 번"""
@@ -4591,6 +4624,7 @@ def inbox_run(session, most=900):
         busy = False
         for r in ib.roles():
             busy |= ib.deliver(r, typer, resting=resting) in ("busy", "waiting", "typed")
+        busy |= inbox_sweep(ib, session, folder)
         if not busy:
             break
         time.sleep(3)
