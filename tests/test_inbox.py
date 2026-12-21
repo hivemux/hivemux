@@ -16,6 +16,39 @@ class InboxTest(unittest.TestCase):
         self.typed.append((role, text))
         return True
 
+    def test_held_message_waits_for_its_time_and_withdraw_means_never(self):
+        import time
+        later = self.ib.send("dev", "lead", "at nine", at=time.time() + 3600)
+        self.assertEqual(self.ib.deliver("dev", self.typer), "idle")
+        self.assertEqual([m["id"] for m in self.ib.held("dev")], [later])
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=time.time() + 7200), "typed")
+        gone = self.ib.send("dev", "lead", "never")
+        self.assertEqual(self.ib.withdraw("dev", gone), "withdrawn")
+        self.assertEqual(self.ib.find("m" + gone), ("dev", gone))
+        self.ib.ack("dev", self.typed[0][1])
+        self.assertEqual(self.ib.deliver("dev", self.typer), "idle")
+        self.assertEqual(len(self.typed), 1)
+        taken = self.ib.send("dev", "lead", "taken")
+        self.ib.deliver("dev", self.typer)
+        self.ib.ack("dev", self.typed[1][1])
+        self.assertEqual(self.ib.withdraw("dev", taken), "delivered")
+        self.assertEqual(self.ib.withdraw("dev", "nope12345"), "none")
+
+    def test_withdrawn_copy_in_the_prompt_box_is_cleared(self):
+        mid = self.ib.send("dev", "lead", "x")
+        self.ib.withdraw("dev", mid)
+        self.assertEqual(self.ib.sweep("dev", f"[m{mid}] from lead: x", 120), "clear")
+
+    def test_open_work_closes_only_with_a_closing_line(self):
+        mid = self.ib.send("dev", "lead", "do x")
+        self.ib.deliver("dev", self.typer)
+        self.assertEqual(self.ib.open_items("dev"), [])                    # not taken yet
+        self.ib.ack("dev", self.typed[0][1])
+        self.assertEqual([m["id"] for m in self.ib.open_items("dev")], [mid])
+        self.assertEqual(self.ib.open_items("dev", skip_from=("lead",)), [])
+        self.assertEqual(self.ib.close_open("dev"), 1)
+        self.assertEqual(self.ib.open_items("dev"), [])
+
     def test_busy_keeps_the_message_and_nothing_is_lost(self):
         mid = self.ib.send("dev", "lead", "do x")
         self.ready = False

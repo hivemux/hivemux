@@ -627,8 +627,30 @@ def share_node_modules(main, dest):
     return ""
 
 
+def default_base(main):
+    """The fetched head of the remote's default branch (origin/HEAD), else HEAD: a new folder starts from what the team ships,
+    not from whatever the caller's checkout was on / 가져온 원격 기본 브랜치의 끝, 없으면 HEAD"""
+    rc, ref = git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    if rc or not ref:
+        return "HEAD"
+    git(main, "fetch", "-q", "origin", t=30)             # best effort / 안 돼도 된다
+    return ref if git(main, "rev-parse", "--verify", "-q", ref + "^{commit}")[0] == 0 else "HEAD"
+
+
+def role_of_pane():
+    """The team role of the pane this runs in, or "" / 이 명령을 부른 칸의 팀 역할"""
+    r = os.environ.get("HIVEMUX_ROLE", "")
+    pane = os.environ.get("TMUX_PANE", "")
+    if r or not pane:
+        return r
+    try:
+        return subprocess.run(["tmux", "show", "-pqv", "-t", pane, "@hivemux-role"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def cmd_add(args):
-    name, base, folder, i, share = "", "HEAD", "", 0, True
+    name, base, folder, i, share = "", "", "", 0, True
     while i < len(args):
         if args[i] == "--base" and i + 1 < len(args):
             base, i = args[i + 1], i + 2
@@ -645,6 +667,7 @@ def cmd_add(args):
     if not main:
         print(tr("git 저장소가 아닙니다", "Not a git repository"))
         return 1
+    base = base or default_base(main)
     dest = os.path.join(ROOT, project_name(main), name)
     reused = take_from_pool(main, project_name(main), name, base) if share else ""
     if reused:
@@ -660,7 +683,7 @@ def cmd_add(args):
             return 1
     os.makedirs(DATA, exist_ok=True)
     with open(REGISTRY, "a") as f:
-        f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{os.environ.get('HIVEMUX_ROLE', '')}\t{int(time.time())}\n")
+        f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{role_of_pane()}\t{int(time.time())}\n")
     nm = os.path.join(dest, "node_modules")
     if reused and os.path.islink(nm):
         os.remove(nm)                                    # the new base may have another lockfile: decide again / 새 기준은 잠금 파일이 다를 수 있다
@@ -669,6 +692,9 @@ def cmd_add(args):
         print(tr(f"node_modules 는 {linked} 의 것을 같이 씁니다 (여기서 npm install 을 하면 그쪽이 바뀝니다. 따로 두려면 링크를 지우고 설치)",
                  f"node_modules is shared with {linked} (npm install here changes that one; to keep your own, delete the link and install)"), file=sys.stderr)
     print(dest)
+    rc, sha = git(dest, "rev-parse", "--short", "HEAD")
+    if rc == 0:
+        print(tr(f"기준: {base} {sha}", f"base: {base} {sha}"), file=sys.stderr)
     return 0
 
 

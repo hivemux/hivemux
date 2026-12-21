@@ -1524,7 +1524,7 @@ def board_of(folder):
     """The lead's board for the team page: its text and when it changed / 팀 화면에 보일 리드의 상황판: 글과 고친 시각"""
     path = board_path(folder)
     try:
-        return {"text": _read(path)[:BOARD_MAX * 3], "at": int(os.path.getmtime(path))}
+        return {"text": _read(path)[:BOARD_MAX * 3] + "".join("\n" + l for l in bypass_lines(folder)), "at": int(os.path.getmtime(path))}
     except OSError:
         return None
 
@@ -2778,6 +2778,82 @@ def may_write(pane, path):
                      ensure_ascii=False))
 
 
+def registry_owners(folder, team):
+    """{registered worktree path: owner role id} for the worktrees made in this project's panes (hivemux worktree add).
+    The role column, else the role of the pane that made it while that pane lives / 등록된 작업 폴더의 주인 역할"""
+    import hivemux_guard
+    out = {}
+    path = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "hivemux", "worktrees.tsv")
+    ids = {r["id"] for r in team["role"]}
+    panes = {}
+    for l in _read(path).splitlines():
+        f = l.split("\t")
+        if len(f) < 4 or not os.path.isdir(f[0]):
+            continue
+        role = f[2] if f[2] in ids else ""
+        if not role and f[1].startswith("%"):
+            if f[1] not in panes:
+                panes[f[1]] = tmux("show", "-pqv", "-t", f[1], "@hivemux-role").strip()
+            role = panes[f[1]] if panes[f[1]] in ids else ""
+        if role:
+            out[os.path.realpath(f[0])] = role
+    return out
+
+
+def guard(pane, data):
+    """bin/hivemux-hook, PreToolUse of a Bash command or a file edit in a role's window: the owner lock of a work folder and
+    the merge gate (bin/hivemux_guard.py). Prints a deny decision as JSON, nothing when it passes
+    역할 창의 Bash 명령, 파일 편집 PreToolUse: 작업 폴더 주인 잠금과 합치기 관문. 막을 때만 결정을 JSON 으로 찍는다"""
+    import hivemux_guard
+    found = role_of(pane)
+    if not found:
+        return
+    session, folder, team, role = found
+    cwd = tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder
+    ti = data.get("tool_input") or {}
+    reg = registry_owners(folder, team)
+    if data.get("tool_name") == "Bash":
+        d = hivemux_guard.judge_bash(ti.get("command") or "", data.get("cwd") or cwd, role["id"], reg, dict(team.get("queue") or {}),
+                                     os.path.join(team_dir(folder), "queue"), os.path.join(team_dir(folder), "run", "guard"),
+                                     lead=bool(role.get("lead")), tr=tr)
+    else:
+        d = hivemux_guard.judge_write(ti.get("file_path") or ti.get("notebook_path") or "", data.get("cwd") or cwd, role["id"], reg, tr=tr)
+    if d:
+        print(json.dumps(d, ensure_ascii=False))
+
+
+def queue_bypass(session, reason):
+    """The lead lifts the merge gate for a few minutes; recorded, and shown on the board / 리드가 합치기 관문을 몇 분 푼다. 기록하고 상황판에 보인다"""
+    import hivemux_guard
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    pane = os.environ.get("TMUX_PANE", "")
+    found = role_of(pane) if pane else None
+    if found and not found[3].get("lead"):
+        die(tr("합치기 관문은 리드만 풉니다", "Only the lead lifts the merge gate"))
+    if not reason.strip():
+        die("hivemux-team queue bypass --reason <why>")
+    qd = os.path.join(team_dir(folder), "queue")
+    os.makedirs(qd, exist_ok=True)
+    now = int(time.time())
+    by = found[3]["id"] if found else "user"
+    with open(os.path.join(qd, "bypass.json"), "w") as f:
+        json.dump({"until": now + hivemux_guard.BYPASS_SECS, "reason": reason.strip(), "by": by, "at": now}, f)
+    with open(os.path.join(qd, "bypass.log"), "a") as f:
+        f.write(f"{now}\t{by}\t{reason.strip()}\n")
+    print(tr(f"합치기 관문을 {hivemux_guard.BYPASS_SECS // 60}분 풀었습니다: {reason.strip()}", f"Merge gate lifted for {hivemux_guard.BYPASS_SECS // 60} minutes: {reason.strip()}"))
+
+
+def bypass_lines(folder):
+    """Recent merge-gate bypasses, for the board / 최근 합치기 관문 우회 (상황판용)"""
+    out = []
+    for l in _read(os.path.join(team_dir(folder), "queue", "bypass.log")).splitlines()[-5:]:
+        f = l.split("\t", 2)
+        if len(f) == 3 and f[0].isdigit() and int(f[0]) > time.time() - 86400:
+            out.append(f"{time.strftime('%H:%M', time.localtime(int(f[0])))} {f[1]}: merge gate bypassed — {f[2]}")
+    return out
+
+
 def role_of(pane):
     """(session, folder, team, role) of a role pane, else None / 역할 칸이면 (세션, 폴더, 팀, 역할)"""
     rid = tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip()
@@ -3005,6 +3081,85 @@ def wrap_up(pane, folder, role, n, st, asked):
     type_in(pane, wrap_ask(n, again=times > 0, last=times + 1 > WRAP_ASKS))
 
 
+CLOSING = re.compile(r"^\s*[*_`>#-]*\s*(Done|Blocked|Queued)\s*[:：]", re.M)
+
+
+def last_reply_text(transcript):
+    """Text of the last assistant message of a transcript (its tail is read), "" when none / 기록 끝의 마지막 어시스턴트 글"""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 300_000))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if '"assistant"' not in line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        m = o.get("message") if isinstance(o, dict) else None
+        if o.get("isSidechain") or not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        c = m.get("content")
+        txt = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+        if txt.strip():
+            return txt
+    return ""
+
+
+def inbox_turn_end(session, folder, rid, transcript):
+    """A role's turn ended: work it was sent stays open unless its last reply has a Done:/Blocked:/Queued: line (read from the
+    transcript, no model) / 턴이 끝났다: 마지막 답에 Done:/Blocked:/Queued: 줄이 있어야 받은 일이 닫힌다 (기록에서 읽는다)"""
+    import hivemux_inbox
+    ib = hivemux_inbox.Inbox(folder)
+    if ib.open_items(rid) and CLOSING.search(last_reply_text(transcript)):
+        ib.close_open(rid)
+
+
+def open_after():
+    """Seconds a role rests with work still open before it is woken once; HIVEMUX_TIME_SCALE makes time pass faster (tests)
+    일이 열린 채 쉬면 몇 초 뒤 한 번 깨우나. HIVEMUX_TIME_SCALE 은 시간을 빠르게 (시험용)"""
+    try:
+        scale = float(os.environ.get("HIVEMUX_TIME_SCALE") or 1)
+    except ValueError:
+        scale = 1
+    return 600 / (scale if scale > 0 else 1)
+
+
+def inbox_follow(ib, session, folder, team):
+    """Open work (taken as a turn, no Done:/Blocked:/Queued:) of a role that has rested long enough: the role is woken once with it,
+    its sender gets a fyi. True while some is still waiting for its time / 열린 일: 쉰 지 오래된 역할을 한 번 깨우고 보낸 쪽에 알린다"""
+    ids = {r["id"] for r in team["role"]}
+    later, after = False, open_after()
+    for r in ib.roles():
+        items = ib.open_items(r, skip_from=("hivemux", "queue"))
+        if not items:
+            continue
+        p = next((x for x in panes(session) if x["role"] == r and not SHELLS.match(x["cmd"])), None)
+        if not p:
+            continue
+        if tmux("show", "-pqv", "-t", p["pane"], "@claude_state").strip() not in ("done", "idle"):
+            later = True
+            continue
+        try:
+            since = int(tmux("show", "-pqv", "-t", p["pane"], "@claude_state_at").strip() or 0)
+        except ValueError:
+            since = 0
+        if time.time() - max(since, max(m["acked_at"] for m in items)) < after:
+            later = True
+            continue
+        what = "; ".join(f"[m{m['id']}] from {m['from']}: {m['body'].splitlines()[0][:120]}" for m in items[:5])
+        for m in items:
+            ib.mark_woken(r, m["id"])
+        send_msg(session, r, f"Open work, your last turn ended without a Done:/Blocked:/Queued: line: {what}. Finish it, or end your turn with Blocked: <why> or Queued: <what>.", "hivemux")
+        for frm in sorted({m["from"] for m in items if m["from"] in ids and m["from"] != r}):
+            send_msg(session, frm, f"{r} rested with work from you still open ({what}); it was woken once.", "hivemux", "fyi")
+    return later
+
+
 def on_stop(pane, transcript):
     """bin/hivemux-hook, Stop: note the context size; a role past its line goes on a diet
     Stop: 컨텍스트 크기를 적는다. 기준을 넘은 역할은 다이어트한다"""
@@ -3016,6 +3171,10 @@ def on_stop(pane, transcript):
         return
     session, folder, team, role = found
     waits_start(session, folder)
+    try:
+        inbox_turn_end(session, folder, role["id"], transcript)
+    except Exception:
+        pass
     # every turn, so the mark follows what is open (new_questions) / 턴마다: 표시가 열린 것을 따라간다 (new_questions)
     asked = new_questions(pane, folder, team, role)
     st = tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip()
@@ -4637,9 +4796,10 @@ def inbox_run(session, most=900):
         for r in ib.roles():
             busy |= ib.deliver(r, typer, resting=resting) in ("busy", "waiting", "typed")
         busy |= inbox_sweep(ib, session, folder)
-        if not busy:
+        timers = inbox_follow(ib, session, folder, load(team_dir(folder))) or any(ib.held(r) for r in ib.roles())
+        if not busy and not timers:
             break
-        time.sleep(3)
+        time.sleep(3 if busy else 15)
     team = load(team_dir(folder))
     lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])["id"]
     for r in ib.roles():
@@ -4651,7 +4811,7 @@ def inbox_run(session, most=900):
             open(os.path.join(ib.root, "_alerts.md"), "a").write(f"- {time.strftime('%F %T')} {r}: [m{m['id']}] from {m['from']} not confirmed: {m['body'][:120]}\n")
             if r != lead:
                 ib.send(lead, "hivemux", f"Message [m{m['id']}] from {m['from']} to {r} was not confirmed after retries: {m['body'][:200]}. Check {r}.")
-    if any(ib.waiting(r) for r in ib.roles()):
+    if any(ib.waiting(r) or ib.held(r) or ib.open_items(r, skip_from=("hivemux", "queue")) for r in ib.roles()):
         inbox_kick(session)           # time ran out with work left: carry on / 시간이 다 됐는데 남았다: 이어서
 
 
@@ -4664,31 +4824,58 @@ def inbox_kick(session):
         pass
 
 
-def send_msg(session, to, text, frm="", kind="action"):
+def send_msg(session, to, text, frm="", kind="action", at=0):
     """Write the message, try once now, leave the retries to the runner. Returns (id, delivered_now) / 파일로 쓰고, 한 번 시도하고, 재시도는 러너에게"""
     ib, session, folder = inbox_of(session)
     team = load(team_dir(folder))
     if not any(r["id"] == to for r in team["role"]):
         die(tr(f"{to} 역할이 없습니다", f"No role {to}"))
-    mid = ib.send(to, frm or "user", text, kind)
+    mid = ib.send(to, frm or "user", text, kind, at)
     if kind == "action":
         got = ib.deliver(to, inbox_typer(session)) == "typed"
-        if ib.waiting(to):
+        if ib.waiting(to) or ib.held(to):
             inbox_kick(session)
         return mid, got
     return mid, False
+
+
+def hold_time(hhmm):
+    """The next HH:MM as an epoch (today if still ahead, else tomorrow) / 다음 HH:MM (오늘 남았으면 오늘, 아니면 내일)"""
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", hhmm.strip())
+    if not m:
+        die("--at HH:MM")
+    t = time.localtime()
+    at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, int(m.group(1)), int(m.group(2)), 0, 0, 0, -1))
+    return int(at if at > time.time() else at + 86400)
+
+
+def withdraw_cmd(session, args):
+    """hivemux team withdraw <m<id>|id>: take back a message not delivered yet; one the role already took as a turn cannot be
+    거두기: 아직 전달 안 된 메시지. 이미 턴이 된 것은 못 거둔다"""
+    if len(args) != 1:
+        die("hivemux-team withdraw <m<id>|id>")
+    ib, session, folder = inbox_of(session)
+    hit = ib.find(args[0])
+    if not hit:
+        die(tr(f"{args[0]} 메시지가 없습니다", f"No message {args[0]}"))
+    r, mid = hit
+    how = ib.withdraw(r, mid)
+    print(tr("거뒀습니다: 전달하지 않습니다", "withdrawn: it will not be delivered") if how == "withdrawn" else
+          tr("이미 역할이 받았습니다 (거둘 수 없습니다)", "the role already took it (too late)"), f"[m{mid}]")
 
 
 def tell_cmd(session, args):
     """hivemux team send|tell <role> <text|-> [--fyi]: the message is kept as a file and typed into the role's prompt when it rests,
     typed again until it is acked; --fyi: kept for the role, rides on its next message, wakes nobody
     메시지를 파일로 두고 역할이 쉴 때 입력창에 친다. 확인될 때까지 다시 친다. --fyi: 깨우지 않고 다음 메시지에 실려 간다"""
-    kind, rest, i, frm = "action", [], 0, ""
+    kind, rest, i, frm, at = "action", [], 0, "", 0
     while i < len(args):
         if args[i] == "--fyi":
             kind, i = "fyi", i + 1
         elif args[i] == "--from" and i + 1 < len(args):
             frm, i = args[i + 1], i + 2         # a tool speaking (hivemux reap), not a role nor the user
+        elif args[i] == "--at" and i + 1 < len(args):
+            at, i = hold_time(args[i + 1]), i + 2
         elif args[i] == "--wait" and i + 1 < len(args):
             i += 2                      # old option, kept so callers do not break / 옛 옵션
         else:
@@ -4704,7 +4891,10 @@ def tell_cmd(session, args):
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
         die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
-    mid, got = send_msg(session, to, text, frm or (found[3]["id"] if found else "user"), kind)
+    mid, got = send_msg(session, to, text, frm or (found[3]["id"] if found else "user"), kind, at if kind == "action" else 0)
+    if at and kind == "action":
+        print(tr(f"{time.strftime('%H:%M', time.localtime(at))} 까지 붙들어 둡니다", f"held until {time.strftime('%H:%M', time.localtime(at))}"), f"[m{mid}]")
+        return
     print(tr("전달했습니다", "delivered") if got else tr("보관했습니다, 역할이 쉬면 전달합니다", "kept, delivered when the role rests") if kind == "action" else tr("보관했습니다", "kept"), f"[m{mid}]")
 
 
@@ -4831,8 +5021,13 @@ def queue_cmd(session, args):
         q, sess, folder = queue_of(session)
         watch_stop(folder, "queue", "stopped by user")
         print(tr("줄 감시를 껐습니다", "Queue watch off"))
+    elif sub == "bypass":
+        reason = ""
+        if "--reason" in args and args.index("--reason") + 1 < len(args):
+            reason = " ".join(args[args.index("--reason") + 1:])
+        queue_bypass(session, reason)
     else:
-        die("hivemux-team queue submit|run|status|ship-now|config|on|off")
+        die("hivemux-team queue submit|run|status|ship-now|config|on|off|bypass --reason R")
 
 
 def watch_brief(folder):
@@ -5446,6 +5641,11 @@ def main(argv):
             pass
     elif cmd == "may-write" and len(args) == 2:
         may_write(*args)
+    elif cmd == "guard" and len(args) == 1:
+        try:
+            guard(args[0], json.load(sys.stdin))
+        except ValueError:
+            pass
     elif cmd == "rename" and args:
         rename_team(session, " ".join(args))
     elif cmd == "ref":
@@ -5476,6 +5676,8 @@ def main(argv):
         kickoff(session, " ".join(args))
     elif cmd in ("tell", "send"):
         tell_cmd(session, args)
+    elif cmd == "withdraw":
+        withdraw_cmd(session, args)
     elif cmd == "inbox":
         inbox_cmd(session, args)
     elif cmd == "queue":

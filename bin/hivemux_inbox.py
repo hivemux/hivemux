@@ -6,8 +6,10 @@ Called by bin/hivemux-team (send, tell, inbox ...). No database: files, atomic r
 역할의 받은편지함: 메시지는 무엇보다 먼저 파일이라 잃지 않고 늦을 뿐이다. 역할이 쉴 때 입력창에 쳐 넣고, 역할의 프롬프트 훅이
 글 앞의 "[m<id>]" 를 턴으로 보면 전달된 것으로 센다. 제때 확인이 안 되면 다시 치고, 상한이 넘으면 되풀이하지 않고 알린다.
 
-.hivemux/inbox/<role>/<id>.msg   header (from, kind, at), "---", body. kind: action (delivered) | fyi (rides on the next action)
+.hivemux/inbox/<role>/<id>.msg   header (from, kind, at, not_before), "---", body. kind: action (delivered) | fyi (rides on the next action)
                     <id>.sent    {"at", "tries", "with": [fyi ids]}     <id>.acked    {"at"}     <id>.stuck
+                    <id>.withdrawn  the sender took it back: never delivered     not_before: held until that time (send --at)
+                    <id>.closed  the role's turn ended with Done:/Blocked:/Queued:     <id>.woken  the open work was followed up once
 """
 import fcntl, json, os, re, time
 
@@ -45,7 +47,7 @@ class Inbox:
         return os.path.join(self.dir(role), f"{mid}.{ext}")
 
     # ── send ──
-    def send(self, to, frm, body, kind="action"):
+    def send(self, to, frm, body, kind="action", at=0):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", to):
             raise ValueError("role: letters, digits, . _ -")
         if kind not in ("action", "fyi"):
@@ -53,7 +55,7 @@ class Inbox:
         mid = format(int(time.time() * 1000), "x")          # sorts by time / 시간순
         while os.path.exists(self.path(to, mid, "msg")):
             mid = format(int(mid, 16) + 1, "x")
-        _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n---\n{body.strip()}\n")
+        _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n" + (f"not_before: {int(at)}\n" if at else "") + f"---\n{body.strip()}\n")
         return mid
 
     def message(self, role, mid):
@@ -62,7 +64,8 @@ class Inbox:
         except OSError:
             return None
         h = dict(l.split(": ", 1) for l in head.splitlines() if ": " in l)
-        return {"id": mid, "from": h.get("from", "?"), "kind": h.get("kind", "action"), "at": int(h.get("at", 0) or 0), "body": body.strip()}
+        return {"id": mid, "from": h.get("from", "?"), "kind": h.get("kind", "action"), "at": int(h.get("at", 0) or 0),
+                "not_before": int(h.get("not_before", 0) or 0), "body": body.strip()}
 
     def ids(self, role):
         return sorted(n[:-4] for n in os.listdir(self.dir(role)) if n.endswith(".msg"))
@@ -70,17 +73,68 @@ class Inbox:
     def state(self, role, mid):
         if os.path.exists(self.path(role, mid, "acked")):
             return "acked"
+        if os.path.exists(self.path(role, mid, "withdrawn")):
+            return "withdrawn"
         if os.path.exists(self.path(role, mid, "stuck")):
             return "stuck"
         return "sent" if os.path.exists(self.path(role, mid, "sent")) else "new"
 
-    def waiting(self, role, kind="action"):
+    def waiting(self, role, kind="action", now=None):
+        """Messages to deliver: not acked, not withdrawn, not held for later / 전달할 것: 확인 전, 거두지 않음, 시각을 기다리지 않음"""
+        out = []
+        now = now or time.time()
+        for i in self.ids(role):
+            m = self.message(role, i)
+            if m and m["kind"] == kind and self.state(role, i) in ("new", "sent") and m["not_before"] <= now:
+                out.append(m)
+        return out
+
+    def held(self, role):
+        """Action messages kept for a later time (send --at) / 나중 시각까지 붙들어 둔 메시지"""
+        now = time.time()
+        return [m for m in (self.message(role, i) for i in self.ids(role))
+                if m and m["kind"] == "action" and m["not_before"] > now and self.state(role, m["id"]) in ("new", "sent")]
+
+    def withdraw(self, role, mid):
+        """'withdrawn' | 'delivered' (the role already took it as a turn: too late) | 'none' / 거둔다. 이미 턴이 됐으면 늦었다"""
+        if not os.path.exists(self.path(role, mid, "msg")):
+            return "none"
+        if self.state(role, mid) == "acked":
+            return "delivered"
+        _write(self.path(role, mid, "withdrawn"), json.dumps({"at": int(time.time())}))
+        return "withdrawn"
+
+    def find(self, mid):
+        """(role, id) of the message whose id is `mid` or starts with it, else None / 아이디(앞부분)로 찾는다"""
+        mid = mid.lstrip("m")
+        for r in self.roles():
+            for i in self.ids(r):
+                if i == mid or (len(mid) >= 6 and i.startswith(mid)):
+                    return r, i
+        return None
+
+    # ── open work: an action taken as a turn stays open until the role's turn ends with Done:/Blocked:/Queued: ──
+    def open_items(self, role, skip_from=()):
         out = []
         for i in self.ids(role):
             m = self.message(role, i)
-            if m and m["kind"] == kind and self.state(role, i) in ("new", "sent"):
-                out.append(m)
+            a = _read(self.path(role, i, "acked"))
+            if (m and a and a.get("open") and m["kind"] == "action" and m["from"] not in skip_from and not a.get("via")
+                    and not os.path.exists(self.path(role, i, "closed")) and not os.path.exists(self.path(role, i, "woken"))):
+                out.append({**m, "acked_at": int(a.get("at", 0))})
         return out
+
+    def close_open(self, role, upto=None):
+        """The role's turn ended with a closing line: what it had taken by then is done with / 닫는 줄로 끝난 턴: 그때까지 받은 것은 끝"""
+        n = 0
+        for m in self.open_items(role):
+            if upto is None or m["acked_at"] <= upto:
+                _write(self.path(role, m["id"], "closed"), json.dumps({"at": int(time.time())}))
+                n += 1
+        return n
+
+    def mark_woken(self, role, mid):
+        _write(self.path(role, mid, "woken"), json.dumps({"at": int(time.time())}))
 
     # ── deliver ──
     def text_for(self, role, m, fyis=()):
@@ -101,7 +155,7 @@ class Inbox:
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 return "busy"
-            for m in self.waiting(role):
+            for m in self.waiting(role, now=now):
                 sent = _read(self.path(role, m["id"], "sent"))
                 if sent and now - sent["at"] < self.ack_after:
                     return "waiting"
@@ -135,7 +189,7 @@ class Inbox:
             return ""
         mid = m.group(1)
         if self.state(role, mid) != "acked":
-            _write(self.path(role, mid, "acked"), json.dumps({"at": int(now or time.time())}))
+            _write(self.path(role, mid, "acked"), json.dumps({"at": int(now or time.time()), "open": True}))
             for f in (_read(self.path(role, mid, "sent"), {}) or {}).get("with", []):
                 if not os.path.exists(self.path(role, f, "acked")):
                     _write(self.path(role, f, "acked"), json.dumps({"at": int(now or time.time()), "via": mid}))
@@ -155,7 +209,7 @@ class Inbox:
             return ""
         if idle_for < grace:
             return "young"
-        return "clear" if self.state(role, m.group(1)) == "acked" else "enter"
+        return "clear" if self.state(role, m.group(1)) in ("acked", "withdrawn") else "enter"
 
     # ── look ──
     def overdue(self, role, after=600, now=None):
