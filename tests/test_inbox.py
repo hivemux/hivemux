@@ -137,6 +137,23 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(go(1200 + hi.REST_GRACE), "waiting")   # rest counted from 1200+grace, not 1200
         self.assertEqual(len(self.typed), 1)
 
+    def test_two_messages_to_a_busy_role_both_arrive_in_order_when_it_rests(self):
+        a = self.ib.send("dev", "lead", "first")
+        b = self.ib.send("dev", "lead", "second")
+        self.ready = False
+        for _ in range(3):
+            self.assertEqual(self.ib.deliver("dev", self.typer), "busy")
+        self.assertEqual(self.ib.overdue("dev", after=0), [])           # nothing was put to the role: no false alarm
+        self.ready = True
+        self.assertEqual(self.ib.deliver("dev", self.typer), "typed")
+        self.ib.ack("dev", self.typed[0][1])
+        self.ready = False                                               # the role works on a again: b waits, unsent
+        self.assertEqual(self.ib.deliver("dev", self.typer), "busy")
+        self.assertEqual(self.ib.overdue("dev", after=0), [])
+        self.ready = True
+        self.assertEqual(self.ib.deliver("dev", self.typer), "typed")
+        self.assertEqual([t.split()[0] for _, t in self.typed], [f"[m{a}]", f"[m{b}]"])
+
     def test_order_one_at_a_time(self):
         a = self.ib.send("dev", "lead", "first")
         b = self.ib.send("dev", "lead", "second")
