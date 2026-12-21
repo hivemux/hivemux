@@ -185,6 +185,11 @@ class ReviveRealPane(unittest.TestCase):
         self.sweep("--apply")
         self.wait_runs(1)
         self.stop_resumes()
+        tmux("send-keys", "-t", pane, "C-c")        # the fake Claude (sleep) ends: the pane is at its shell again
+        for _ in range(100):
+            if tmux("display", "-p", "-t", pane, "#{pane_current_command}").stdout.strip() in ("zsh", "-zsh"):
+                break
+            time.sleep(0.1)
         tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 3700} told n3")
         self.sweep("--apply")
         with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
