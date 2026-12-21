@@ -105,14 +105,37 @@ class NoSession(unittest.TestCase):
             os.environ["HIVEMUX_NO_RUNNER"] = saved[5] or "1"
         return killed, started
 
-    PS = "  123 /usr/bin/python3 /x/bin/hivemux-team watch-loop /p\n  456 /usr/bin/python3 /x/bin/hivemux-team watch-loop /other\n"
+    @property
+    def PS(self):
+        return (f"  123     1 /usr/bin/python3 {team.STABLE} watch-loop /p\n"
+                f"  456     1 /usr/bin/python3 {team.STABLE} watch-loop /other\n")
 
-    def test_s1_a_live_runner_of_unknown_or_other_code_is_replaced(self):
-        for ver in (None, "old"):
-            self.assertEqual(self.run_replace(ver, self.PS), ([123], [1]))
+    def test_s1_a_live_runner_without_a_stamp_is_replaced(self):
+        self.assertEqual(self.run_replace(None, self.PS), ([123], [1]))
 
-    def test_s1_a_runner_of_the_same_code_stays(self):
-        self.assertEqual(self.run_replace("new", self.PS), ([], []))
+    def test_u1_a_stamped_runner_is_left_to_reload_itself(self):
+        for ver in ("old", "new"):
+            self.assertEqual(self.run_replace(ver, self.PS), ([], []))
+
+    def test_u1_a_runner_with_a_run_in_flight_is_not_ended(self):
+        self.assertEqual(self.run_replace(None, self.PS + "  900   123 sleep 100\n"), ([], []))
+
+    def test_u2_only_this_installs_runner_is_ended(self):
+        ps = ("  1     1 /usr/bin/python3 /other/install/bin/hivemux-team watch-loop /p\n"
+              "  2     1 grep watch-loop /p\n"
+              "  3     1 /usr/bin/python3 /somewhere/else.py x watch-loop /p\n")
+        self.assertEqual(self.run_replace(None, ps), ([], []))
+
+    def test_u3_new_code_that_compiles_but_does_not_import_is_not_switched(self):
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "hivemux-team"), "w").write("import no_such_module_xyz\n")
+        saved = team.STABLE
+        team.STABLE = os.path.join(d, "hivemux-team")
+        try:
+            self.assertIn("no_such_module_xyz", team.code_error())
+        finally:
+            team.STABLE = saved
+        self.assertEqual(team.code_error(), "")
 
     def test_s4_new_code_that_does_not_compile_keeps_the_old_runner(self):
         self.assertEqual(self.run_replace("old", self.PS, err="SyntaxError('x')"), ([], []))
