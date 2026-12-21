@@ -107,6 +107,17 @@ class Step2(unittest.TestCase):
         self.assertEqual([i["text"] for i in r["contents"]], ["Fix: three"])
         self.assertEqual(team.deploy_follow_base(self.d), "")             # once only
 
+    def test_k2_leaves_a_hand_record_named_by_the_head_alone(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        team.deploy_follow_base(self.d)
+        head = self.commit("Fix: three")
+        team.deploy_record(self.d, "dev", head[:7], "merge", "done", now=200)         # by hand, no commit
+        team.deploy_follow_base(self.d)
+        self.assertFalse(self.rels()[head[:7]].get("auto"))
+        self.commit("Fix: four")
+        team.deploy_follow_base(self.d)
+        self.assertFalse(self.rels()[head[:7]].get("closed"))
+
     def test_no_git_and_no_team_toml_are_quiet(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(team.deploy_follow_base(d), "")

@@ -4224,6 +4224,7 @@ def deploy_follow_base(folder):
         if old == head:
             return ""
         known = any(x.get("commit") == head for x in data.get("releases") or [])
+        existed = any(x.get("lane") == lane and x.get("id") == head[:7] for x in data.get("releases") or [])
         if not old or known or not merge or not dg.is_ancestor(folder, old, head):
             seen[lane] = head           # first sight, already recorded, no merge stage, or the branch went back / 처음, 이미 기록, 머지 단계 없음, 되돌림
             _deploy_write(path, data)
@@ -4234,12 +4235,17 @@ def deploy_follow_base(folder):
         pass
     with locked(path):                  # seen is saved after the record, so a failed one is not lost / 기록한 뒤에 저장한다
         data = read()
-        data.setdefault("seen", {})[lane] = head
+        cur = data.setdefault("seen", {}).get(lane)
+        fresh = not cur or cur == head or dg.is_ancestor(folder, cur, head)     # a slower call never moves seen back / 느린 호출이 seen 을 뒤로 돌리지 않는다
+        if fresh:
+            data["seen"][lane] = head
         rels = data.get("releases") or []
         mine = next((x for x in rels if x.get("lane") == lane and x.get("id") == head[:7]), None)
-        if mine:
-            mine["auto"] = True
+        if mine and fresh:
+            if not existed:
+                mine["auto"] = True             # only a record K2 made is folded later; a hand one is left alone / 손으로 쓴 기록은 접지 않는다
             fold = [x for x in rels if x is not mine and x.get("lane") == lane and x.get("auto") and not x.get("closed")
+                    and x.get("commit") and dg.is_ancestor(folder, x["commit"], head)
                     and not (out and (x["stages"].get(out) or {}).get("state") in ("run", "done"))]
             for x in fold:
                 x["closed"], x["reason"] = int(time.time()), "superseded:" + mine["id"]
