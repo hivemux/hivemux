@@ -99,8 +99,18 @@ async function look($: EngineInterface, w: Where) {
 // aside first and read there: removed after reading, a next one put in meanwhile went with it (bin/hivemux-mod)
 // hivemux 의 요청 하나: {"text": "..."}. 실행 전에 파일이 없어지므로 두 번 돌지 않는다. 먼저 옆으로 옮기고 거기서
 // 읽는다: 읽은 뒤에 지우면 그사이 들어온 다음 것이 함께 지워졌다 (bin/hivemux-mod)
+const done: string[] = []
 async function inbox($: EngineInterface, w: Where) {
   if (!w.inbox || !(await $.fs.exists(w.inbox))) return
+  // Claude is mid-turn or a dialog is open: leave the file where it is (not in Claude Code's queue) and say why
+  // Claude 가 일하는 중이거나 대화창이 열려 있으면 파일을 그대로 둔다 (Claude Code 큐에 넣지 않는다), 이유를 남긴다
+  const st = w.id ? await tmux($, ['show', '-pqv', '-t', w.id, '@claude_state']) : undefined
+  const state = st && st.exitCode === 0 ? st.stdout.trim() : ''
+  if (state === 'run' || state === 'wait') {
+    await $.fs.write(`${w.inbox}.why`, state === 'wait' ? 'dialog' : 'busy').catch(() => undefined)
+    return
+  }
+  await $.process.run(['rm', '-f', `${w.inbox}.why`]).catch(() => undefined)
   const taken = `${w.inbox}.taken`
   const mv = await $.process.run(['mv', '-f', w.inbox, taken]).catch(() => undefined)
   if (!mv || mv.exitCode !== 0) return
@@ -114,7 +124,17 @@ async function inbox($: EngineInterface, w: Where) {
   }
   const cmd = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (cmd?.[1]) await $.command.run({ command: cmd[1], args: cmd[2] ?? '' })
-  else if (text.trim()) await $.prompt.submit({ text, asUser: true })
+  else if (text.trim()) {
+    // a [m<id>] already submitted is dropped, never submitted twice
+    // 이미 낸 [m<id>] 는 버리고 두 번 내지 않는다
+    const id = /^\[(m[0-9a-f]+)\]/.exec(text.trim())?.[1]
+    if (id) {
+      if (done.includes(id)) return
+      done.push(id)
+      if (done.length > 50) done.shift()
+    }
+    await $.prompt.submit({ text, asUser: true })
+  }
 }
 
 export const register: Register = on => {

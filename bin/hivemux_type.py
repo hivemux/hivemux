@@ -148,9 +148,13 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
     더. attach: 붙일 @파일 언급이 있다. mod 의 프롬프트는 붙이지 않으니 늘 쳐 넣는다 (hivemux 는 그것을 /clear 직후 빈
     입력창에 보낸다)"""
     mark_typed(pane, text)
-    if not attach and subprocess.run([os.path.join(HERE, "hivemux-mod"), "send", pane, text],
-                                     stdin=subprocess.DEVNULL, capture_output=True).returncode == 0:
-        return True
+    if not attach:
+        rc = subprocess.run([os.path.join(HERE, "hivemux-mod"), "send", pane, text],
+                            stdin=subprocess.DEVNULL, capture_output=True).returncode
+        if rc == 0:
+            return True
+        if rc == 2:     # waits in the mod's file; typing it too would send it twice / 파일에서 기다린다, 치면 두 번 간다
+            return False
     if tmux("show", "-pqv", "-t", pane, "@claude_state").strip() == "wait" or (offscreen and on_screen(pane)):
         return False
     if free and not prompt_free(pane):

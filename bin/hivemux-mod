@@ -3,7 +3,7 @@
 hivemux mod (share/claude-mod) 를 거쳐 칸의 Claude 가 Claude Code 안에서 실행할 것을 넘긴다.
 
   hivemux-mod send <pane> <text>    a slash command runs as one, anything else goes as the person's prompt;
-                                    exit 0 once the mod took it, 1 when the pane has no mod or it did not take it
+                                    exit 0 once the mod took it, 2 when it waits in the file for a free moment (never type it), 1 when the pane has no mod or it did not take it
                                     within four seconds (the caller types it then)
                                     슬래시 명령은 명령으로, 나머지는 사람의 프롬프트로. mod 가 가져가면 0, 칸에 mod 가
                                     없거나 4초 안에 가져가지 않으면 1 (그러면 부른 쪽이 쳐 넣는다)
@@ -58,6 +58,8 @@ def send(pane, text):
         time.sleep(0.1)
         if not waiting():
             return True
+    if waiting() and os.path.exists(path + ".why"):
+        return None                 # busy or a dialog is open: it stays in the file and goes when free / 한가할 때 나간다
     if waiting():
         try:
             os.unlink(path)         # not taken / 가져가지 않았다
@@ -68,5 +70,6 @@ def send(pane, text):
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "send":
-        sys.exit(0 if send("%" + sys.argv[2].lstrip("%"), sys.argv[3]) else 1)
+        r = send("%" + sys.argv[2].lstrip("%"), sys.argv[3])
+        sys.exit(2 if r is None else 0 if r else 1)
     sys.exit(__doc__)
