@@ -28,7 +28,7 @@ class BatchTest(unittest.TestCase):
 
     def q(self, **cfg):
         cfg.setdefault("base", "main")
-        cfg.setdefault("ship", "true")
+        cfg.setdefault("ship", "git push -q origin HEAD:main")
         return hq.Queue(self.repo, cfg, os.path.join(self.t, "tip"), log=lambda s: None)
 
     def put(self, q, name):
@@ -120,7 +120,7 @@ class BatchTest(unittest.TestCase):
 
     def test_ship_lists_branch_and_it_goes_after_success(self):
         self.push("deploy-1")
-        q = self.q(ship='echo deploy-1 > "$QUEUE_BRANCHES"', keep_branches=["develop"])
+        q = self.q(ship='echo deploy-1 > "$QUEUE_BRANCHES"; git push -q origin HEAD:main', keep_branches=["develop"])
         self.put(q, "a.txt")
         self.assertTrue(q.run().startswith("shipped"))
         self.assertEqual(self.remote(), {"main"})

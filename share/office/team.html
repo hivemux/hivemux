@@ -1812,7 +1812,10 @@ function dpState(sts, r) {
   return cur.st === 'run' ? ['run', tr(`${dpName(cur.k)} 진행 중`, `${dpName(cur.k)} in progress`)] : ['wait', tr(`${dpName(cur.k)} 대기`, `${dpName(cur.k)} waiting`)];
 }
 const staleDeploy = (r, state) => !['done', 'closed'].includes(state[0]) && Date.now() / 1000 - r.at > 3 * 86400;
-function deployCards(dep) {
+function deployCards(dep, stalls) {
+  const stl = r => (stalls || []).find(x => x.key === 'deploy:' + r.lane + ':' + r.id);
+  const stalled = x => `<span class="dpill fail">${tr(`멈춤 의심 ${x.mins}분`, `Stall suspected ${x.mins} min`)}</span>`;
+  const qst = (stalls || []).find(x => x.kind === 'queue');
   const laneNames = []; dep.releases.forEach(r => { if (!laneNames.includes(r.lane)) laneNames.push(r.lane); });
   Object.keys(dep.lanes || {}).forEach(n => { if (!laneNames.includes(n)) laneNames.push(n); });
   return laneNames.map(name => {
@@ -1823,7 +1826,7 @@ function deployCards(dep) {
     const cards = (lastDone < 0 ? rels : rels.slice(0, lastDone + 1)).slice(0, 4), hist = rels.filter(x => !cards.includes(x)).reverse();
     if (!rels.length) return `<div class="dlane"><h3>${esc(name)}</h3><div class="muted small">${tr('아직 배포 기록이 없습니다', 'No release yet')}</div></div>`;
     return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel${staleDeploy(r, state) ? ' stale' : ''}">
-      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${stl(r) ? stalled(stl(r)) : ''}${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
       ${dpContents(r)}
@@ -2047,8 +2050,8 @@ function boardLive(t) {
   const nq = (t.questions || []).length;
   if ($('#b-turn')) { $('#b-turn').hidden = !nq; put('#b-tn', String(nq)); put('#b-tt', tr(`내 차례 ${nq}개가 기다립니다`, `${nq} waiting for your turn`)); }
   const dep = t.deploys;
-  put('#b-dp', dep && dep.releases ? deployCards(dep) : '');
-  if ($('#b-dpsec')) $('#b-dpsec').hidden = !(dep && dep.releases);
+  put('#b-dp', (t.stalls || []).some(x => x.kind === 'queue') ? `<div class="card drel"><span class="dpill fail">${tr(`멈춤 의심 ${t.stalls.find(x => x.kind === 'queue').mins}분`, `Stall suspected ${t.stalls.find(x => x.kind === 'queue').mins} min`)}</span> <span class="muted small">${tr('줄 · ', 'Queue · ')}${esc(t.stalls.find(x => x.kind === 'queue').what)}</span></div>${dep && dep.releases ? deployCards(dep, t.stalls) : ''}` : dep && dep.releases ? deployCards(dep, t.stalls) : '');
+  if ($('#b-dpsec')) $('#b-dpsec').hidden = !(dep && dep.releases) && !(t.stalls || []).some(x => x.kind === 'queue');
   const b = t.board;
   put('#b-at', b ? tr(`.hivemux/board.md · ${when(b.at)} 고침`, `.hivemux/board.md · changed ${when(b.at)}`) : '');
   put('#b-board', b && b.text.trim() ? `<div class="bboard">${boardCards(b.text)}</div>`
