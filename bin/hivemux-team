@@ -3172,15 +3172,16 @@ def turn_prompt_text(transcript):
             continue
         c = m.get("content")
         if m.get("role") == "assistant":
-            if any(isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip() for b in c or []) if isinstance(c, list) else bool(c):
-                if seen_reply:
-                    break
-                seen_reply = True
+            if not seen_reply:
+                if any(isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip() for b in c or []) if isinstance(c, list) else bool(c):
+                    seen_reply = True
+            elif out:
+                break                 # the prompt is found; the rows before it are an older turn / 입력을 찾았다
         elif m.get("role") == "user" and seen_reply:
             txt = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
             if txt.strip() and not txt.lstrip().startswith("<task-notification"):
                 out.append(txt)
-    return "\n".join(reversed(out))
+    return "\n".join(reversed(out)) if seen_reply else None
 
 
 def inbox_turn_end(session, folder, rid, transcript):
@@ -3217,7 +3218,8 @@ def inbox_turn_end(session, folder, rid, transcript):
     if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
         return                        # names a message already closed (second handler on one line): never close another
     if not named:
-        asked = set(re.findall(r"\[m([0-9a-f]{8,16})\]", turn_prompt_text(transcript) or last_prompt_text(transcript)))     # what this turn answered / 이 턴이 답한 것
+        tp = turn_prompt_text(transcript)
+        asked = set(re.findall(r"\[m([0-9a-f]{8,16})\]", last_prompt_text(transcript) if tp is None else tp))     # what this turn answered / 이 턴이 답한 것
         for a in list(asked):
             w = ib.message(rid, a)
             if w and w["from"] == "hivemux":
@@ -5770,6 +5772,19 @@ def _stall_tick(folder):
 NO_SESSION_TICKS = 3
 
 
+def code_sig():
+    """The runner's own code: when it changes the runner restarts, so a fix reaches the runners that are already live / 실행기 코드가 바뀌면 다시 시작"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    out = []
+    for n in sorted(os.listdir(here)):
+        if n == "hivemux-team" or (n.startswith("hivemux_") and n.endswith(".py")):
+            try:
+                out.append((n, os.stat(os.path.join(here, n)).st_mtime_ns))
+            except OSError:
+                pass
+    return out
+
+
 def watch_loop(folder):
     """The runner: every 20 seconds, the watches that are due; ends when none is on / 실행기: 20초마다 때가 된 감시. 켜진 것이 없으면 끝"""
     d = watch_dir(folder)
@@ -5777,7 +5792,16 @@ def watch_loop(folder):
     if not held:                # another runner has it / 다른 실행기가 잡고 있다
         return
     away = 0
+    sig = code_sig()
     while True:
+        if code_sig() != sig:       # the lock file is close-on-exec: the new process takes it again / 잠금은 exec 에서 닫힌다
+            held.close()
+            try:
+                os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "watch-loop", folder])
+            except OSError as e:
+                print(time.strftime("%F %T"), "reload", repr(e), flush=True)
+                held = runner_lock(folder) or held
+                sig = code_sig()
         now = int(time.time())
         on = 0
         for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:

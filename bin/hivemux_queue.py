@@ -128,9 +128,9 @@ class Queue:
             ok = rc == 0 and not any(x.startswith("+") for x in cherry.splitlines())
             if not ok:      # a squash of several pieces: the files the tip changed since it left the base are the same on the base / 여러 조각을 한 번에 스쿼시한 경우
                 rc, fork = git(self.folder, "merge-base", "origin/" + base, sha)
-                rc2, files = git(self.folder, "diff", "--name-only", fork, sha) if rc == 0 else (1, "")
-                names = [x for x in files.splitlines() if x]
-                ok = rc2 == 0 and bool(names) and git(self.folder, "diff", "--quiet", "origin/" + base, sha, "--", *names)[0] == 0
+                rc2, files = git(self.folder, "diff", "--name-only", "-z", fork, sha) if rc == 0 else (1, "")
+                names = [x for x in files.split("\0") if x]
+                ok = rc2 == 0 and bool(names) and git(self.folder, "diff", "--quiet", "origin/" + base, sha, "--", *[":(literal)" + x for x in names])[0] == 0
         return head if ok else False
 
     def pending(self):
@@ -210,7 +210,7 @@ class Queue:
                 self.put_away(e, "rejected", out)
                 self.result(role, f"queue: {task} was rejected, it does not apply on top of what is already queued ({out.splitlines()[0][:160] if out else 'conflict'}). Rebase on the latest, then submit again.")
                 continue
-            files = git(self.tip, "diff", "--cached", "--name-only")[1].split("\n")
+            files = git(self.tip, "diff", "--cached", "--name-only", "-z")[1].split("\0")
             rc, out = git(self.tip, "-c", f"user.name={role}", "-c", f"user.email={role}@hivemux.local", "commit", "-q", "--allow-empty", "-m",
                           normalize(subject, body, self.cfg.get("trailer", "")))
             if rc:

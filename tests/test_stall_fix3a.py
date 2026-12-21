@@ -113,6 +113,12 @@ class Squash(unittest.TestCase):
         q, sha = self.make(["f1.txt", "f2.txt"], squash=False)
         self.assertFalse(q.on_main(sha))
 
+    def test_r2_non_ascii_names_are_not_on_the_base_when_not_merged(self):
+        q, sha = self.make(["한글.txt"], squash=False)
+        self.assertFalse(q.on_main(sha))
+        q, sha = self.make(["한글.txt", "a.txt"])
+        self.assertTrue(q.on_main(sha))
+
 
 for n in list(vars(Base)):
     if n.startswith("test_"):

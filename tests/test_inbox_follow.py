@@ -149,6 +149,19 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", f.name)
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_r1_a_turn_with_several_text_rows_still_answers_its_own_prompt(self):
+        folder, ib, (a, b) = self.two()
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        T = lambda t: {"message": {"role": "assistant", "content": [{"type": "text", "text": t}]}}
+        rows = [{"message": {"role": "user", "content": f"[m{a}] from lead: do x"}}, T("Looking at x."),
+                {"message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}]}},
+                {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]}},
+                T("Done: it is in"), {"message": {"role": "user", "content": f"[m{b}] from lead: do y"}}]
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        f.close()
+        team.inbox_turn_end("s", folder, "dev", f.name)
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
     def test_n_l2_done_naming_the_wake_itself_closes_what_it_listed(self):
         folder, ib, (a, b) = self.two()
         w = self.woken(ib, [a])
