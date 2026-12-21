@@ -69,6 +69,10 @@ class ReviveRealPane(unittest.TestCase):
 
     def tearDown(self):
         tmux("kill-server")
+        self.stop_resumes()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def stop_resumes(self):
         # the resume started by the sweep is in its own session and still waits on its pane: it goes with the test
         ps = subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,command="], capture_output=True, text=True).stdout
         for l in ps.splitlines():
@@ -78,7 +82,7 @@ class ReviveRealPane(unittest.TestCase):
                     os.kill(int(pid), 15)
                 except OSError:
                     pass
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        time.sleep(0.3)
 
     def sweep(self, *a):
         return subprocess.run([os.path.join(BIN, "hivemux-reap"), "revive", *a], env=self.env, stdin=subprocess.DEVNULL,
@@ -171,6 +175,26 @@ class ReviveRealPane(unittest.TestCase):
         self.sweep("--apply")
         time.sleep(1.5)
         self.assertEqual(len(self.runs()), before)             # three tries: it gives up
+
+    def test_error_of_a_failed_try_and_the_give_up_reach_reap_log(self):
+        pane = self.panes["spent"]
+        os.makedirs(os.path.join(self.tmp, "hivemux"), exist_ok=True)
+        with open(os.path.join(self.tmp, "hivemux", "resume.log"), "w") as f:
+            f.write(f"2026-12-21 16:00:00 fail {pane}: Claude did not stay up (sid-spent): No conversation found\n")
+        tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 700} told")
+        self.sweep("--apply")
+        self.wait_runs(1)
+        self.stop_resumes()
+        tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 3700} told n3")
+        self.sweep("--apply")
+        with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
+            log = f.read()
+        self.assertIn("the last one said: Claude did not stay up (sid-spent): No conversation found", log)
+        self.assertIn("gave up after 3 tries", log)
+        self.assertTrue(self.opt(pane, "@hivemux-revive").endswith("gaveup"))
+        self.sweep("--apply")
+        with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
+            self.assertEqual(f.read().count("gave up after"), 1)
 
     def test_worktree_sweep_skips_a_folder_that_is_not_git(self):
         r = subprocess.run([os.path.join(BIN, "hivemux-reap"), "worktrees"], env=self.env, stdin=subprocess.DEVNULL,
