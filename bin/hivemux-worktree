@@ -628,13 +628,22 @@ def share_node_modules(main, dest):
 
 
 def default_base(main):
-    """The fetched head of the remote's default branch (origin/HEAD), else HEAD: a new folder starts from what the team ships,
-    not from whatever the caller's checkout was on / 가져온 원격 기본 브랜치의 끝, 없으면 HEAD"""
+    """HEAD, unless HEAD is only behind the fetched remote default (nothing local): then that. Returns (base, note)
+    HEAD 가 가져온 원격 기본 브랜치의 조상일 뿐(로컬 작업 없음)이면 그 끝, 갈라졌으면 HEAD 와 경고"""
     rc, ref = git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
     if rc or not ref:
-        return "HEAD"
+        return "HEAD", ""
     git(main, "fetch", "-q", "origin", t=30)             # best effort / 안 돼도 된다
-    return ref if git(main, "rev-parse", "--verify", "-q", ref + "^{commit}")[0] == 0 else "HEAD"
+    if git(main, "rev-parse", "--verify", "-q", ref + "^{commit}")[0] != 0:
+        return "HEAD", ""
+    if git(main, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
+        return ref, ""
+    rc, n = git(main, "rev-list", "--count", "HEAD.." + ref)
+    n = n.strip()
+    if rc == 0 and n not in ("", "0"):
+        return "HEAD", tr(f"주의: HEAD 가 {ref} 보다 {n}개 뒤입니다 (갈라짐). --base {ref} 로 새로 시작할 수 있습니다",
+                          f"warning: HEAD is behind {ref} by {n} (diverged); use --base {ref} to start from it")
+    return "HEAD", ""
 
 
 def role_of_pane():
@@ -667,7 +676,9 @@ def cmd_add(args):
     if not main:
         print(tr("git 저장소가 아닙니다", "Not a git repository"))
         return 1
-    base = base or (default_base(main) if role_of_pane() else "HEAD")   # only a team role starts from the shipped head
+    note = ""
+    if not base:
+        base, note = default_base(main)
     dest = os.path.join(ROOT, project_name(main), name)
     reused = take_from_pool(main, project_name(main), name, base) if share else ""
     if reused:
@@ -695,6 +706,8 @@ def cmd_add(args):
     rc, sha = git(dest, "rev-parse", "--short", "HEAD")
     if rc == 0:
         print(tr(f"기준: {base} {sha}", f"base: {base} {sha}"), file=sys.stderr)
+    if note:
+        print(note, file=sys.stderr)
     return 0
 
 

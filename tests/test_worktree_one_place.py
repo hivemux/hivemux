@@ -37,15 +37,38 @@ class OnePlace(unittest.TestCase):
         self.assertEqual(row["project"], "myproj")
         self.assertEqual(row["flags"], [])
 
-    def test_add_without_a_role_starts_from_head_not_origin(self):
+    def _origin(self):
         c = lambda *a: sh("git", "-c", "user.name=t", "-c", "user.email=t@t", *a, cwd=self.repo)
         c("update-ref", "refs/remotes/origin/main", "HEAD")
         c("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        return c
+
+    def _subjects(self, r):
+        return sh("git", "log", "--format=%s", cwd=r.stdout.strip().splitlines()[-1]).stdout
+
+    def test_add_keeps_local_commits_and_warns_when_diverged(self):
+        c = self._origin()
+        # origin moves on (a commit only the remote has), local feat has its own
         c("checkout", "-q", "-b", "feat")
         c("commit", "-q", "--allow-empty", "-m", "featwork")
+        tree = c("rev-parse", "main^{tree}").stdout.strip()
+        new = c("commit-tree", tree, "-p", "main", "-m", "remotework").stdout.strip()
+        c("update-ref", "refs/remotes/origin/main", new)
         r = self.run_wt("add", "plain")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("featwork", sh("git", "log", "--format=%s", cwd=r.stdout.strip().splitlines()[-1]).stdout)
+        self.assertIn("featwork", self._subjects(r))
+        self.assertIn("behind", r.stderr)
+        self.assertIn("base: HEAD", r.stderr)
+
+    def test_add_starts_from_remote_default_when_head_is_only_stale(self):
+        c = self._origin()
+        tree = c("rev-parse", "main^{tree}").stdout.strip()
+        new = c("commit-tree", tree, "-p", "main", "-m", "remotework").stdout.strip()
+        c("update-ref", "refs/remotes/origin/main", new)
+        r = self.run_wt("add", "stale")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("remotework", self._subjects(r))
+        self.assertIn("base: origin/main", r.stderr)
 
     def test_a_worktree_elsewhere_is_a_stray_and_adopt_moves_it(self):
         stray = os.path.join(self.tmp, "elsewhere")
