@@ -19,6 +19,11 @@ class PreviewPanel(unittest.TestCase):
         self.assertNotIn("새 탭에서 열기", h)
         self.assertNotIn("Open in a new tab", h)
 
+    def test_handle_sits_inside_the_panel(self):
+        # the panel clips what is outside it: a handle with a negative left would let the edge press hit the backdrop and close it
+        h = rd("share", "office", "team.html")
+        self.assertRegex(h, r"\.qprev \.qpg \{ position: absolute; left: 0;")
+
     def test_open_url_goes_to_the_default_app_and_only_http(self):
         with mock.patch.object(O.subprocess, "run") as run, mock.patch.object(O, "lang", return_value="en"):
             self.assertEqual(O.team_post("file/open", {"url": "file:///etc/passwd"})["ok"], False)

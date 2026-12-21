@@ -451,7 +451,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .qprev .qph { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
 .qprev .qph span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* drag the left edge to resize; double-click = wide / back / 왼쪽 가장자리를 끌어 너비 조절, 두 번 누르면 넓게/원래대로 */
-.qprev .qpg { position: absolute; left: -4px; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 2; touch-action: none; }
+.qprev .qpg { position: absolute; left: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; touch-action: none; }
 .qprev .qpg:hover, .qprev.drag .qpg { background: color-mix(in srgb, var(--fg) 18%, transparent); }
 .qprev.drag { user-select: none; } .qprev.drag iframe { pointer-events: none; }
 @media (max-width: 767px) { .qprev .qp { width: 100%; border-radius: 0; border-left: 0; } .qprev .qpg { display: none; } }
@@ -1539,7 +1539,7 @@ function qpwBind(box) {
   const g = box.querySelector('.qpg'), qp = box.querySelector('.qp'); if (!g || !qp) return;
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
-    const mv = ev => { if (ev.buttons) qpwSet(innerWidth - ev.clientX, false); };
+    const x0 = e.clientX, w0 = qp.getBoundingClientRect().width, mv = ev => { if (ev.buttons) qpwSet(w0 + x0 - ev.clientX, false); };
     const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width, true); };
     g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
   });
