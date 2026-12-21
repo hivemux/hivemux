@@ -1544,9 +1544,13 @@ function qpwBind(box) {
   const g = box.querySelector('.qpg'), qp = box.querySelector('.qp'); if (!g || !qp) return;
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
-    const k = qpK(), x0 = e.clientX, w0 = qp.getBoundingClientRect().width / k, mv = ev => { if (ev.buttons) qpwSet(w0 + (x0 - ev.clientX) / k, false); };
-    const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width / qpK(), true); };
-    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    // the drag ends however the press ends: button up anywhere, capture lost, window left, or a move with no button held;
+    // else .drag stays and the iframe below it takes no wheel / 어떻게 끝나든 끝낸다: 어디서든 뗌, 캡처 잃음, 창을 벗어남, 버튼 없는 이동 (아니면 .drag 가 남아 아래 iframe 이 휠을 못 받는다)
+    const k = qpK(), x0 = e.clientX, w0 = qp.getBoundingClientRect().width / k;
+    const mv = ev => { if (!ev.buttons) up(); else qpwSet(w0 + (x0 - ev.clientX) / k, false); };
+    const ends = ['pointerup', 'pointercancel', 'lostpointercapture'];
+    const up = () => { g.removeEventListener('pointermove', mv); ends.forEach(n => g.removeEventListener(n, up)); removeEventListener('blur', up); document.removeEventListener('pointerup', up, true); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width / qpK(), true); };
+    g.addEventListener('pointermove', mv); ends.forEach(n => g.addEventListener(n, up)); addEventListener('blur', up); document.addEventListener('pointerup', up, true);
   });
   g.addEventListener('dblclick', () => {   // wide, and back to the width before / 넓게, 다시 누르면 전의 너비로
     const cur = qp.getBoundingClientRect().width / qpK();

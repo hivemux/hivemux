@@ -27,6 +27,11 @@ class HqBugs(unittest.TestCase):
         self.assertIn("innerWidth * .95 / qpK()", html)
         self.assertIn("(x0 - ev.clientX) / k", html)
 
+    def test_panel_drag_ends_however_the_press_ends(self):
+        html = read("team.html")
+        for n in ("'lostpointercapture'", "if (!ev.buttons) up()", "addEventListener('blur', up)"):
+            self.assertIn(n, html)
+
     def test_sidebar_buttons_use_selected_project(self):
         js = read("shell.js")
         self.assertIn("openTab('turn', w, 'turn', here)", js)
