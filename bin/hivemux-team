@@ -3151,6 +3151,38 @@ def last_prompt_text(transcript):
     return ""
 
 
+def turn_prompt_text(transcript):
+    """What the last reply answered: the user text rows between the last assistant text row and the one before it, so a message that
+    arrived right after the reply is not taken for it / 마지막 답이 답한 입력: 그 답 앞쪽의 사용자 글"""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 300_000))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    seen_reply, out = False, []
+    for line in reversed(lines):
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        m = o.get("message") if isinstance(o, dict) else None
+        if o.get("isSidechain") or o.get("isMeta") or not isinstance(m, dict):
+            continue
+        c = m.get("content")
+        if m.get("role") == "assistant":
+            if any(isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip() for b in c or []) if isinstance(c, list) else bool(c):
+                if seen_reply:
+                    break
+                seen_reply = True
+        elif m.get("role") == "user" and seen_reply:
+            txt = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+            if txt.strip() and not txt.lstrip().startswith("<task-notification"):
+                out.append(txt)
+    return "\n".join(reversed(out))
+
+
 def inbox_turn_end(session, folder, rid, transcript):
     """A role's turn ended: work it was sent stays open unless its last reply has a Done:/Blocked:/Queued: line (read from the
     transcript, no model). The line closes what it names ([m<id>] or the queue task); naming nothing it closes the newest one only.
@@ -3173,6 +3205,10 @@ def inbox_turn_end(session, folder, rid, transcript):
             said.append(l)
     said = re.sub(r'"[^"\n]*"', "", "\n".join(said))     # ids only quoted are not named / 따옴표 안의 id 는 이름 붙인 게 아니다
     ids = re.findall(r"(?<![\w])m?([0-9a-f]{8,16})(?![\w])", said)
+    for i in list(ids):                   # a hivemux wake named: what it lists is named / hivemux 깨움을 말하면 그 안의 것
+        w = next((ib.message(rid, a) for a in ib.ids(rid) if a.startswith(i)), None)
+        if w and w["from"] == "hivemux":
+            ids += re.findall(r"\[m([0-9a-f]{8,16})\]", w["body"])
     named = []
     for m in items:
         t = re.match(r"queue: (?:shipping the batch with )?(\S+)", m["body"]) if m["from"] == "queue" else None
@@ -3181,7 +3217,7 @@ def inbox_turn_end(session, folder, rid, transcript):
     if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
         return                        # names a message already closed (second handler on one line): never close another
     if not named:
-        asked = set(re.findall(r"\[m([0-9a-f]{8,16})\]", last_prompt_text(transcript)))     # what this turn answered / 이 턴이 답한 것
+        asked = set(re.findall(r"\[m([0-9a-f]{8,16})\]", turn_prompt_text(transcript) or last_prompt_text(transcript)))     # what this turn answered / 이 턴이 답한 것
         for a in list(asked):
             w = ib.message(rid, a)
             if w and w["from"] == "hivemux":

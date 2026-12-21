@@ -138,6 +138,24 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", transcript("Done: it is in", prompt=f"[m{a}] from lead: do x"))
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_n_m1_a_prompt_landing_right_after_the_reply_is_not_what_it_answered(self):
+        folder, ib, (a, b) = self.two()
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        rows = [{"message": {"role": "user", "content": f"[m{a}] from lead: do x"}},
+                {"message": {"role": "assistant", "content": [{"type": "text", "text": "Done: it is in"}]}},
+                {"message": {"role": "user", "content": f"[m{b}] from lead: do y"}}]
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        f.close()
+        team.inbox_turn_end("s", folder, "dev", f.name)
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
+    def test_n_l2_done_naming_the_wake_itself_closes_what_it_listed(self):
+        folder, ib, (a, b) = self.two()
+        w = self.woken(ib, [a])
+        team.inbox_turn_end("s", folder, "dev", transcript(f"Done: [m{w}] x is merged", prompt=f"[m{w}] from hivemux: read /x/{w}.msg"))
+        self.assertTrue(os.path.exists(ib.path("dev", a, "closed")))
+        self.assertFalse(os.path.exists(ib.path("dev", b, "closed")))
+
     def test_ids_on_bullets_under_done_count_and_quoted_ones_do_not(self):
         folder, ib, (a, b) = self.two()
         team.inbox_turn_end("s", folder, "dev", transcript(f"Done:\n- [m{a}] x merged\n\nnext: [m{b}] later"))
