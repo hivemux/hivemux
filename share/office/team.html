@@ -1506,6 +1506,8 @@ const SEND_MS = 5000, STUCK_MS = 600000;
 const qKey = q => (q.role || '') + '|' + q.head;
 const qDom = k => 'qa' + [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
 S.sends = {};
+S.seenQ = {};      // the last open question seen under each key / 키마다 마지막으로 본 열린 질문
+S.refreshing = {}; // keys just asked to refresh, until the file says so / 방금 갱신을 부탁한 키
 const sendOf = q => S.sends[qKey(q)];
 const sendLocked = s => !!s && s.st !== 'failed';
 const qCompose = q => {
@@ -1571,7 +1573,7 @@ function renderTurn(m) {
     <div class="tgrid sdgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
       <div class="tkeys muted small" id="t-keys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
     <section class="tdetail sdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
-    <div class="card bbar" id="b-bar"><span id="b-info"></span><span id="b-st" class="bst"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
+    <div class="card bbar" id="b-bar"><span id="b-info"></span><span id="b-st" class="bst"></span><button class="btn" type="button" data-act="qrefresh" id="b-refresh">${tr('질문 갱신', 'Check questions')}</button><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null; sendPurge();
   m.oninput = e => { const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; draftMark(ta.dataset.q); boardBar(team()); } };
   m.onkeydown = e => { const ta = e.target.closest('textarea[data-q]'); if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAnswers([ta.dataset.q]); return; }
@@ -1598,6 +1600,11 @@ function turnItems(t) {
   // a question that was sent and then closed stays where it was until the person leaves it / 보내고 닫힌 질문은 그 자리에 남는다
   Object.entries(S.sends).filter(([k, s]) => !s.kind && !have.has(k) && s.pk === PK() && s.st !== 'failed').sort((a, b) => a[1].ord - b[1].ord)
     .forEach(([k, s]) => out.splice(Math.min(base + s.ord, out.length), 0, item(s.q, true)));
+  // the card being viewed does not vanish when its question is withdrawn or closed elsewhere: it stays, saying so, until another is picked
+  // 보던 카드는 질문이 거두어지거나 다른 데서 닫혀도 사라지지 않는다. 다른 것을 고를 때까지 그 말을 하며 남는다
+  qs.forEach((q, n) => { S.seenQ[qKey(q)] = { q, ord: n, pk: PK() }; });
+  const sel = String(S.tsel || '').startsWith('q:') ? S.seenQ[S.tsel.slice(2)] : null;
+  if (sel && !have.has(S.tsel.slice(2)) && sel.pk === PK() && !out.some(x => x.id === S.tsel)) out.splice(Math.min(base + sel.ord, out.length), 0, { ...item(sel.q, true), gone: true });
   return out;
 }
 const TCHIP = { past: ['done', '답함', 'Answered'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'] };
@@ -1608,6 +1615,9 @@ function turnStep(d) {
   S.tsel = n.id; sendPurge(); S.bqKey = null; turnLive(t);
 }
 const PK = () => JSON.stringify(P());
+// the past entry of a question (its heading with the answered mark): by who asked and the heading without the marks / 지난 질문에서 같은 질문 찾기
+const headCore = h => String(h).replace(/\s*\((?:답을 기다림|waiting[^)]*|답변함[^)]*|답변 받음[^)]*|answered[^)]*)\)/ig, '').trim();
+S.pastOf = (t, q) => (t.past || []).find(p => p && p.role === q.role && headCore(p.head) === headCore(q.head));
 const sendWho = (t, q) => (qRole(t, q) || {}).name || '?';
 // the one line that tells a send's state; the list row and the detail say the same words / 보내기 상태 한 줄: 목록 줄과 상세가 같은 문구
 function sendLine(t, q, s) {
@@ -1619,6 +1629,15 @@ function sendLine(t, q, s) {
   if (s.st === 'done') return tr('✓ 처리됨', '✓ Handled');
   return tr('못 보냄 · 다시 보내기', 'Not sent · send again');
 }
+// what the role did with a refresh, in one line: checking, checked, rewritten (the same card) / 갱신 요청의 결과 한 줄
+const qChecking = q => !!q.refreshing && Date.now() / 1000 - q.refreshing < 7200 || Date.now() - (S.refreshing[qKey(q)] || 0) < 120000;
+function qRefLine(t, q) {
+  const who = sendWho(t, q);
+  if (qChecking(q)) return { c: 'sending', t: tr(`${who}가 확인 중`, `${who} is checking`) };
+  if (q.updated && q.updated >= (q.checked || 0)) return { c: 'done', t: tr(`갱신됨 · ${hm(q.updated)}${q.changed ? ' · ' + q.changed : ''}`, `Updated · ${hm(q.updated)}${q.changed ? ' · ' + q.changed : ''}`) };
+  if (q.checked) return { c: 'done', t: tr(`확인함 · ${hm(q.checked)}`, `Checked · ${hm(q.checked)}`) };
+  return null;
+}
 const draftOn = q => !S.sends[qKey(q)] && !!(S.drafts[qKey(q)] || '').trim();
 function draftMark(k) {
   const el = $(`#t-list .li[data-id="${CSS.escape('q:' + k)}"] .sst`); if (!el) return;
@@ -1627,31 +1646,39 @@ function draftMark(k) {
 }
 function sendRow(t, x) {
   if (x.kind !== 'q') return '';
+  if (x.gone) return `<span class="sst s-done">${tr('닫힘 · 지난 질문에서', 'Closed · see past')}</span>`;
   const s = sendOf(x.q);
   if (s) return `<span class="sst s-${s.st}">${esc(sendLine(t, x.q, s))}${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}</span>`;
+  const rl = qRefLine(t, x.q);
+  if (rl && !draftOn(x.q)) return `<span class="sst s-${rl.c}">${esc(rl.t)}</span>`;
   return `<span class="sst${draftOn(x.q) ? ' s-draft' : ''}">${draftOn(x.q) ? tr('✎ 작성 중', '✎ Writing') : ''}</span>`;
 }
 function qDetail(t, x) {
-  const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s), id = qDom(k);
+  const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s) || !!x.gone, id = qDom(k);
+  const rl = x.gone ? null : qRefLine(t, q), gp = x.gone ? S.pastOf(t, q) : null;
+  const refBlock = x.gone ? `<div class="sstate s-done" role="status"><b>${gp && gp.withdrawn ? tr('거두었습니다', 'Withdrawn') : tr('이 질문은 닫혔습니다', 'This question is closed')}</b>${gp && gp.withdrawn ? ` · ${esc(gp.withdrawn)}` : ''}<span class="muted small"> ${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>${(S.drafts[k] || '').trim() ? `<div class="sprev">${esc(S.drafts[k])}</div>` : ''}</div>`
+    : (rl ? `<div class="sstate s-${rl.c}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && (S.drafts[k] || '').trim() && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
   const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
       <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r ? ` <button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? ` <button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
   return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
+    ${refBlock}
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
     ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${esc(k)}" data-v="${o.k}" aria-pressed="${S.picks[k] === o.k}"${lock ? ' disabled' : ''}><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
     ${sent}
     ${lock ? '' : `<div class="ans"><label class="sr" for="${id}">${tr('의견', 'Your words')}</label><textarea id="${id}" data-q="${esc(k)}" rows="2" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[k] || '')}</textarea></div>`}
-    <div class="iacts">${!s || s.st === 'failed' ? `<button class="btn primary" type="button" data-act="qsend" data-q="${esc(k)}">${s ? tr('다시 보내기', 'Send again') : tr('보내기', 'Send')} <kbd>⌘↵</kbd></button>`
+    <div class="iacts">${x.gone ? '' : !s || s.st === 'failed' ? `<button class="btn primary" type="button" data-act="qsend" data-q="${esc(k)}">${s ? tr('다시 보내기', 'Send again') : tr('보내기', 'Send')} <kbd>⌘↵</kbd></button>`
         : s.st === 'ready' ? `<button class="btn primary" type="button" data-act="qundo" data-q="${esc(k)}">${tr('되돌리기', 'Undo')}</button>` : ''}
       ${s && s.st !== 'ready' && s.st !== 'failed' ? `<button class="btn${s.st === 'done' ? ' primary' : ''}" type="button" data-act="qnext">${tr('다음 질문', 'Next question')} <kbd>⌥↓</kbd></button>` : ''}<span style="flex:1"></span>
       ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
+      ${x.ghost || qChecking(q) ? '' : `<button class="btn" type="button" data-act="qrefresh" data-head="${esc(q.head)}">${tr('다시 확인', 'Check again')}</button>`}
       ${x.ghost ? '' : `<button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button>`}<button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
 }
 function pastDetail(t, x) {
-  return `<div class="card bq quiet"><div class="qh"><span class="chip c-done">${tr('답함', 'Answered')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div>
-    <h3 class="qtitle">${esc(x.title)}</h3><div class="qt md">${mdLite(x.pq.body)}</div>${qLinkChips(qLinks(x.pq.body))}</div>`;
+  return `<div class="card bq quiet"><div class="qh"><span class="chip c-done">${x.pq.withdrawn ? tr('거둠', 'Withdrawn') : tr('답함', 'Answered')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div>
+    <h3 class="qtitle">${esc(x.title)}</h3>${x.pq.withdrawn ? `<div class="sstate s-done"><b>${tr('거둔 이유', 'Why it was withdrawn')}</b> · ${esc(x.pq.withdrawn)}</div>` : ''}<div class="qt md">${mdLite(x.pq.body)}</div>${qLinkChips(qLinks(x.pq.body))}</div>`;
 }
 function apDetail(t, x) {
   if (x.trust) return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span></div><h3 class="qtitle">${x.title}</h3>
@@ -1675,12 +1702,19 @@ function turnAll() {
 // narrow screens: this project only, every item a card of its own one under another (TA8, lead 12-19) / 좁은 화면: 이 프로젝트만, 항목마다 카드를 세로로
 const NARROW = matchMedia('(max-width: 767px)');
 NARROW.addEventListener('change', () => { S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team()); });
-const itemKey = x => x.id + (x.q ? x.q.head + '~' + ((S.sends[qKey(x.q)] || {}).st || '') : x.pq ? x.pq.body.length : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
+const itemKey = x => x.id + (x.q ? x.q.head + '~' + ((S.sends[qKey(x.q)] || {}).st || '') + (x.gone ? 'g' : '') + (qChecking(x.q) ? 'c' : '') + (x.q.checked || '') + (x.q.updated || '') : x.pq ? x.pq.body.length : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
 const itemDetail = (t, x) => x.kind === 'q' ? qDetail(t, x) : x.kind === 'past' ? pastDetail(t, x) : apDetail(t, x);
 function turnLive(t) {
   // the scope sets the kind first, so 'past' lists past items on the first draw / 범위가 먼저 종류를 정한다
   const scope = NARROW.matches ? 'one' : S.tscope;
   sendSettle(t);
+  // once a morning the roles re-check what has waited over a day (the server decides which, and keeps it to once a day)
+  // 아침에 한 번, 하루 넘게 기다린 질문을 역할이 다시 확인 (어느 것인지, 하루 한 번인지는 서버가 정한다)
+  if (!S.autoRef && (t.questions || []).length) {
+    S.autoRef = 1; const day = new Date().toLocaleDateString('sv'), lk = 'hivemux-qrefresh-' + (S.project || '');
+    let seen = ''; try { seen = localStorage.getItem(lk); } catch (e) { /* private window / 사생활 보호 창 */ }
+    if (new Date().getHours() >= 8 && seen !== day) { try { localStorage.setItem(lk, day); } catch (e) { /* private window */ } post('/team/question/refresh', { ...P(), auto: true }); }
+  }
   if (scope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? pastItems(t).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
@@ -2519,6 +2553,15 @@ const ACT = {
   pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
   qundo: b => undoSend(b.dataset.q),
   qnext: qNext,
+  qrefresh: async b => {
+    const t = team(), all = !b.dataset.head, qs = (t.questions || []).filter(q => all || q.head === b.dataset.head), keys = qs.map(q => q.head);
+    if (!keys.length) return toast(tr('확인할 질문이 없습니다', 'No questions to check.'));
+    qs.forEach(q => { S.refreshing[qKey(q)] = Date.now(); });
+    S.bqKey = null; turnLive(t);
+    const r = await post('/team/question/refresh', { ...P(), keys: all ? null : keys });
+    if (!r.ok) { qs.forEach(q => delete S.refreshing[qKey(q)]); S.bqKey = null; turnLive(team()); }
+    toast(r.say || (r.ok ? '' : tr('확인을 부탁하지 못했습니다', 'Could not ask for a check.')));
+  },
   qwake: async b => { b.disabled = true; const r = await post('/team/question/wake', { ...P(), role: b.dataset.role, head: b.dataset.head }); toast(r.say || (r.ok ? tr('깨웠습니다', 'Woke it') : tr('깨우지 못했습니다', 'Could not wake it'))); b.disabled = false; },
   sendjump: () => { const t = team(), x = turnItems(t).find(y => y.q && S.sends[qKey(y.q)] && S.sends[qKey(y.q)].st !== 'done'); if (x) { S.tsel = x.id; S.bqKey = null; turnLive(t); sdReveal($('#t-detail')); } },
   note: b => noteDrawer(b.dataset.id),

@@ -28,6 +28,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team close-orphans [-s S]           close the windows of roles the team no longer has / 팀에 더는 없는 역할의 창을 닫는다
   hivemux-team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R] [-s S]
                                               (a role) put a question on My turn, the same way every time / 내 차례에 질문 올리기: 늘 같은 모양으로
+  hivemux-team ask --checked <heading> | --withdraw <heading> <reason> | <question> ... --update <heading> [--changed <line>]
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team send <role> <text|-> [--fyi] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
@@ -1141,6 +1142,8 @@ def build_prompt(session, folder, team, role):
                  f"It writes the heading and the choices in {os.path.join(team_dir(folder), 'questions.md')} the one way the team page's My turn tab reads them (choice buttons, file previews); do not write questions there by hand. "
                  "One question a call, never several in one: the My turn tab shows each as one card with one answer box, so the count you give is the cards the user sees. With no choices to offer (a name, a date), give the question alone, with no --option. "
                  "A question asked again (still open, or one you reopen) is a new call. "
+                 "When a message says (hivemux question refresh), check each listed question against the situation now and for each do one of: `hivemux team ask --checked '<heading>'` (still valid), "
+                 "`hivemux team ask '<new question>' --option ... --update '<heading>' --changed '<what changed, one line>'` (the same card, rewritten), `hivemux team ask --withdraw '<heading>' '<reason>'` (already solved). "
                  "In your answer, in the user's language, say in one line how many questions you put and what each asks in a few words, and that they are on the team page's My turn tab. "
                  "That line alone when the questions are all there is to say; but what the user asked for or was promised (a report, a result, a summary) still goes in your answer, in short, before that line: the questions file holds only what needs their answer. "
                  "When the answer comes, write it under the question and change the heading's (waiting for an answer) to (answered · <the time now as Dec 19 15:39>), so a cleared conversation never loses a question and My turn's Past can show it (without the time it cannot). "
@@ -3337,11 +3340,45 @@ def asker(team, head):
     return best[1] if best else None
 
 
+# hivemux's own notes on a question, one line each under it: <!--hx key=value-->. They never touch the heading (the heading is
+# the question's key on the team page) and the page does not show them as text
+# hivemux 가 질문 밑에 적는 기록, 한 줄씩. 제목은 건드리지 않는다 (제목이 팀 화면에서 질문의 키다). 글로는 보이지 않는다
+HX_RE = re.compile(r"^<!--hx ([a-z]+)=(.*?)-->\s*$")
+HX_INTS = ("asked", "seen", "checked", "updated", "refreshing")
+QUESTION_STALE = 86400                 # an open question this old is checked again by the daily refresh / 하루 갱신이 다시 확인하는 나이
+
+
+def hx_body(lines):
+    return [l for l in lines if not HX_RE.match(l.strip())]
+
+
+def hx_fields(lines):
+    out = {}
+    for l in lines:
+        m = HX_RE.match(l.strip())
+        if m:
+            v = m.group(2).strip()
+            out[m.group(1)] = int(v) if m.group(1) in HX_INTS and v.isdigit() else v
+    return out
+
+
+def hx_set(lines, i, **kv):
+    """Set (or with None, remove) notes under the heading at lines[i], in place / i 번째 제목 밑의 기록을 고친다 (None 은 지움)"""
+    end = next((j for j in range(i + 1, len(lines)) if lines[j].startswith("## ")), len(lines))
+    keep = [l for l in lines[i + 1:end] if not (HX_RE.match(l.strip()) and HX_RE.match(l.strip()).group(1) in kv)]
+    tail = 0
+    while keep and not keep[-1].strip():
+        keep.pop()
+        tail += 1
+    keep += [f"<!--hx {k}={v}-->" for k, v in kv.items() if v is not None] + [""] * max(tail, 1)
+    lines[i + 1:end] = keep
+
+
 def open_questions(folder, team=None):
     """The questions still waiting, for the team page, each with the role that asked / 아직 답을 기다리는 질문 (팀 화면용), 물은 역할과 함께"""
     lines, secs = question_sections(_read(os.path.join(team_dir(folder), "questions.md")))
     team = team or load(team_dir(folder))
-    return [{"i": i, "head": h[3:].strip(), "role": (asker(team, h) or {}).get("id", ""), "body": "\n".join(b).strip()[:4000]}
+    return [{"i": i, "head": h[3:].strip(), "role": (asker(team, h) or {}).get("id", ""), "body": "\n".join(hx_body(b)).strip()[:4000], **hx_fields(b)}
             for i, h, b in secs if not ANSWERED_RE.search(h)]
 
 
@@ -3519,7 +3556,7 @@ def past_questions(folder, team=None, days=7):
     for i, h, b in secs:
         at = answered_at(h) if ANSWERED_RE.search(h) else None
         if at and at >= cut:
-            out.append({"i": i, "head": h[3:].strip(), "role": (asker(team, h) or {}).get("id", ""), "body": "\n".join(b).strip()[:4000], "at": at})
+            out.append({"i": i, "head": h[3:].strip(), "role": (asker(team, h) or {}).get("id", ""), "body": "\n".join(hx_body(b)).strip()[:4000], "at": at, **hx_fields(b)})
     return sorted(out, key=lambda x: -x["at"])
 
 
@@ -3676,17 +3713,123 @@ def reply_ask(session, rid, text):
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
 
+def ask_body(question, opts, rec, links):
+    """The lines under a question's heading, the one shape the Board tab reads / 질문 제목 밑의 줄, 상황판이 읽는 한 가지 모양"""
+    body = ["", question, ""]
+    for k, o in enumerate(opts):
+        letter = chr(ord("A") + k)
+        body.append(f"{'(recommended) ' if letter == rec else ''}{letter}. {' '.join(o.split())}")
+    if opts:
+        body.append("")
+    for l in links:
+        name, _, target = l.partition("|")
+        if not target:
+            name, target = os.path.basename(l.rstrip("/")) or l, l
+        body.append(f"[{name.strip()}]({target.strip()})")
+    if links:
+        body.append("")
+    return body
+
+
+def question_section(secs, key):
+    """The open question a key names: the heading (as the page sends it, or what a role types of it: the start, e.g. "개발 · 14:02")
+    key 가 가리키는 열린 질문: 제목 (화면이 보낸 그대로, 또는 역할이 친 앞부분)"""
+    norm = lambda h: " ".join(WAITING_RE.sub("", h).replace("## ", "", 1).split()).lower()
+    k = norm(key)
+    open_ = [(i, h, b) for i, h, b in secs if not ANSWERED_RE.search(h)]
+    hit = [x for x in open_ if norm(x[1]) == k] or [x for x in open_ if k and norm(x[1]).startswith(k)]
+    if len(hit) != 1:
+        die(tr(f"열린 질문 하나를 가리키지 못했습니다 ({key}): {len(hit)}개 맞음", f"That does not name one open question ({key}): {len(hit)} match"))
+    return hit[0]
+
+
+def question_mark(session, what, key, question="", opts=(), rec="", links=(), changed="", reason=""):
+    """A role's answer to a refresh: checked (still valid), update (the same card, rewritten), withdraw (gone, with the reason)
+    갱신 요청에 대한 역할의 답: 그대로 (확인함), 고침 (같은 카드를 다시 씀), 거둠 (이유와 함께 지난 질문으로)"""
+    session, folder = project(session)
+    path = os.path.join(team_dir(folder), "questions.md")
+    now = int(time.time())
+    with locked(path):
+        lines, secs = question_sections(_read(path))
+        i, h, b = question_section(secs, key)
+        if what == "checked":
+            hx_set(lines, i, checked=now, refreshing=None)
+        elif what == "update":
+            end = i + 1 + len(b)
+            keep = [l for l in b if HX_RE.match(l.strip())]
+            lines[i + 1:end] = ask_body(question, list(opts), rec, list(links)) + keep
+            hx_set(lines, i, updated=now, changed=" ".join(changed.split()) or None, checked=now, refreshing=None)
+        else:
+            hx_set(lines, i, withdrawn=" ".join(reason.split()), refreshing=None)
+            lines[i] = answered(lines[i], time.strftime(tr("%m월 %d일 %H:%M", "%b %d %H:%M")))
+        _put(path, "\n".join(lines) + "\n")
+    return {"checked": tr("확인함으로 적었습니다", "Marked as checked"), "update": tr("같은 카드를 고쳤습니다", "The same card was updated"),
+            "withdraw": tr("거두었습니다. 지난 질문에 이유와 함께 보입니다", "Withdrawn; it shows under past questions with the reason")}[what]
+
+
+def question_refresh(session, keys=None, auto=False):
+    """Ask the roles that asked to check their open questions against the situation now: one message per role, listing its
+    questions (all, or the headings in keys; the daily auto pass takes only those open over a day). Each question is
+    marked "refreshing" until the role answers it with ask --checked / --update / --withdraw
+    질문한 역할에게 지금 상황과 맞춰 열린 질문을 확인하게 한다: 역할마다 한 통에 그 질문들 (전부, 또는 keys 의 제목; 하루 자동은
+    하루 넘은 것만). 역할이 답할 때까지 "확인 중"으로 표시"""
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    path = os.path.join(team_dir(folder), "questions.md")
+    lead = next((r for r in team["role"] if r["lead"]), None)
+    now, per = int(time.time()), {}
+    day = os.path.join(team_dir(folder), "question-refresh.day")
+    if auto:
+        if time.localtime().tm_hour < 8 or _read(day).strip() == time.strftime("%F"):
+            return ""
+    with locked(path):
+        lines, secs = question_sections(_read(path))
+        want = {" ".join(WAITING_RE.sub("", k).split()).lower() for k in (keys or [])}
+        for i, h, b in reversed([x for x in secs if not ANSWERED_RE.search(x[1])]):
+            m = hx_fields(b)
+            if keys is not None and " ".join(WAITING_RE.sub("", h[3:]).split()).lower() not in want:
+                continue
+            if auto:
+                born = m.get("asked") or m.get("seen")
+                if not born:
+                    hx_set(lines, i, seen=now)         # no age known: it counts from now / 나이를 모르면 지금부터
+                    continue
+                if now - born < QUESTION_STALE or now - (m.get("checked") or 0) < QUESTION_STALE or now - (m.get("refreshing") or 0) < 7200:
+                    continue
+            elif now - (m.get("refreshing") or 0) < 60:
+                continue                               # pressed twice / 두 번 눌림
+            hx_set(lines, i, refreshing=now)
+            who = asker(team, h) or lead
+            if who:
+                per.setdefault(who["id"], []).append(h[3:].strip())
+        _put(path, "\n".join(lines) + "\n")
+    if auto:
+        os.makedirs(os.path.dirname(day), exist_ok=True)
+        _put(day, time.strftime("%F") + "\n")
+    for rid, heads in per.items():
+        listed = "\n".join(f"- {WAITING_RE.sub('', x).strip()}" for x in heads)
+        send_msg(session, rid, ai(
+            "(hivemux 질문 갱신) 아래 질문이 아직 답을 기다립니다. 지금 상황(코드, PR, 배포, 노트)과 맞춰 보고 질문마다 하나를 하십시오: "
+            "아직 유효하면 `hivemux team ask --checked '<제목>'`; 질문이나 선택지가 달라졌으면 같은 카드를 `hivemux team ask '<새 질문>' --option ... --update '<제목>' --changed '<무엇이 바뀌었나 한 줄>'`; "
+            "이미 풀렸거나 필요 없으면 `hivemux team ask --withdraw '<제목>' '<이유 한 줄>'`. 제목은 아래 줄 그대로(앞부분만도 됩니다). 이것만 하고 다른 일은 이어서 하십시오:\n",
+            "(hivemux question refresh) These questions still wait for an answer. Check each against the situation now (code, PRs, deploys, notes) and do one of three: "
+            "still valid: `hivemux team ask --checked '<heading>'`; the question or choices changed: rewrite the same card with `hivemux team ask '<new question>' --option ... --update '<heading>' --changed '<what changed, one line>'`; "
+            "already solved or not needed: `hivemux team ask --withdraw '<heading>' '<reason, one line>'`. The heading is the line below as it is (its start is enough). Do only that, then carry on:\n") + listed, "user")
+    n = sum(len(v) for v in per.values())
+    return tr(f"{len(per)}개 역할에 질문 {n}개 확인을 부탁했습니다", f"Asked {len(per)} role(s) to check {n} question(s)") if n else ""
+
+
 def ask_cmd(session, args):
     """hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]
     Puts one question to the user in .hivemux/questions.md the one way the Board tab reads it: the heading, the question, the choices
     (A. name — reason), the files and links. Roles used to write this by hand, each in its own form, and the page missed some.
     사용자에게 질문 하나를 .hivemux/questions.md 에 상황판이 읽는 한 가지 모양으로 올린다: 제목, 질문, 선택지 (A. 이름 — 이유),
     파일과 링크. 역할이 직접 적었더니 모양이 제각각이라 화면이 놓치는 것이 있었다."""
-    opts, links, rec, role_id, text = [], [], "", None, []
+    opts, links, rec, role_id, text, mark = [], [], "", None, [], {}
     i = 0
     while i < len(args):
         a = args[i]
-        if a in ("--option", "--link", "--recommend", "--role"):
+        if a in ("--option", "--link", "--recommend", "--role", "--update", "--changed", "--withdraw", "--checked"):
             if i + 1 >= len(args):
                 die(tr(f"{a} 에 값이 없습니다", f"{a} needs a value"))
             v = args[i + 1]
@@ -3696,6 +3839,8 @@ def ask_cmd(session, args):
                 links.append(v)
             elif a == "--recommend":
                 rec = v.strip().upper()[:1]
+            elif a in ("--update", "--changed", "--withdraw", "--checked"):
+                mark[a] = v
             else:
                 role_id = v
             i += 2
@@ -3703,12 +3848,21 @@ def ask_cmd(session, args):
             text.append(a)
             i += 1
     question = " ".join(text).strip()
+    if "--checked" in mark or "--withdraw" in mark:
+        what = "checked" if "--checked" in mark else "withdraw"
+        if what == "withdraw" and not question:
+            die(tr("거두는 이유를 한 줄 적으십시오", "Give the reason for withdrawing in a line"))
+        print(question_mark(session, what, mark.get("--checked") or mark.get("--withdraw"), reason=question))
+        return
     if not question:
         die(tr("질문이 비었습니다", "The question is empty"))
     if opts and not 2 <= len(opts) <= 6:
         die(tr("선택지는 2~6개입니다 (고를 것이 없으면 --option 없이 질문만)", "Give 2 to 6 choices (none for an open question)"))
     if rec and (not opts or not "A" <= rec < chr(ord("A") + len(opts))):
         die(tr("--recommend 는 선택지 글자 (A, B …) 입니다", "--recommend is a choice's letter (A, B ...)"))
+    if "--update" in mark:
+        print(question_mark(session, "update", mark["--update"], question=question, opts=opts, rec=rec, links=links, changed=mark.get("--changed", "")))
+        return
     session, folder = project(session)
     team = load(team_dir(folder))
     role = next((r for r in team["role"] if r["id"] == role_id), None) if role_id else None
@@ -3719,20 +3873,7 @@ def ask_cmd(session, args):
     if not role:
         die(tr("어느 역할인지 알 수 없습니다 (--role <id>)", "Which role is asking? Give --role <id>"))
     head = f"## {label(role)} \u00b7 {time.strftime('%H:%M')} (waiting for an answer)"
-    body = [head, "", question, ""]
-    for k, o in enumerate(opts):
-        letter = chr(ord("A") + k)
-        o = " ".join(o.split())
-        body.append(f"{'(recommended) ' if letter == rec else ''}{letter}. {o}")
-    if opts:
-        body.append("")
-    for l in links:
-        name, _, target = l.partition("|")
-        if not target:
-            name, target = os.path.basename(l.rstrip("/")) or l, l
-        body.append(f"[{name.strip()}]({target.strip()})")
-    if links:
-        body.append("")
+    body = [head] + ask_body(question, opts, rec, links) + [f"<!--hx asked={int(time.time())}-->", ""]
     path = os.path.join(team_dir(folder), "questions.md")
     os.makedirs(team_dir(folder), exist_ok=True)
     with locked(path):
