@@ -3096,7 +3096,7 @@ def wrap_up(pane, folder, role, n, st, asked):
     type_in(pane, wrap_ask(n, again=times > 0, last=times + 1 > WRAP_ASKS))
 
 
-CLOSING = re.compile(r"^\s*[*_`>#-]*\s*(Done|Blocked|Queued)\s*[:：]", re.M)
+CLOSING = re.compile(r"^\s*[*_`#-]*\s*(Done|Blocked|Queued)\s*[:：]", re.M)
 
 
 def last_reply_text(transcript):
@@ -3125,6 +3125,32 @@ def last_reply_text(transcript):
     return ""
 
 
+def last_prompt_text(transcript):
+    """Text of the last real user prompt of a transcript (tool results skipped), "" when none / 기록 끝의 마지막 사용자 입력"""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 300_000))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if '"user"' not in line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        m = o.get("message") if isinstance(o, dict) else None
+        if o.get("isSidechain") or not isinstance(m, dict) or m.get("role") != "user":
+            continue
+        c = m.get("content")
+        txt = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+        if txt.strip():
+            return txt
+    return ""
+
+
 def inbox_turn_end(session, folder, rid, transcript):
     """A role's turn ended: work it was sent stays open unless its last reply has a Done:/Blocked:/Queued: line (read from the
     transcript, no model). The line closes what it names ([m<id>] or the queue task); naming nothing it closes the newest one only.
@@ -3137,20 +3163,33 @@ def inbox_turn_end(session, folder, rid, transcript):
         if ib.rearm(rid):
             inbox_kick(session)       # the runner may have ended: no-op while one runs / 러너가 끝났을 수 있다
         return
-    items = [m for m in ib.open_items(rid) if hivemux_inbox.followable(m)]
+    items = [m for m in ib.open_items(rid, with_spent=True) if hivemux_inbox.followable(m)]
     if not items:
         return
-    said = "\n".join(l for l in text.splitlines() if CLOSING.match(l))
+    said, lines, on = [], text.splitlines(), False
+    for l in lines:                       # the closing line and the block under it, up to a blank line / 닫는 줄과 그 아래 빈 줄 전까지
+        on = bool(CLOSING.match(l)) or (on and bool(l.strip()))
+        if on:
+            said.append(l)
+    said = re.sub(r'"[^"\n]*"', "", "\n".join(said))     # ids only quoted are not named / 따옴표 안의 id 는 이름 붙인 게 아니다
     ids = re.findall(r"(?<![\w])m?([0-9a-f]{8,16})(?![\w])", said)
     named = []
     for m in items:
         t = re.match(r"queue: (?:shipping the batch with )?(\S+)", m["body"]) if m["from"] == "queue" else None
-        if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(t.group(1)) + r"(?![\w.-])", said)):
+        if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(t.group(1)) + r"(?![\w-]|\.\w)", said)):
             named.append(m)
     if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
         return                        # names a message already closed (second handler on one line): never close another
     if not named:
-        named = [max(items, key=lambda m: (m["acked_at"], m["id"]))]
+        asked = set(re.findall(r"\[m([0-9a-f]{8,16})\]", last_prompt_text(transcript)))     # what this turn answered / 이 턴이 답한 것
+        for a in list(asked):
+            w = ib.message(rid, a)
+            if w and w["from"] == "hivemux":
+                asked |= set(re.findall(r"\[m([0-9a-f]{8,16})\]", w["body"]))
+        named = [m for m in items if m["id"] in asked]
+    if not named:
+        live = [m for m in items if not ib.spent(rid, m["id"])] or items
+        named = [max(live, key=lambda m: (m["acked_at"], m["id"]))]
     ib.close_open(rid, only={m["id"] for m in named})
 
 
@@ -3328,8 +3367,11 @@ def inbox_follow(ib, session, folder, team):
     its sender gets a fyi. True while some is still waiting for its time / 열린 일: 쉰 지 오래된 역할을 한 번 깨우고 보낸 쪽에 알린다"""
     import hivemux_inbox
     ids = {r["id"] for r in team["role"]}
+    lead = next((r["id"] for r in team["role"] if r.get("lead")), "")
     later, after = False, open_after()
     for r in ib.roles():
+        if r == lead:
+            continue                # the lead reads reports itself; its open work goes to the digest, never a wake / 리드는 보고를 직접 본다
         items = [m for m in ib.open_items(r) if hivemux_inbox.followable(m)]
         if not items:
             continue
@@ -3347,11 +3389,13 @@ def inbox_follow(ib, session, folder, team):
             later = True
             continue
         what = "; ".join(f"[m{m['id']}] from {m['from']}: {m['body'].splitlines()[0][:120]}" for m in items[:5])
+        if len(items) > 5:
+            what += "; and " + " ".join(f"[m{m['id']}]" for m in items[5:])      # every one marked is named / 표시한 것은 모두 이름이 나온다
         for m in items:
             ib.mark_woken(r, m["id"])
         send_msg(session, r, f"Open work, your last turn ended without a Done:/Blocked:/Queued: line: {what}. Finish it, or end your turn with Blocked: <why> or Queued: <what>.", "hivemux")
         for frm in sorted({m["from"] for m in items if m["from"] in ids and m["from"] != r}):
-            send_msg(session, frm, f"{r} rested with work from you still open ({what}); it was woken once.", "hivemux", "fyi")
+            send_msg(session, frm, f"{r} rested with work from you still open ({what}); it was woken ({max(ib.woken_n(r, m['id']) for m in items)}/{hivemux_inbox.WAKES}).", "hivemux", "fyi")
     return later
 
 
@@ -5207,13 +5251,15 @@ def inbox_run(session, most=900):
     except OSError:
         return
     typer, resting, end = inbox_typer(session), inbox_resting(session), time.time() + most
+    more = False
     while time.time() < end:
         busy = False
         for r in ib.roles():
             busy |= ib.deliver(r, typer, resting=resting) in ("busy", "waiting", "typed")
         busy |= inbox_sweep(ib, session, folder)
         timers = inbox_follow(ib, session, folder, load(team_dir(folder))) or any(ib.held(r) for r in ib.roles())
-        if not busy and not timers:
+        more = busy or timers
+        if not more:
             break
         time.sleep(3 if busy else 15)
     team = load(team_dir(folder))
@@ -5227,7 +5273,7 @@ def inbox_run(session, most=900):
             open(os.path.join(ib.root, "_alerts.md"), "a").write(f"- {time.strftime('%F %T')} {r}: [m{m['id']}] from {m['from']} not confirmed: {m['body'][:120]}\n")
             if r != lead:
                 ib.send(lead, "hivemux", f"Message [m{m['id']}] from {m['from']} to {r} was not confirmed after retries: {m['body'][:200]}. Check {r}.")
-    if any(ib.waiting(r) or ib.held(r) or [m for m in ib.open_items(r) if hivemux_inbox.followable(m)] for r in ib.roles()):
+    if more or any(ib.waiting(r) or ib.held(r) for r in ib.roles()):      # not for open work of a role nobody chases now: no respawn loop / 쫓을 수 없는 일로 계속 새로 뜨지 않는다
         inbox_kick(session)           # time ran out with work left: carry on / 시간이 다 됐는데 남았다: 이어서
 
 

@@ -10,9 +10,9 @@ loader.exec_module(team)
 import hivemux_inbox as hi
 
 
-def transcript(text, tool_last=False):
+def transcript(text, tool_last=False, prompt="go"):
     f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
-    rows = [{"message": {"role": "user", "content": "go"}},
+    rows = [{"message": {"role": "user", "content": prompt}},
             {"message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}]
     if tool_last:
         rows.append({"message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {}}]}})
@@ -117,6 +117,57 @@ class S3(unittest.TestCase):
         ib.mark_woken("dev", mid)
         team.inbox_turn_end("s", folder, "dev", transcript("looking again"))
         self.assertEqual(ib.open_items("dev"), [])                          # the second wake was the last
+
+    def woken(self, ib, ids):
+        for i in ids:
+            ib.mark_woken("dev", i)
+        w = ib.send("dev", "hivemux", "Open work: " + "; ".join(f"[m{i}] from lead: x" for i in ids))
+        return w
+
+    def test_a_done_after_a_wake_closes_the_woken_item_named_or_bare(self):
+        for line in ("Done: [m%s] x merged", "Blocked: waiting for the key"):
+            folder, ib, (a, b) = self.two()
+            w = self.woken(ib, [a])
+            text = line % a if "%s" in line else line
+            team.inbox_turn_end("s", folder, "dev", transcript(text, prompt=f"[m{w}] from hivemux: read /x/{w}.msg"))
+            self.assertTrue(os.path.exists(ib.path("dev", a, "closed")), text)
+            self.assertFalse(os.path.exists(ib.path("dev", b, "closed")), text)
+
+    def test_bare_done_closes_what_the_turn_answered_not_the_newest(self):
+        folder, ib, (a, b) = self.two()
+        team.inbox_turn_end("s", folder, "dev", transcript("Done: it is in", prompt=f"[m{a}] from lead: do x"))
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
+    def test_ids_on_bullets_under_done_count_and_quoted_ones_do_not(self):
+        folder, ib, (a, b) = self.two()
+        team.inbox_turn_end("s", folder, "dev", transcript(f"Done:\n- [m{a}] x merged\n\nnext: [m{b}] later"))
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+        folder, ib, (a, b) = self.two()
+        team.inbox_turn_end("s", folder, "dev", transcript(f'Done: [m{a}] in; "[m{b}] also do y" not started'))
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
+    def test_follow_never_wakes_the_lead_and_names_every_item_it_marks(self):
+        folder = tempfile.mkdtemp()
+        ib = hi.Inbox(folder)
+        for role, frm, n in (("lead", "dev", 1), ("dev", "lead", 7)):
+            for k in range(n):
+                sent = []
+                ib.send(role, frm, f"task {k}")
+                ib.deliver(role, lambda r, t: sent.append(t) or True)
+                ib.ack(role, sent[0])
+        sentmsgs = []
+        olds = (team.panes, team.tmux, team.send_msg, team.open_after)
+        team.panes = lambda s: [{"role": "lead", "cmd": "claude", "pane": "%1"}, {"role": "dev", "cmd": "claude", "pane": "%2"}]
+        team.tmux = lambda *a: "done" if "@claude_state" in a else "0"
+        team.send_msg = lambda s, to, text, frm="", kind="action", at=0: sentmsgs.append((to, text))
+        team.open_after = lambda: 0
+        try:
+            team.inbox_follow(ib, "s", folder, {"role": [{"id": "lead", "lead": True}, {"id": "dev"}]})
+        finally:
+            team.panes, team.tmux, team.send_msg, team.open_after = olds
+        wakes = [x for x in sentmsgs if x[1].startswith("Open work")]
+        self.assertEqual([w[0] for w in wakes], ["dev"])
+        self.assertEqual(len(__import__("re").findall(r"\[m[0-9a-f]+\]", wakes[0][1])), 7)    # all 7 named, not 5
 
     def test_queue_reject_is_followed_and_closed_by_its_task_but_other_queue_notes_are_not(self):
         folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")

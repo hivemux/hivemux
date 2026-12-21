@@ -19,7 +19,7 @@ INLINE = 300          # a one-line body up to this many characters goes in the t
 
 
 # queue notices that need an answer from the role: a patch sent back / 역할이 답해야 하는 줄 알림
-REJECT_RE = re.compile(r"was rejected|was pulled from the batch|failed on a file it changed")
+REJECT_RE = re.compile(r"was rejected|was pulled from the batch|failed on a file it changed|could not be committed")
 WAKES = 2             # an open item is followed up this many times at most
 
 
@@ -130,13 +130,13 @@ class Inbox:
         return None
 
     # ── open work: an action taken as a turn stays open until the role's turn ends with Done:/Blocked:/Queued: ──
-    def open_items(self, role, skip_from=()):
+    def open_items(self, role, skip_from=(), with_spent=False):
         out = []
         for i in self.ids(role):
             m = self.message(role, i)
             a = _read(self.path(role, i, "acked"))
             if (m and a and a.get("open") and m["kind"] == "action" and m["from"] not in skip_from and not a.get("via")
-                    and not os.path.exists(self.path(role, i, "closed")) and not self.spent(role, i)):
+                    and not os.path.exists(self.path(role, i, "closed")) and (with_spent or not self.spent(role, i))):
                 out.append({**m, "acked_at": int(a.get("at", 0))})
         return out
 
@@ -161,7 +161,7 @@ class Inbox:
         """The role's turn ended with a closing line: what it had taken by then is done with; `only` (ids) narrows it
         닫는 줄로 끝난 턴: 그때까지 받은 것은 끝. only 는 아이디로 좁힌다"""
         n = 0
-        for m in self.open_items(role):
+        for m in self.open_items(role, with_spent=True):       # a woken one is settled by its own wake turn too / 깨운 것도 그 턴이 닫는다
             if (upto is None or m["acked_at"] <= upto) and (only is None or m["id"] in only):
                 _write(self.path(role, m["id"], "closed"), json.dumps({"at": int(time.time())}))
                 n += 1
@@ -169,7 +169,10 @@ class Inbox:
 
     def mark_woken(self, role, mid):
         w = _read(self.path(role, mid, "woken")) or {}
-        _write(self.path(role, mid, "woken"), json.dumps({"at": int(time.time()), "n": w.get("n", 0) + 1}))
+        _write(self.path(role, mid, "woken"), json.dumps({"at": int(time.time()), "n": w.get("n", 1 if w else 0) + 1}))
+
+    def woken_n(self, role, mid):
+        return int((_read(self.path(role, mid, "woken")) or {}).get("n", 1))
 
     # ── deliver ──
     def text_for(self, role, m, fyis=()):
