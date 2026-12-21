@@ -3889,7 +3889,12 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
                         r["stages"][k] = {"state": "done", "at": now}
             if not r.get("commit") and key != L["stages"][0] and st in ("done", "run"):
                 r["commit"] = (dg.commit_of(folder, rel) if re.fullmatch(r"[0-9a-f]{7,40}", rel) else "") or dg.branch_head(folder, deploy_hints(folder, lane))
-            if key == out and st in ("run", "done") and not conf.get("multi"):
+            went = bool(out) and (r["stages"].get(out) or {}).get("state") in ("run", "done")
+            if went and key != out and not r.get("out_at"):
+                r["out_at"] = now               # a later stage done filled the out stage: it went out now / 뒤 단계로 채워진 경우
+                r.pop("closed", None)
+                r.pop("reason", None)
+            if went and not conf.get("multi"):
                 for o in rels:                  # J1: a release going out covers the older unfinished ones / 나가는 릴리스는 덜 끝난 옛것을 덮는다
                     if (o is r or o["lane"] != lane or o.get("closed")
                             or all(o["stages"].get(k, {}).get("state") == "done" for k in L["stages"])):

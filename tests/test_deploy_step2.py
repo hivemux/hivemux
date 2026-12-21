@@ -42,6 +42,13 @@ class Step2(unittest.TestCase):
         team.deploy_record(self.d, "apps", "a2", "deploy", "run", now=200)
         self.assertFalse(self.rels()["a1"].get("closed"))
 
+    def test_j1_release_recorded_by_a_later_stage_done_also_closes_the_older_open_one(self):
+        team.deploy_record(self.d, "dev", "r1", "merge", "done", now=100)
+        team.deploy_record(self.d, "dev", "r2", "verify", "done", now=200)       # all stages at once, deploy filled in
+        r = self.rels()
+        self.assertEqual(r["r1"]["reason"], "superseded:r2")
+        self.assertFalse(r["r2"].get("closed"))
+
     def test_j1_leaves_a_finished_release_alone(self):
         team.deploy_record(self.d, "dev", "r1", "verify", "done", now=100)
         team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)
