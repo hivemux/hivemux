@@ -1658,7 +1658,7 @@ function qDetail(t, x) {
   const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s) || !!x.gone, id = qDom(k);
   const rl = x.gone ? null : qRefLine(t, q), gp = x.gone ? S.pastOf(t, q) : null;
   const refBlock = x.gone ? `<div class="sstate s-done" role="status"><b>${gp && gp.withdrawn ? tr('거두었습니다', 'Withdrawn') : tr('이 질문은 닫혔습니다', 'This question is closed')}</b>${gp && gp.withdrawn ? ` · ${esc(gp.withdrawn)}` : ''}<span class="muted small"> ${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>${(S.drafts[k] || '').trim() ? `<div class="sprev">${esc(S.drafts[k])}</div>` : ''}</div>`
-    : (rl ? `<div class="sstate s-${rl.c}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && (S.drafts[k] || '').trim() && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
+    : (rl ? `<div class="sstate s-${rl.c}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && ((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
   const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
       <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r ? ` <button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? ` <button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
   return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
@@ -1996,7 +1996,7 @@ async function ansFlush(k) {
   s.st = 'sending'; S.akey = null; ansLive(team());
   let r; try { r = await post('/team/reply/ask', { ...ansWho(a), id: a.id, text: s.text }); } catch (e) { r = { ok: false }; }
   if (r.ok) { delete S.sends['a:' + k]; if ((S.adraft[k] || '').trim() === s.text) delete S.adraft[k]; } else { s.st = 'failed'; toast(r.say || tr('보내지 못했습니다. 쓴 글은 그대로 있습니다', 'Could not send. What you wrote is still there.')); }
-  S.akey = null; ANS.allAt = 0; load();
+  S.akey = null; ansLive(team()); ANS.allAt = 0; load();
 }
 async function ansDone(list) {
   const rs = await Promise.all(list.map(a => post('/team/reply/done', { ...ansWho(a), id: a.id })));

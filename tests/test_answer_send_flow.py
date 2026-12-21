@@ -11,6 +11,10 @@ class AnswerSendFlow(unittest.TestCase):
         self.assertNotIn("'q:' + q.i", T)
         self.assertNotRegex(T, r"S\.(drafts|picks)\[q\.i\]")
 
+    def test_changed_warning_counts_a_pick_and_failed_send_redraws(self):
+        self.assertIn("((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing", T)
+        self.assertIn("S.akey = null; ansLive(team()); ANS.allAt = 0; load();", T)
+
     def test_no_single_undo_slot(self):
         self.assertNotIn("S.undo", T)
         self.assertIn("S.sends = {}", T)
