@@ -11,11 +11,14 @@ class DetailInView(unittest.TestCase):
     def test_org_detail_sticky_uses_set_offsets(self):
         m = re.search(r"\.orgwrap \.sheet3 \{([^}]*)\}", T)
         self.assertIn("position: sticky", m.group(1))
-        self.assertIn("--toph", m.group(1))
+        self.assertIn("var(--stick", m.group(1))
         self.assertNotIn("--hdrh", m.group(1))  # never set on this page
 
-    def test_title_row_height_exported(self):
-        self.assertIn("'--ttlh'", T)
+    def test_header_bottom_measured(self):
+        # the sticky offset is the header's measured bottom, not a constant (the title slid under the header)
+        self.assertIn("getBoundingClientRect().bottom", T)
+        self.assertIn("'--stick'", T)
+        self.assertRegex(T, r"\.tgrid > \.tdetail \{[^}]*top: calc\(var\(--stick[^}]*max-height: calc\(100vh - var\(--stick")
 
 
 if __name__ == "__main__":
