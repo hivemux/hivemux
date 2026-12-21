@@ -15,6 +15,11 @@ class AnswerSendFlow(unittest.TestCase):
         self.assertIn("((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing", T)
         self.assertIn("S.akey = null; ansLive(team()); ANS.allAt = 0; load();", T)
 
+    def test_narrow_cards_set_the_viewed_one_when_touched(self):
+        self.assertIn('data-item="${esc(x.id)}"', T)
+        self.assertIn("['pointerdown', 'focusin', 'input'].forEach(ev => document.addEventListener(ev, narrowView, true));", T)
+        self.assertIn("S.tsel = c.dataset.item; sendPurge();", T)
+
     def test_no_single_undo_slot(self):
         self.assertNotIn("S.undo", T)
         self.assertIn("S.sends = {}", T)
