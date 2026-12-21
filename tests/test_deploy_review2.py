@@ -68,7 +68,8 @@ class Review(Base):
         team.deploy_record(self.d, "dev", "r2", "Deploy", "run", now=200)
         self.assertTrue(self.rels()["r1"].get("closed"))
         self.assertEqual(team.deploy_out_stage(["build", "release"], {"out": "Release"}), "release")
-        self.assertEqual(team.deploy_out_stage(["commit", "push"], {}), "")
+        self.assertEqual(team.deploy_out_stage(["commit", "push"], {}), "push")
+        self.assertEqual(team.deploy_out_stage(["commit", "push"], {}, strict=True), "")
 
     def test_m7_merge_commit_titles_and_owner(self):
         git(self.d, "checkout", "-q", "-b", "fix-login")
@@ -97,6 +98,40 @@ class Review(Base):
 for n in list(vars(Base)):
     if n.startswith("test_"):
         setattr(Review, n, None)
+
+class NReview(Base):
+    def rel(self, lane, rid):
+        return next(x for x in team.deploys_of(self.d)["releases"] if x["lane"] == lane and x["id"] == rid)
+
+    def test_n_m2_late_done_progress_and_repeat_do_not_reopen_an_older_release(self):
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=100)
+        team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)
+        team.deploy_record(self.d, "dev", "r1", "deploy", "done", now=300)      # a late finish of the older one
+        self.assertFalse(self.rel("dev", "r2").get("closed"))
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", progress="1/3", now=310)
+        self.assertFalse(self.rel("dev", "r2").get("closed"))
+        self.assertEqual(self.rel("dev", "r1").get("out_at"), 100)
+
+    def test_n_m2_legacy_record_keeps_its_own_out_time(self):
+        team.deploy_record(self.d, "dev", "old", "deploy", "done", now=100)
+        team.deploy_record(self.d, "dev", "new", "deploy", "run", now=200)
+        data = team.deploys_of(self.d)
+        for x in data["releases"]:
+            if x["id"] == "old":
+                x.pop("out_at", None)
+        team._deploy_write(os.path.join(team.team_dir(self.d), "deploys.json"), data)
+        team.deploy_record(self.d, "dev", "old", "verify", "done", now=300)
+        self.assertFalse(self.rel("dev", "new").get("closed"))
+
+    def test_n_m4_lane_without_deploy_or_verify_is_watched_in_its_last_stage(self):
+        team.deploy_record(self.d, "release", "v1", "tap", "run", stages="commit,push,tap,website", now=100)
+        self.assertEqual([(r["id"], c) for r, c in team.watched_records(self.d)], [("v1", "tap")])
+
+    def test_n_l1_same_second_writes_the_later_stage_wins(self):
+        team.deploy_record(self.d, "dev", "r1", "merge", "done", now=100)
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=100)
+        self.assertEqual([(r["id"], c) for r, c in team.watched_records(self.d)], [("r1", "deploy")])
+
 
 if __name__ == "__main__":
     unittest.main()

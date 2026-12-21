@@ -3249,10 +3249,10 @@ def watched_records(folder, team=None):
             st = r.get("stages") or {}
             if r.get("closed") or all(st.get(k, {}).get("state") == "done" for k in names):
                 continue
-            o = deploy_out_stage(names, deploy_lane_conf(folder, r["lane"]))
-            if not o or not any(k in st for k in names[names.index(o):]):
+            o = deploy_out_stage(names, deploy_lane_conf(folder, r["lane"]), strict=True)
+            if o and not any(k in st for k in names[names.index(o):]):       # a K2 card: the out stage never written / K2 카드
                 continue
-            cur = max(st, key=lambda k: st[k].get("at", 0)) if st else ""
+            cur = max(st, key=lambda k: (st[k].get("at", 0), names.index(k) if k in names else -1)) if st else ""   # a tie: the later stage / 같은 초면 뒤 단계
             if cur and st[cur].get("state") == "run":
                 out.append((r, cur))
         except (KeyError, TypeError, AttributeError):
@@ -3837,7 +3837,7 @@ def deploys_of(folder):
 def _deploy_item(text):
     w = (text.split() or [""])[0]
     isid = re.fullmatch(r"#?\d+:?|[A-Z]+-\d+:?|[A-Z]+\d{3,}:?", w)
-    return text if w.endswith(":") and not isid else w   # "Fix:", "P1:", "2FA:" are labels: one title per piece; "#12:", "T2148:" are ids / 이름표와 번호
+    return text if w.endswith(":") and not isid else w   # "Fix:", "P1:", "2FA:" are labels: one title per piece; "#12:", "ABC-123:" are ids / 이름표와 번호
 
 
 def deploy_lane_conf(folder, lane):
@@ -3848,7 +3848,7 @@ def deploy_lane_conf(folder, lane):
         return {}
 
 
-def deploy_out_stage(stages, conf):
+def deploy_out_stage(stages, conf, strict=False):
     """The stage where a release goes out: [deploy.lanes.<l>] out, else "deploy", else the stage before "verify" (any case); "" when none
     릴리스가 나가는 단계: 레인 out 설정, 없으면 deploy, 없으면 verify 앞 단계. 없으면 빈 값"""
     low = {x.lower(): x for x in stages}
@@ -3857,7 +3857,9 @@ def deploy_out_stage(stages, conf):
         return low[want]
     if "deploy" in low:
         return low["deploy"]
-    i = stages.index(low["verify"]) if "verify" in low else 0
+    if "verify" not in low:
+        return "" if strict else stages[-1] if stages else ""     # no deploy/verify stage: the last one is where it goes out / 마지막 단계
+    i = stages.index(low["verify"])
     return stages[i - 1] if i > 0 else ""
 
 
@@ -3924,7 +3926,7 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
             was = (r["stages"].get(key) or {}).get("state")
             r["stages"][key] = rec
             out = deploy_out_stage(L["stages"], conf)
-            back = any(o is not r and o["lane"] == lane and _deploy_out_at(o) > _deploy_out_at(r) for o in rels) or bool(r.get("closed"))
+            back = st == "run" and not m and (was == "done" or bool(r.get("closed")))     # only a fresh run of one that went out or was closed; never a late done, a progress write or a repeat
             if key == out and st in ("run", "done") and (was not in ("run", "done") or (back and not conf.get("multi"))):   # a rollback goes out again / 롤백도 다시 나간 것
                 r["out_at"] = now               # when it went out: the order of releases, not when the record began / 나간 때가 순서다
                 r.pop("closed", None)
@@ -3937,9 +3939,7 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
                 r["commit"] = (dg.commit_of(folder, rel) if re.fullmatch(r"[0-9a-f]{7,40}", rel) else "") or dg.branch_head(folder, deploy_hints(folder, lane))
             went = bool(out) and (r["stages"].get(out) or {}).get("state") in ("run", "done")
             if went and key != out and not r.get("out_at"):
-                r["out_at"] = now               # a later stage done filled the out stage: it went out now / 뒤 단계로 채워진 경우
-                r.pop("closed", None)
-                r.pop("reason", None)
+                r["out_at"] = (r["stages"].get(out) or {}).get("at") or now     # the out stage's own time, not now: an old record stays old / 나간 때는 그 단계의 시각
             if went and not conf.get("multi"):
                 for o in rels:                  # J1: a release going out covers the older unfinished ones / 나가는 릴리스는 덜 끝난 옛것을 덮는다
                     if (o is r or o["lane"] != lane or o.get("closed")
@@ -4214,7 +4214,7 @@ def deploy_follow_base(folder):
     if not head:
         return ""
     stages = ((data.get("lanes") or {}).get(lane) or {}).get("stages") or list(DEPLOY_STAGES)
-    out = deploy_out_stage(stages, deploy_lane_conf(folder, lane))
+    out = deploy_out_stage(stages, deploy_lane_conf(folder, lane), strict=True)     # K2 records merges only where a release goes out by name / 나가는 단계가 정해진 레인에만
     merge = next((x for x in stages if x.lower() == "merge"), "") or (stages[stages.index(out) - 1] if out and stages.index(out) > 0 else "")
     with locked(path):
         data = read()
