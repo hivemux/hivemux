@@ -445,11 +445,16 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bq .lk .lkn { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bq .lk button, .bq .lk a { border: 0; background: var(--soft); color: var(--fg); border-radius: 999px; padding: 2px 10px; min-height: 26px; font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
 .bq .lk button:hover, .bq .lk a:hover { background: var(--edge); }
-.qprev { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); display: flex; align-items: stretch; justify-content: flex-end; padding: 0; }
+.qprev { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .45); display: flex; align-items: stretch; justify-content: flex-end; padding: 0; }
 .qprev[hidden] { display: none; }
-.qprev .qp { background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px 0 0 14px; border-right: 0; width: min(760px, 100%); height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.qprev .qp { position: relative; background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px 0 0 14px; border-right: 0; width: min(var(--qpw, 760px), 95vw); height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .qprev .qph { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
 .qprev .qph span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* drag the left edge to resize; double-click = wide / back / 왼쪽 가장자리를 끌어 너비 조절, 두 번 누르면 넓게/원래대로 */
+.qprev .qpg { position: absolute; left: -4px; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 2; touch-action: none; }
+.qprev .qpg:hover, .qprev.drag .qpg { background: color-mix(in srgb, var(--fg) 18%, transparent); }
+.qprev.drag { user-select: none; } .qprev.drag iframe { pointer-events: none; }
+@media (max-width: 767px) { .qprev .qp { width: 100%; border-radius: 0; border-left: 0; } .qprev .qpg { display: none; } }
 .qprev iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .qprev .img { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 12px; }
 .qprev .img img { max-width: 100%; }
@@ -634,7 +639,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 .aidots i:nth-child(2) { animation-delay: .15s; } .aidots i:nth-child(3) { animation-delay: .3s; }
 @keyframes aidot { 50% { opacity: .25; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .aidots i { animation: none; } }
-#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--code-bg); color: var(--code-fg); padding: 10px 16px; border-radius: 10px; z-index: 50; max-width: 90vw; white-space: pre-line; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--code-bg); color: var(--code-fg); padding: 10px 16px; border-radius: 10px; z-index: 90; max-width: 90vw; white-space: pre-line; }
 /* a report printed or saved as PDF: only the day / 인쇄하거나 PDF 로 저장한 리포트: 그날만 */
 @media print {
   .top, .tabs, .aipanel, .modal, #toast, .noprint { display: none !important; }
@@ -1514,13 +1519,35 @@ function qLinkChips(links) {
   if (!links.length) return '';
   return `<div class="lks"><span class="lbl">${tr('관련 파일·링크', 'Files and links')}</span>${links.map(l => {
     if (l.k === 'file') return `<span class="lk"><span class="lkn" title="${esc(l.v)}">${FILE_ICON[l.name.split('.').pop().toLowerCase()] || '📄'} ${esc(l.name)}</span>
-      <button type="button" data-act="qprev" data-p="${esc(l.v)}">${tr('미리보기', 'Preview')}</button><a href="${esc(fileUrl(l.v))}" target="_blank" rel="noopener">${tr('열기', 'Open')}</a></span>`;
+      <button type="button" data-act="qprev" data-p="${esc(l.v)}">${tr('미리보기', 'Preview')}</button><button type="button" data-act="qopen" data-p="${esc(l.v)}">${tr('브라우저에서 열기', 'Open in the browser')}</button></span>`;
     let host = l.v; try { host = new URL(l.v).host; } catch (e) {}
     const here = /^(127\.|localhost)/.test(host);
     return `<span class="lk"><span class="lkn" title="${esc(l.v)}">🔗 ${esc(host)}</span><a href="${esc(l.v)}" target="_blank" rel="noopener">${tr('열기', 'Open')}</a>${here && S.ssh ? `<em class="muted small">${tr('프로젝트가 있는 컴퓨터의 주소입니다', "An address on the project's computer")}</em>` : ''}</span>`;
   }).join('')}</div>`;
 }
 // a file shown on this page, read from the computer the project is on (bin/hivemux-team project_file) / 프로젝트가 있는 컴퓨터에서 읽어 보여 주는 파일
+const QPW_KEY = 'hivemux-qprev-w', QPW_MIN = 420;
+const qpwMax = () => Math.round(innerWidth * .95);
+const qpwSet = (w, save) => {
+  w = Math.max(QPW_MIN, Math.min(qpwMax(), Math.round(w)));
+  document.documentElement.style.setProperty('--qpw', w + 'px');
+  if (save) try { localStorage.setItem(QPW_KEY, String(w)); } catch (e) { /* private window / 사생활 보호 창 */ }
+  return w;
+};
+(() => { let v = 0; try { v = +localStorage.getItem(QPW_KEY) || 0; } catch (e) { /* private window */ } if (v) qpwSet(v); })();
+function qpwBind(box) {
+  const g = box.querySelector('.qpg'), qp = box.querySelector('.qp'); if (!g || !qp) return;
+  g.addEventListener('pointerdown', e => {
+    e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
+    const mv = ev => { if (ev.buttons) qpwSet(innerWidth - ev.clientX, false); };
+    const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width, true); };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  });
+  g.addEventListener('dblclick', () => {   // wide, and back to the width before / 넓게, 다시 누르면 전의 너비로
+    const cur = qp.getBoundingClientRect().width;
+    if (cur >= qpwMax() - 2) { qpwSet(S.qpwBefore || 760, true); S.qpwBefore = 0; } else { S.qpwBefore = cur; qpwSet(qpwMax(), true); }
+  });
+}
 function qPreview(path) {
   const ext = path.split('.').pop().toLowerCase(), url = fileUrl(path), name = path.split('/').pop();
   let box = $('#qprev');
@@ -1529,8 +1556,9 @@ function qPreview(path) {
     : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext) ? `<div class="img"><img src="${esc(url)}" alt="${esc(name)}"></div>`
     : '<div class="txt md" id="qprevtxt"></div>';
   box.hidden = false;
-  box.innerHTML = `<div class="qp" role="dialog" aria-label="${esc(name)}"><div class="qph"><b>${esc(name)}</b><span class="muted small">${esc(path)}</span>
-    <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${tr('새 탭에서 열기', 'Open in a new tab')}</a><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
+  box.innerHTML = `<div class="qp" role="dialog" aria-label="${esc(name)}"><div class="qpg" role="separator" aria-orientation="vertical" aria-label="${tr('너비 조절', 'Resize')}" title="${tr('끌어서 너비 조절 · 두 번 누르면 넓게', 'Drag to resize · double-click for wide')}"></div><div class="qph"><b>${esc(name)}</b><span class="muted small">${esc(path)}</span>
+    <button class="btn" type="button" data-act="qopen" data-p="${esc(path)}">${tr('브라우저에서 열기', 'Open in the browser')}</button><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
+  qpwBind(box);
   const t = $('#qprevtxt');
   if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
@@ -2509,6 +2537,7 @@ const ACT = {
   qpick: b => { const q = b.dataset.q, on = S.picks[q] === b.dataset.v; if (on) delete S.picks[q]; else S.picks[q] = b.dataset.v;
     b.closest('.opts').querySelectorAll('.opt').forEach(x => x.setAttribute('aria-pressed', String(S.picks[q] === x.dataset.v))); boardBar(team()); },
   qprev: b => qPreview(b.dataset.p),
+  qopen: async b => { b.disabled = true; const r = await post('/team/file/open', { ...P(), path: b.dataset.p }); if (!r.ok) toast(r.say || tr('열지 못했습니다', 'Could not open it')); b.disabled = false; },
   qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
   dpclose: async b => { const r = await post('/team/deploy/close', { ...P(), lane: b.dataset.lane, id: b.dataset.id }); toast(r.say || (r.ok ? tr('닫았습니다', 'Closed.') : tr('닫지 못했습니다', 'Could not close.'))); S.sig = ''; load(); },
   qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },

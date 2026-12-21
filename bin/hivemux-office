@@ -1638,9 +1638,39 @@ def local_team_state(project):
     return out
 
 
+def open_in_browser(req):
+    """The preview panel's Open in the browser: a link, or a project file (read the same checked way as the preview, here or
+    from the project's computer), handed to the default app on THIS computer / 미리보기 패널의 브라우저에서 열기: 링크 또는 프로젝트 파일을 이 컴퓨터의 기본 앱으로"""
+    import base64, tempfile
+    url = str(req.get("url") or "")
+    if url:
+        if not re.match(r"https?://[^\s]+$", url):
+            return {"ok": False, "say": "열 수 없는 주소입니다" if lang() == "ko" else "That address cannot be opened"}
+        target = url
+    else:
+        project, path = str(req.get("project", "")), str(req.get("path", ""))
+        if req.get("ssh"):
+            ok, out = remote_team(str(req["ssh"]), ["file", project, path], timeout=40)
+            got = out if ok and isinstance(out, dict) and out.get("ok") else None
+            why = (out.get("say") if ok and isinstance(out, dict) else out) or ""
+        else:
+            ok, out = team_call(teams.project_file, project, path)
+            got, why = (out if ok else None), ("" if ok else out)
+        if not got:
+            return {"ok": False, "say": str(why or "?")}
+        d = tempfile.mkdtemp(prefix="hivemux-open-")
+        target = os.path.join(d, os.path.basename(str(got.get("name") or "file")))
+        with open(target, "wb") as f:
+            f.write(base64.b64decode(got["b64"]))
+    subprocess.run([os.path.join(HERE, "hivemux-os"), "open", target], stdin=subprocess.DEVNULL, capture_output=True)
+    return {"ok": True}
+
+
 def team_post(action, req):
     """The team page's edits; every one goes through bin/hivemux-team / 팀 화면의 편집. 모두 bin/hivemux-team 을 거친다"""
     project = str(req.get("project", ""))
+    if action == "file/open":           # this computer's browser, not the project's / 프로젝트가 있는 컴퓨터가 아니라 이 컴퓨터의 브라우저
+        return open_in_browser(req)
     if req.get("ssh"):
         host = str(req["ssh"])
         ok, out = remote_team(host, ["post", action, json.dumps({k: v for k, v in req.items() if k != "ssh"})],
