@@ -1,0 +1,29 @@
+"""HQ user bugs 12-21: popovers/panels keep their scroll and freeze the page behind, the preview panel resize follows the UI
+scale, the sidebar My turn / Answers buttons open the tab for the selected project. Browser check: .hivemux/work/core/hq-scroll.mjs."""
+import os, re, unittest
+OFFICE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "share", "office")
+read = lambda n: open(os.path.join(OFFICE, n), encoding="utf-8").read()
+
+
+class HqBugs(unittest.TestCase):
+    def test_overlays_contain_scroll_and_freeze_page(self):
+        css = read("design.css")
+        self.assertRegex(css, r"\.hm-dd-list[^{]*\.qprev[^{]*\{ overscroll-behavior: contain; \}")
+        self.assertRegex(css, r"html:has\(.*\.qprev:not\(\[hidden\]\).*\) \{ overflow: hidden; \}")
+
+    def test_panel_resize_divides_by_ui_scale(self):
+        html = read("team.html")
+        self.assertIn("const qpK = ", html)
+        self.assertIn("innerWidth * .95 / qpK()", html)
+        self.assertIn("(x0 - ev.clientX) / k", html)
+
+    def test_sidebar_buttons_use_selected_project(self):
+        js = read("shell.js")
+        self.assertIn("openTab('turn', w, 'turn', here)", js)
+        self.assertIn("openTab('answers', w, 'ans', here)", js)
+        self.assertRegex(js, r"here \? \{ name: cur\.name")
+        self.assertNotIn("location.href = '/team';", js)
+
+
+if __name__ == "__main__":
+    unittest.main()
