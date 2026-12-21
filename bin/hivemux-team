@@ -5526,6 +5526,8 @@ def watch_stop_ui(session, name):
 
 def watch_runner(folder):
     """Start the project's runner unless it runs / 프로젝트의 실행기가 없으면 띄운다"""
+    if os.environ.get("HIVEMUX_NO_RUNNER"):     # the tests set it: no runner is left behind by a test / 테스트는 실행기를 남기지 않는다
+        return
     if not any(w.get("on") for w in watches(folder)) and not watching_stalls(folder):
         return
     # the runner holds runner.lock while it runs (watch_loop): two started at once, one stays
@@ -5727,12 +5729,16 @@ def _stall_tick(folder):
         stall_follow(session, folder)
 
 
+NO_SESSION_TICKS = 3
+
+
 def watch_loop(folder):
     """The runner: every 20 seconds, the watches that are due; ends when none is on / 실행기: 20초마다 때가 된 감시. 켜진 것이 없으면 끝"""
     d = watch_dir(folder)
     held = runner_lock(folder)
     if not held:                # another runner has it / 다른 실행기가 잡고 있다
         return
+    away = 0
     while True:
         now = int(time.time())
         on = 0
@@ -5751,10 +5757,16 @@ def watch_loop(folder):
         deploy_follow_safe(folder)      # a merge while every role rests is recorded on the tick / 모두 쉬는 동안의 머지도 이 틱에 기록
         try:
             session = next((n for n, f in folders().items() if f == folder), "")
-            on += bool(stall_follow(session, folder)) if session else bool(watching_stalls(folder))
         except (Exception, SystemExit) as e:
+            session = ""
             print(time.strftime("%F %T"), "stall", repr(e), flush=True)
-            on += bool(watching_stalls(folder))
+        away = 0 if session else away + 1
+        if away <= NO_SESSION_TICKS:    # a project with no tmux session for a while is not watched for stalls: the runner ends / 세션이 오래 없으면 끝
+            try:
+                on += bool(stall_follow(session, folder)) if session else bool(watching_stalls(folder))
+            except (Exception, SystemExit) as e:
+                print(time.strftime("%F %T"), "stall", repr(e), flush=True)
+                on += bool(watching_stalls(folder))
         if not on:
             return
         time.sleep(20 if time_scale() == 1 else 3)

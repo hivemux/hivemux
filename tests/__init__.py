@@ -24,3 +24,6 @@ def _cleanup():
 
 
 atexit.register(_cleanup)
+
+# a test never starts a real watch runner (it would live on after the run)
+os.environ["HIVEMUX_NO_RUNNER"] = "1"

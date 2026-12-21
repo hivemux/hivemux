@@ -38,5 +38,27 @@ class Tick(unittest.TestCase):
         self.assertEqual(team._sh("echo a; exit 3", tempfile.gettempdir(), 5), (3, "a\n"))
 
 
+class NoSession(unittest.TestCase):
+    def test_runner_ends_when_no_session_is_found(self):
+        folder = tempfile.mkdtemp()
+        saved = {k: getattr(team, k) for k in ("folders", "watching_stalls", "deploy_follow_safe", "stall_follow", "time")}
+        ticks = []
+        team.folders = lambda: {}
+        team.watching_stalls = lambda f: True        # a stale run record: watched forever before
+        team.deploy_follow_safe = lambda f: ticks.append(1)
+        team.stall_follow = lambda s, f: True
+        team.time = type("T", (), {"time": staticmethod(time.time), "strftime": staticmethod(time.strftime),
+                                   "sleep": staticmethod(lambda n: None)})
+        try:
+            team.watch_loop(folder)                 # returns, not an endless loop
+        finally:
+            for k, v in saved.items():
+                setattr(team, k, v)
+        self.assertEqual(len(ticks), team.NO_SESSION_TICKS + 1)
+
+    def test_watch_runner_is_off_under_tests(self):
+        self.assertTrue(os.environ.get("HIVEMUX_NO_RUNNER"))
+
+
 if __name__ == "__main__":
     unittest.main()
