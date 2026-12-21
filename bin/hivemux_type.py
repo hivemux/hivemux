@@ -92,19 +92,25 @@ def was_typed(pane, text):
 
 
 # ── the pane / 칸 ──
-def prompt_free(pane):
-    """Claude's prompt is empty (or shows its placeholder): typing there clobbers nothing
-    Claude 입력창이 비었다 (또는 안내 문구만): 거기 쳐도 덮어쓰는 것이 없다"""
-    # dim text there is Claude's suggestion of what to say next, not a draft: it goes away as you type
-    # 거기 흐린 글은 다음에 할 말을 Claude 가 추천한 것이지 쓰다 만 글이 아니다: 치기 시작하면 사라진다
+def prompt_text(pane):
+    """What stands in Claude's prompt box (its dim suggestion left out), or None when no prompt line is on the screen. Only the
+    first screen line of a long text: enough to tell whose it is / 입력창에 쓰여 있는 글 (흐린 추천은 뺀다). 입력창이 안 보이면 None"""
     lines = [l for l in tmux("capture-pane", "-e", "-p", "-t", pane).splitlines() if l.strip()]
     for line in reversed(lines[-12:]):
         t = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
         if t.startswith("❯"):
             rest = re.sub(r"\x1b\[2m.*?(\x1b\[(0|22)?m|$)", "", line.split("❯", 1)[1])
-            rest = re.sub(r"\x1b\[[0-9;]*m", "", rest).replace("\xa0", " ").strip()
-            return not rest or rest.startswith('Try "')
-    return False
+            return re.sub(r"\x1b\[[0-9;]*m", "", rest).replace("\xa0", " ").strip()
+    return None
+
+
+def prompt_free(pane):
+    """Claude's prompt is empty (or shows its placeholder): typing there clobbers nothing
+    Claude 입력창이 비었다 (또는 안내 문구만): 거기 쳐도 덮어쓰는 것이 없다"""
+    # dim text there is Claude's suggestion of what to say next, not a draft: it goes away as you type
+    # 거기 흐린 글은 다음에 할 말을 Claude 가 추천한 것이지 쓰다 만 글이 아니다: 치기 시작하면 사라진다
+    rest = prompt_text(pane)
+    return rest is not None and (not rest or rest.startswith('Try "'))
 
 
 def wait_free(pane, most=3.0):
