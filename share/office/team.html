@@ -1566,7 +1566,7 @@ function turnItems(t) {
   const item = (q, ghost) => ({ id: 'q:' + qKey(q), kind: 'q', ghost, title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r: qRole(t, q) });
   qs.forEach(q => out.push(item(q, false)));
   // a question that was sent and then closed stays where it was until the person leaves it / 보내고 닫힌 질문은 그 자리에 남는다
-  Object.entries(S.sends).filter(([k, s]) => !have.has(k) && s.pk === PK() && s.st !== 'failed').sort((a, b) => a[1].ord - b[1].ord)
+  Object.entries(S.sends).filter(([k, s]) => !s.kind && !have.has(k) && s.pk === PK() && s.st !== 'failed').sort((a, b) => a[1].ord - b[1].ord)
     .forEach(([k, s]) => out.splice(Math.min(base + s.ord, out.length), 0, item(s.q, true)));
   return out;
 }
@@ -1581,7 +1581,7 @@ const PK = () => JSON.stringify(P());
 const sendWho = (t, q) => (qRole(t, q) || {}).name || '?';
 // the one line that tells a send's state; the list row and the detail say the same words / 보내기 상태 한 줄: 목록 줄과 상세가 같은 문구
 function sendLine(t, q, s) {
-  const who = sendWho(t, q);
+  const who = q ? sendWho(t, q) : '';
   if (!s) return '';
   if (s.st === 'ready') return tr('보내기 5초 · 되돌리기 가능', 'Sends in 5 s · can be undone');
   if (s.st === 'sending') return tr('보내는 중', 'Sending');
@@ -1604,7 +1604,7 @@ function sendRow(t, x) {
 function qDetail(t, x) {
   const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s), id = qDom(k);
   const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
-      <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
+      <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r && r.pane ? ` <button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('깨우기: 창 열기', 'Wake it: open its window')}</button>` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
   return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
@@ -1835,7 +1835,7 @@ function ansLive(t) {
   if (S.apast) return ansPastLive();
   if (!its.some(a => ansKey(a) === S.asel)) S.asel = its[0] ? ansKey(its[0]) : '';
   const sel = its.find(a => ansKey(a) === S.asel);
-  const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), [...ASKING].join(','), Object.keys(ANSFAIL).join(','), Math.floor(Date.now() / 60000)].join('#');
+  const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), Object.entries(S.sends).filter(([k, v]) => v.kind).map(([k, v]) => k + v.st).join(','), Math.floor(Date.now() / 60000)].join('#');
   if (S.akey === key) return;
   S.akey = key;
   const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]');
@@ -1853,7 +1853,7 @@ function ansRow(a) {
     <span class="ai-h">${wait ? '' : `<span class="dot run" aria-label="${tr('안 읽음', 'Unread')}"></span>`}<span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span><span class="tm">${ansAgo(a.at)}</span></span>
     <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span>
     <span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span>
-    <span class="ai-m">${ASKING.has(ansKey(a)) ? `<span class="sst s-sending">${tr('보내는 중', 'Sending')}</span>` : ANSFAIL[ansKey(a)] ? `<span class="sst s-failed">${tr('못 보냄 · 다시 보내기', 'Not sent · send again')}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
+    <span class="ai-m">${ansSend(ansKey(a)) ? `<span class="sst s-${ansSend(ansKey(a)).st}">${esc(sendLine(null, null, ansSend(ansKey(a))))}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
 }
 // one message: the role's as markdown (a long one cut, with "show all"), the person's in a bubble / 말 하나: 역할은 마크다운 (길면 잘림), 나는 말풍선
 function ansMsg(a, m, last, small) {
@@ -1878,7 +1878,7 @@ function ansThread(a, its) {
     <div class="msgs">${p.shown.map((m, i) => ansMsg(a, m, i === p.shown.length - 1)).join('')}</div>
     <div class="cmp"><label class="lbl" for="a-ask">${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}</label>
       <textarea id="a-ask" class="ta" rows="3" data-a="${esc(ansKey(a))}" placeholder="${tr('같은 대화에 이어서 물어보기 (⌘Enter로 보내기)', 'Continue this conversation (⌘Enter to send)')}">${esc(S.adraft[ansKey(a)] || '')}</textarea>
-      <div class="row"><button type="button" class="btn primary" data-act="aask" data-k="${esc(ansKey(a))}"${ASKING.has(ansKey(a)) ? ' disabled' : ''}>${ASKING.has(ansKey(a)) ? tr('보내는 중', 'Sending') : ANSFAIL[ansKey(a)] ? tr('다시 보내기', 'Send again') : tr('보내기', 'Send')} <kbd>⌘↵</kbd></button><span class="hint">${tr(`${esc(a.name)} 창으로 보냅니다. 답이 오면 이 대화에 이어서 붙습니다.`, `Goes to the ${esc(a.name)} window. The reply joins this conversation.`)}</span><button type="button" class="btn" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')} <kbd>E</kbd></button></div></div>`;
+      <div class="row">${(x => !x || x.st === 'failed' ? `<button type="button" class="btn primary" data-act="aask" data-k="${esc(ansKey(a))}">${x ? tr('다시 보내기', 'Send again') : tr('보내기', 'Send')} <kbd>⌘↵</kbd></button>` : x.st === 'ready' ? `<button type="button" class="btn primary" data-act="aundo" data-k="${esc(ansKey(a))}">${tr('되돌리기', 'Undo')}</button><span class="sst s-ready" role="status">${esc(sendLine(null, null, x))}<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - x.at}ms"></i></span>` : `<button type="button" class="btn primary" disabled>${tr('보내는 중', 'Sending')}</button>`)(ansSend(ansKey(a)))}<span class="hint">${tr(`${esc(a.name)} 창으로 보냅니다. 답이 오면 이 대화에 이어서 붙습니다.`, `Goes to the ${esc(a.name)} window. The reply joins this conversation.`)}</span><button type="button" class="btn" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')} <kbd>E</kbd></button></div></div>`;
 }
 // narrow: one answer on the whole screen, back to the list at the top, asking more above the bottom bar (TA10)
 // 좁은 화면: 답 하나가 화면 전체, 위에 목록으로 돌아가기, 아래 막대 위에 더 물어보기
@@ -1889,7 +1889,7 @@ function ansNarrowThread(a, its) {
       ${p.early.length ? `<div class="row"><span class="who">${tr(`말 ${a.thread.length}개 · 앞선 ${p.early.length}개 접힘`, `${a.thread.length} messages · ${p.early.length} earlier hidden`)}</span><button type="button" class="btn ghost small" data-act="aearly" data-k="${esc(ansKey(a))}" aria-expanded="false">${tr('펼치기', 'Expand')}</button></div>` : ''}</div>
     <div class="a-thr"><div class="msgs">${p.shown.map((m, i) => ansMsg(a, m, i === p.shown.length - 1, true)).join('')}</div></div>
     <div class="a-mcmp"><label for="a-ask" class="sr">${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}</label><textarea id="a-ask" class="ta" rows="1" data-a="${esc(ansKey(a))}" placeholder="${tr(`${esc(a.name)}에게 더 물어보기`, `Ask ${esc(a.name)} more`)}">${esc(S.adraft[ansKey(a)] || '')}</textarea>
-      <button type="button" class="sendb" data-act="aask" data-k="${esc(ansKey(a))}" aria-label="${tr('보내기', 'Send')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
+      <button type="button" class="sendb" data-act="${(ansSend(ansKey(a)) || {}).st === 'ready' ? 'aundo' : 'aask'}" data-k="${esc(ansKey(a))}"${(ansSend(ansKey(a)) || {}).st === 'sending' ? ' disabled' : ''} aria-label="${(ansSend(ansKey(a)) || {}).st === 'ready' ? tr('되돌리기', 'Undo') : tr('보내기', 'Send')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
 }
 function ansEmptyHtml(t) {
   const pn = ANS.past ? ANS.past.length : 0, tn = (t.questions || []).length;
@@ -1914,17 +1914,23 @@ function ansPastLive() {
 }
 const ansPastMore = hit => hit.length > S.amore ? `<div class="akeys amorep"><button type="button" class="btn ghost small" data-act="amorep">${tr(`${Math.min(20, hit.length - S.amore)}개 더 보기`, `Show ${Math.min(20, hit.length - S.amore)} more`)}</button></div>` : '';
 const ansFind = k => [...ansOpen(team() || {}), ...(ANS.past || [])].find(a => ansKey(a) === k);
-const ANSFAIL = {};   // threads whose last send failed / 마지막 보내기가 실패한 대화
-const ASKING = new Set();   // one send per thread at a time: a held ⌘Enter or ⌘Enter then Send typed it twice (QA 12-19)
-async function ansAsk(k) {
-  const a = ansFind(k), text = (S.adraft[k] || '').trim();
-  if (!a || ASKING.has(k)) return;
+// a follow-up to a role keeps the same send state as an answer: ready 5 s (Undo) → sending → (the thread shows it waiting) or failed
+// 역할에게 더 묻기도 답과 같은 보내기 상태: 준비 5초(되돌리기) → 보내는 중 → (대화에 답 기다림) 또는 실패
+const ansSend = k => S.sends['a:' + k];
+function ansAsk(k) {
+  const a = ansFind(k), text = (S.adraft[k] || '').trim(), cur = ansSend(k);
+  if (!a || (cur && cur.st !== 'failed')) return;
   if (!text) return toast(tr('물을 말을 적으십시오', 'Write what to ask.'));
-  ASKING.add(k); delete ANSFAIL[k]; S.akey = null; ansLive(team());
-  let r;
-  try { r = await post('/team/reply/ask', { ...ansWho(a), id: a.id, text }); } catch (e) { r = { ok: false }; } finally { ASKING.delete(k); }
-  if (r.ok) delete S.adraft[k]; else ANSFAIL[k] = 1;
-  if (!r.ok) toast(r.say || tr('보내지 못했습니다. 쓴 글은 그대로 있습니다', 'Could not send. What you wrote is still there.'));
+  const s = S.sends['a:' + k] = { kind: 'reply', st: 'ready', at: Date.now(), text, k };
+  s.h = setTimeout(() => ansFlush(k), SEND_MS + 30); S.akey = null; ansLive(team());
+}
+function ansUndo(k) { const s = ansSend(k); if (!s || s.st !== 'ready') return; clearTimeout(s.h); delete S.sends['a:' + k]; S.akey = null; ansLive(team()); toast(tr('보내기를 취소했습니다', 'Send cancelled.')); }
+async function ansFlush(k) {
+  const s = ansSend(k), a = ansFind(k); if (!s || s.st !== 'ready') return;
+  if (!a) { delete S.sends['a:' + k]; return; }
+  s.st = 'sending'; S.akey = null; ansLive(team());
+  let r; try { r = await post('/team/reply/ask', { ...ansWho(a), id: a.id, text: s.text }); } catch (e) { r = { ok: false }; }
+  if (r.ok) { delete S.sends['a:' + k]; if ((S.adraft[k] || '').trim() === s.text) delete S.adraft[k]; } else { s.st = 'failed'; toast(r.say || tr('보내지 못했습니다. 쓴 글은 그대로 있습니다', 'Could not send. What you wrote is still there.')); }
   S.akey = null; ANS.allAt = 0; load();
 }
 async function ansDone(list) {
@@ -1997,7 +2003,7 @@ function sendAnswers(keys) {
 }
 // every ready answer that is due goes now, one message per role (the server bundles them) / 때가 된 답을 한꺼번에, 역할마다 한 통
 async function flushSends(all) {
-  const due = Object.entries(S.sends).filter(([k, s]) => s.st === 'ready' && (all === true || Date.now() - s.at >= SEND_MS));
+  const due = Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'ready' && (all === true || Date.now() - s.at >= SEND_MS));
   if (!due.length) return;
   const live = ((team() || {}).questions || []), groups = {};
   due.forEach(([k, s]) => { s.st = 'sending'; const q = live.find(x => qKey(x) === k) || s.q; (groups[s.pk] = groups[s.pk] || { p: s.p, list: [] }).list.push([k, { index: q.i, head: q.head, text: s.text }]); });
@@ -2019,7 +2025,7 @@ function undoSend(k) {
 function sendSettle(t) {
   const have = new Set((t.questions || []).map(qKey)), pk = PK();
   Object.entries(S.sends).forEach(([k, s]) => {
-    if (s.pk === pk && !have.has(k) && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
+    if (!s.kind && s.pk === pk && !have.has(k) && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
   });
 }
 // a handled question goes quietly once the person picks something else (or leaves the tab) / 처리됨은 사용자가 다른 것을 고르면 조용히 간다
@@ -2031,7 +2037,7 @@ const qNext = () => {
   S.tsel = nx.id; sendPurge(); S.bqKey = null; turnLive(t); sdReveal($('#t-detail'));
 };
 window.addEventListener('pagehide', () => {
-  Object.values(S.sends).filter(s => s.st === 'ready').forEach(s => { s.st = 'sending'; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s.p, answers: [{ index: s.q.i, head: s.q.head, text: s.text }] }) }); });
+  Object.values(S.sends).filter(s => !s.kind && s.st === 'ready').forEach(s => { s.st = 'sending'; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s.p, answers: [{ index: s.q.i, head: s.q.head, text: s.text }] }) }); });
 });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
@@ -2473,6 +2479,7 @@ const ACT = {
   aearly: b => { S.aearly.add(b.dataset.k); S.akey = null; ansLive(team()); },
   afull: b => { S.afull.add(b.dataset.k); S.akey = null; ansLive(team()); },
   aask: b => ansAsk(b.dataset.k),
+  aundo: b => ansUndo(b.dataset.k),
   adone: b => { const a = ansFind(b.dataset.k); if (a) { b.disabled = true; ansDone([a]); } },
   adoneall: () => { const its = ansOpen(team() || {}); if (its.length) ansDone(its); },
   areopen: async b => { const a = ansFind(b.dataset.k); if (!a) return; b.disabled = true; const r = await post('/team/reply/reopen', { ...ansWho(a), id: a.id }); if (!r.ok) toast(r.say || tr('다시 열지 못했습니다', 'Could not reopen it.')); S.akey = null; ANS.pastKey = ''; ANS.allAt = 0; S.sig = ''; load(); },

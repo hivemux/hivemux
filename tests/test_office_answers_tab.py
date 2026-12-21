@@ -55,9 +55,8 @@ class AnswersTab(unittest.TestCase):
 
     def test_ask_more_sends_once_qa_12_19(self):
         self.assertIn("if (!e.repeat) ansAsk(ta.dataset.a)", self.html)
-        ask = self.html[self.html.index("async function ansAsk(k)"):self.html.index("async function ansDone")]
-        self.assertIn("ASKING.has(k)", ask)
-        self.assertIn("finally { ASKING.delete(k); }", ask)
+        ask = self.html[self.html.index("function ansAsk(k)"):self.html.index("function ansUndo")]
+        self.assertIn("cur && cur.st !== 'failed'", ask)   # one send per thread until it failed
 
     def test_leaving_answers_shows_the_tabs_again_qa_12_19(self):
         tab = self.html[self.html.index("function setTab(tab)"):self.html.index("function setTab(tab)") + 400]

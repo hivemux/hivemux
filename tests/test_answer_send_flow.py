@@ -26,8 +26,9 @@ class AnswerSendFlow(unittest.TestCase):
         self.assertIn("sendPurge", T)
 
     def test_answers_reply_shows_its_state_in_the_row(self):
-        self.assertIn("ANSFAIL", T)
-        self.assertIn("ASKING.has(ansKey(a))", T)
+        self.assertIn("const ansSend = k => S.sends['a:' + k];", T)
+        self.assertIn("ansUndo", T)
+        self.assertNotIn("ANSFAIL", T)
 
 
 if __name__ == "__main__":
