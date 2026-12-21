@@ -847,3 +847,9 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .na
   .rail, .hdr #topact, .hdr .tabs, .hm-more, .rep .tl .hover { display: none !important; }
   .hm-frame { grid-template-columns: minmax(0, 1fr); padding: 0; }
 }
+
+/* every popover, menu, panel and sheet (the project dropdown, the preview panel, the More sheet, dialogs, the notes drawer): its
+   scroll stays inside it, and the page behind does not move while one is open / 모든 팝오버, 메뉴, 패널, 시트: 스크롤은 그 안에서만,
+   열려 있는 동안 뒤의 화면은 움직이지 않는다 */
+.hm-dd-pop, .hm-dd-list, .hm-ctx, .hm-fsmenu, .hm-more, .qprev, .qprev .img, .qprev .txt, .modal, .modal .dlg, .ndrawer, .ndrawer .nb, .ailog, [role="dialog"], [role="menu"], [role="listbox"] { overscroll-behavior: contain; }
+html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hidden]), .modal:not([hidden]), .ndrawer:not([hidden])) { overflow: hidden; }

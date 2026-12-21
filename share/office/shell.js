@@ -49,6 +49,15 @@
     if (picker) rail.append(picker);
     // "my turn": what waits for the person, summed over every project; hidden at 0. Goes to the project that waited most
     // "내 차례": 사람을 기다리는 것의 모든 프로젝트 합. 0이면 숨김. 가장 많이 기다리는 프로젝트로 간다
+    // open a tab of the team page for the selected project (the one with most waiting only when the selected one has none)
+    // 선택한 프로젝트의 팀 화면 탭을 연다 (선택한 프로젝트에 없을 때만 가장 많이 기다리는 곳)
+    const openTab = (tab, w, key, here) => {
+      const best = w.slice().sort((a, b) => b[key] - a[key])[0], cur = hmProject.get(), p = here ? { name: cur.name, ssh: cur.ssh } : { name: best.name, ssh: best.ssh || '' };
+      hmProject.set(p.name, p.ssh);
+      if (!location.pathname.startsWith('/team')) location.href = '/team?project=' + encodeURIComponent(p.name) + (p.ssh ? '&ssh=' + encodeURIComponent(p.ssh) : '') + '#' + tab;
+      else if (location.hash === '#' + tab) dispatchEvent(new HashChangeEvent('hashchange'));
+      else location.hash = tab;
+    };
     const turn = document.createElement('button'); turn.type = 'button'; turn.className = 'hm-turnbtn'; turn.hidden = true;
     const drawTurn = () => {
       let list = [];
@@ -63,7 +72,7 @@
       const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 차례', 'My turn');
       const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `${here} here · ${n - here} elsewhere`); t.append(tb, ts); turn.append(c, t);
       turn.title = w.map(x => x.name + ' ' + x.turn).join(' \u00b7 ');
-      turn.onclick = () => { const best = w.slice().sort((a, b) => b.turn - a.turn)[0]; hmProject.set(best.name, best.ssh || ''); if (!location.pathname.startsWith('/team')) location.href = '/team'; };
+      turn.onclick = () => openTab('turn', w, 'turn', here);
     };
     // "answers": what roles answered to what the person asked, under My turn while any is open (TA9); the narrow bar's
     // Team gets it as a second, blue badge / "내 질문의 답": 열린 답이 있을 때만 내 차례 밑에. 좁은 화면의 팀에는 파란 두 번째 숫자
@@ -81,10 +90,7 @@
       const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 질문의 답', 'Answers');
       const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `${here} here · ${n - here} elsewhere`); t.append(tb, ts); ans.append(c, t);
       ans.title = w.map(x => x.name + ' ' + x.ans).join(' \u00b7 ');
-      ans.onclick = () => {
-        if (!here) { const best = w.slice().sort((a, b) => b.ans - a.ans)[0]; hmProject.set(best.name, best.ssh || ''); }
-        if (location.pathname.startsWith('/team')) location.hash = 'answers'; else location.href = '/team#answers';
-      };
+      ans.onclick = () => openTab('answers', w, 'ans', here);
     };
     rail.append(turn, ans); drawTurn(); drawAns(); addEventListener('hm-projects', () => { drawTurn(); drawAns(); }); hmProject.onchange(() => { drawTurn(); drawAns(); });
     if (nav) rail.append(nav);

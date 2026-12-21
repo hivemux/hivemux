@@ -1530,7 +1530,9 @@ function qLinkChips(links) {
 }
 // a file shown on this page, read from the computer the project is on (bin/hivemux-team project_file) / 프로젝트가 있는 컴퓨터에서 읽어 보여 주는 파일
 const QPW_KEY = 'hivemux-qprev-w', QPW_MIN = 420;
-const qpwMax = () => Math.round(innerWidth * .95);
+// the page may be zoomed (UI scale): pointer and measured widths are in screen px, --qpw in CSS px / 화면 크기 배율이면 포인터와 잰 너비는 화면 px, --qpw 는 CSS px
+const qpK = () => { const q = document.querySelector('#qprev .qp'); return q && q.offsetWidth ? q.getBoundingClientRect().width / q.offsetWidth : 1; };
+const qpwMax = () => Math.round(innerWidth * .95 / qpK());
 const qpwSet = (w, save) => {
   w = Math.max(QPW_MIN, Math.min(qpwMax(), Math.round(w)));
   document.documentElement.style.setProperty('--qpw', w + 'px');
@@ -1542,12 +1544,12 @@ function qpwBind(box) {
   const g = box.querySelector('.qpg'), qp = box.querySelector('.qp'); if (!g || !qp) return;
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
-    const x0 = e.clientX, w0 = qp.getBoundingClientRect().width, mv = ev => { if (ev.buttons) qpwSet(w0 + x0 - ev.clientX, false); };
-    const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width, true); };
+    const k = qpK(), x0 = e.clientX, w0 = qp.getBoundingClientRect().width / k, mv = ev => { if (ev.buttons) qpwSet(w0 + (x0 - ev.clientX) / k, false); };
+    const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); box.classList.remove('drag'); qpwSet(qp.getBoundingClientRect().width / qpK(), true); };
     g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
   });
   g.addEventListener('dblclick', () => {   // wide, and back to the width before / 넓게, 다시 누르면 전의 너비로
-    const cur = qp.getBoundingClientRect().width;
+    const cur = qp.getBoundingClientRect().width / qpK();
     if (cur >= qpwMax() - 2) { qpwSet(S.qpwBefore || 760, true); S.qpwBefore = 0; } else { S.qpwBefore = cur; qpwSet(qpwMax(), true); }
   });
 }
