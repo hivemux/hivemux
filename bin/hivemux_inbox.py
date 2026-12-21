@@ -148,11 +148,14 @@ class Inbox:
 
     def rearm(self, role):
         """A turn ended without a closing line: what was woken (and not yet WAKES times) is open again / 닫는 줄 없이 끝난 턴"""
+        n = 0
         for i in self.ids(role):
             w = _read(self.path(role, i, "woken"))
             if w and not w.get("armed") and w.get("n", 1) < WAKES and not os.path.exists(self.path(role, i, "closed")):
                 w["armed"] = True
                 _write(self.path(role, i, "woken"), json.dumps(w))
+                n += 1
+        return n
 
     def close_open(self, role, upto=None, only=None):
         """The role's turn ended with a closing line: what it had taken by then is done with; `only` (ids) narrows it

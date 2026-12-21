@@ -64,6 +64,12 @@ if __name__ == "__main__":
 
 class S3(unittest.TestCase):
     """S3: a closing line settles only what it names (else the newest); woken work is chased again once; queue rejects are chased."""
+    def setUp(self):
+        self.kicks = []
+        old = team.inbox_kick
+        team.inbox_kick = lambda session: self.kicks.append(session)    # never start a real runner
+        self.addCleanup(setattr, team, "inbox_kick", old)
+
     def two(self, frm2="lead", body2="do y"):
         folder = tempfile.mkdtemp()
         ib = hi.Inbox(folder)
@@ -86,6 +92,21 @@ class S3(unittest.TestCase):
         folder, ib, (a, b) = self.two()
         team.inbox_turn_end("s", folder, "dev", transcript("Done: it is in"))
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [a])
+
+    def test_second_handler_on_one_done_line_does_not_close_the_next_one(self):
+        folder, ib, (a, b) = self.two()
+        line = transcript(f"Done: [m{a}] x merged")
+        team.inbox_turn_end("s", folder, "dev", line)
+        team.inbox_turn_end("s", folder, "dev", line)                       # a is closed already: the line still names it
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
+    def test_a_rearming_turn_end_kicks_the_runner_only_when_something_was_armed(self):
+        folder, ib, mid = Follow.open_one(self)
+        team.inbox_turn_end("s", folder, "dev", transcript("looking"))
+        self.assertEqual(self.kicks, [])
+        ib.mark_woken("dev", mid)
+        team.inbox_turn_end("s", folder, "dev", transcript("looking"))
+        self.assertEqual(self.kicks, ["s"])
 
     def test_woken_work_is_chased_again_after_a_turn_without_a_closing_line_twice_at_most(self):
         folder, ib, mid = Follow.open_one(self)

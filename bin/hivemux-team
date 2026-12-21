@@ -3134,7 +3134,8 @@ def inbox_turn_end(session, folder, rid, transcript):
     ib = hivemux_inbox.Inbox(folder)
     text = last_reply_text(transcript)
     if not CLOSING.search(text):
-        ib.rearm(rid)
+        if ib.rearm(rid):
+            inbox_kick(session)       # the runner may have ended: no-op while one runs / 러너가 끝났을 수 있다
         return
     items = [m for m in ib.open_items(rid) if hivemux_inbox.followable(m)]
     if not items:
@@ -3146,6 +3147,8 @@ def inbox_turn_end(session, folder, rid, transcript):
         t = re.match(r"queue: (?:shipping the batch with )?(\S+)", m["body"]) if m["from"] == "queue" else None
         if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(t.group(1)) + r"(?![\w.-])", said)):
             named.append(m)
+    if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
+        return                        # names a message already closed (second handler on one line): never close another
     if not named:
         named = [max(items, key=lambda m: (m["acked_at"], m["id"]))]
     ib.close_open(rid, only={m["id"] for m in named})
