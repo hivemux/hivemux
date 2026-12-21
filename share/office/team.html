@@ -1507,6 +1507,10 @@ const SEND_MS = 5000, STUCK_MS = 600000;
 const qKey = q => q.id || (q.role || '') + '|' + q.head;
 const qDom = k => 'qa' + [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
 S.sends = {};
+// sent answers the role still holds survive a page reload (the question already left the file) / 역할이 아직 쥔 보낸 답은 새로고침 뒤에도 남는다
+const SENDS_KEY = 'hivemux-sends';
+try { Object.entries(JSON.parse(sessionStorage.getItem(SENDS_KEY) || '{}')).forEach(([k, s]) => { if (s && s.st === 'sent' && s.q) S.sends[k] = s; }); } catch (e) { /* private window */ }
+const sendsSave = () => { try { sessionStorage.setItem(SENDS_KEY, JSON.stringify(Object.fromEntries(Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'sent')))); } catch (e) { /* private window */ } };
 S.seenQ = {};      // the last open question seen under each key / 키마다 마지막으로 본 열린 질문
 S.refreshing = {}; // keys just asked to refresh, until the file says so / 방금 갱신을 부탁한 키
 const sendOf = q => S.sends[qKey(q)];
@@ -1637,7 +1641,9 @@ function sendLine(t, q, s) {
   if (s.st === 'sent' && hold) return tr(`${who}: 기다리는 중 · ${holdWhy(hold, true)}`, `${who}: waiting · ${holdWhy(hold, false)}`);
   if (s.st === 'sent') return Date.now() - s.at > STUCK_MS ? tr('아직 처리 안 됨 · 역할이 쉬는 중일 수 있습니다', 'Not handled yet · the role may be resting') : tr(`${who}에게 전달됨 · 처리 기다림`, `Delivered to ${who} · waiting for it to be handled`);
   if (s.st === 'done') return tr('✓ 처리됨', '✓ Handled');
-  return tr('못 보냄', 'Not sent') + (s.why ? ' · ' + s.why : '') + tr(' · 다시 보내기', ' · send again');
+  // a whole-request failure carries the server's line ("ansx: 못 보냄 · 이유"): not worded twice / 요청 전체 실패는 서버 문구가 이미 "못 보냄 · 이유" 라서 두 번 쓰지 않는다
+  const w = s.why || '', has = /못 보냄|not sent/i.test(w);
+  return (has ? w : tr('못 보냄', 'Not sent') + (w ? ' · ' + w : '')) + tr(' · 다시 보내기', ' · send again');
 }
 // what the role did with a refresh, in one line: checking, checked, rewritten (the same card) / 갱신 요청의 결과 한 줄
 const qChecking = q => !!q.refreshing && Date.now() / 1000 - q.refreshing < 7200 || Date.now() - (S.refreshing[qKey(q)] || 0) < 120000;
@@ -2122,6 +2128,7 @@ function sendSettle(t) {
     const held = s.q && ((qRole(t, s.q) || {}).hold);
     if (!s.kind && s.pk === pk && !have.has(k) && !held && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
   });
+  sendsSave();
 }
 // a handled question goes quietly once the person picks something else (or leaves the tab) / 처리됨은 사용자가 다른 것을 고르면 조용히 간다
 function sendPurge() { Object.entries(S.sends).forEach(([k, s]) => { if (s.st === 'done' && S.tsel !== 'q:' + k) delete S.sends[k]; }); }

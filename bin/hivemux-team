@@ -4123,8 +4123,9 @@ def question_answer(session, answers):
         done = {}
         for who, items in groups.values():
             pane = live.get(who["id"])
-            if not pane:
-                left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed"), who["id"]))
+            if not pane or not prompt_free(pane):
+                left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed") if not pane
+                             else tr("쓰던 글이 있어 기다림", "text in its prompt box"), who["id"]))
                 continue
             first = {i: next((x.strip().lstrip("#>*- ").strip() for x in hx_body(b) if x.strip()), "") for i, _, b in secs}
             # the same heading may head several questions (one role, one minute): the start of the question tells them apart / 같은 제목이 여럿일 수 있어 질문 첫 줄로 가른다
@@ -4165,6 +4166,9 @@ def question_answer(session, answers):
         msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 기다리는 중 · {w}", f"{n}: waiting · {w}") for n, w, _ in waits)
     if left:
         msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 못 보냄 · {w}", f"{n}: not sent · {w}") for n, w, _ in left)
+    if not sent or not (ok or waits):
+        die(msg)
+    print(msg)
     # which roles got it, which wait and why, which failed: the page marks each answer by its role, not all alike
     # 어느 역할이 받았나, 누가 왜 기다리나, 누가 실패했나: 페이지는 답마다 그 역할대로 표시한다
     return {"say": msg, "held": {rid: why for _, why, rid in waits}, "failed": {rid: why for _, why, rid in left}}
