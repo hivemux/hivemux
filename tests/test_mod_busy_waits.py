@@ -79,6 +79,16 @@ class CardBadge(unittest.TestCase):
             os.unlink(os.path.join(box, "7.do"))              # taken: no longer waiting
             self.assertEqual(m.mod_hold("%7"), "")
 
+    def test_dialog_is_a_wait_and_the_card_follows_the_server(self):
+        # QA 12-21 (0b2335d): a permission dialog read as a draft; the POST reply's held was ignored; Send again double click undid itself
+        root = os.path.dirname(HERE)
+        py = open(os.path.join(root, "bin", "hivemux-team"), encoding="utf-8").read()
+        body = py[py.index("def question_answer"):py.index("HOLD_KO = ")]
+        self.assertIn('in ("wait", "run", "test")', body)
+        html = open(os.path.join(root, "share", "office", "team.html"), encoding="utf-8").read()
+        for n in ("(r.held || {})[rid]", "s.hold", "Date.now() - s.at < 800", "(qRole(team(), x.q) || {}).hold"):
+            self.assertIn(n, html)
+
     def test_card_shows_waiting_and_unsent_reason(self):
         html = open(os.path.join(os.path.dirname(HERE), "share", "office", "team.html"), encoding="utf-8").read()
         for n in ("기다리는 중 · ", "(qRole(t, q) || {}).hold", "s.why = no ? (r.ok ? fail[rid]", "const held = s.q && ((qRole(t, s.q) || {}).hold)"):

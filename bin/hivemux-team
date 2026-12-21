@@ -4282,7 +4282,10 @@ def question_answer(session, answers):
         done = {}
         for who, items in groups.values():
             pane = live.get(who["id"])
-            if not pane or not prompt_free(pane):
+            # a dialog or a working Claude is a wait (the inbox types when it ends), only a real draft keeps the question open
+            # 대화창이나 작업 중은 기다림 (끝나면 받은편지함이 친다). 진짜 쓰던 글만 질문을 열어 둔다
+            busy = pane and tmux("show", "-pqv", "-t", pane, "@claude_state").strip() in ("wait", "run", "test")
+            if not pane or not (prompt_free(pane) or busy):
                 left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed") if not pane
                              else tr("쓰던 글이 있어 기다림", "text in its prompt box"), who["id"]))
                 continue

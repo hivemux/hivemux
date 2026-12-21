@@ -1637,7 +1637,7 @@ function sendLine(t, q, s) {
   if (!s) return '';
   if (s.st === 'ready') return tr('보내기 5초 · 되돌리기 가능', 'Sends in 5 s · can be undone');
   if (s.st === 'sending') return tr('보내는 중', 'Sending');
-  const hold = q && (qRole(t, q) || {}).hold;    // still in the mod's file: waiting, not failed / mod 파일에서 기다리는 중: 실패가 아니다
+  const hold = q && ((qRole(t, q) || {}).hold || (Date.now() - s.at < 8000 && s.hold));    // still in the mod's file: waiting, not failed / mod 파일에서 기다리는 중: 실패가 아니다
   if (s.st === 'sent' && hold) return tr(`${who}: 기다리는 중 · ${holdWhy(hold, true)}`, `${who}: waiting · ${holdWhy(hold, false)}`);
   if (s.st === 'sent') return Date.now() - s.at > STUCK_MS ? tr('아직 처리 안 됨 · 역할이 쉬는 중일 수 있습니다', 'Not handled yet · the role may be resting') : tr(`${who}에게 전달됨 · 처리 기다림`, `Delivered to ${who} · waiting for it to be handled`);
   if (s.st === 'done') return tr('✓ 처리됨', '✓ Handled');
@@ -1718,7 +1718,7 @@ function turnAll() {
 // narrow screens: this project only, every item a card of its own one under another (TA8, lead 12-19) / 좁은 화면: 이 프로젝트만, 항목마다 카드를 세로로
 const NARROW = matchMedia('(max-width: 767px)');
 NARROW.addEventListener('change', () => { S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team()); });
-const itemKey = x => x.id + (x.q ? x.q.head + '~' + ((S.sends[qKey(x.q)] || {}).st || '') + (x.gone ? 'g' : '') + (qChecking(x.q) ? 'c' : '') + (x.q.checked || '') + (x.q.updated || '') : x.pq ? x.pq.body.length : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
+const itemKey = x => x.id + (x.q ? x.q.head + '~' + ((S.sends[qKey(x.q)] || {}).st || '') + ((qRole(team(), x.q) || {}).hold || '') + (x.gone ? 'g' : '') + (qChecking(x.q) ? 'c' : '') + (x.q.checked || '') + (x.q.updated || '') : x.pq ? x.pq.body.length : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
 // at narrow the card last tapped, focused or typed in is the viewed one: a handled or withdrawn card stays (with its reason) until another is touched
 // 좁은 화면: 마지막으로 누르거나 입력한 카드가 보던 카드. 처리되거나 거두어진 카드는 다른 카드를 누를 때까지 이유와 함께 남는다
 function narrowView(e) {
@@ -2106,7 +2106,7 @@ async function flushSends(all) {
     g.list.forEach(([k]) => {
       const s = S.sends[k]; if (!s) return;
       const rid = (qRole(tm, s.q) || {}).id, no = !r.ok || (rid in fail);
-      s.st = no ? 'failed' : 'sent'; s.why = no ? (r.ok ? fail[rid] : (r.say || '')) : ''; s.at = Date.now();
+      s.st = no ? 'failed' : 'sent'; s.why = no ? (r.ok ? fail[rid] : (r.say || '')) : ''; s.at = Date.now(); s.hold = no ? '' : ((r.held || {})[rid] || '');
       if (!no) { delete S.picks[k]; delete S.drafts[k]; } else bad = true;
     });
     if (bad) toast(r.say || tr('보내지 못했습니다. 초안은 그대로 있습니다', 'Could not send. Your draft is still there.'));
@@ -2115,7 +2115,7 @@ async function flushSends(all) {
   load();
 }
 function undoSend(k) {
-  const s = S.sends[k]; if (!s || s.st !== 'ready') return;
+  const s = S.sends[k]; if (!s || s.st !== 'ready') return; if (Date.now() - s.at < 800) return;   // a double click on Send again must not undo itself / 다시 보내기 두 번 눌러도 취소되지 않게
   clearTimeout(s.h); delete S.sends[k]; S.bqKey = null; turnLive(team());
   toast(tr('보내기를 취소했습니다', 'Send cancelled.'));
 }
