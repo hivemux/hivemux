@@ -173,6 +173,17 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", f.name)
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_s3_injected_block_and_prompt_in_one_row(self):
+        folder, ib, (a, b) = self.two()
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        rows = [{"message": {"role": "user", "content": [{"type": "text", "text": f"<system-reminder>notes [m{b}]</system-reminder>"},
+                                                         {"type": "text", "text": f"[m{a}] from lead: do x"}]}},
+                {"message": {"role": "assistant", "content": [{"type": "text", "text": "Done: it is in"}]}}]
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        f.close()
+        team.inbox_turn_end("s", folder, "dev", f.name)
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
     def test_n_l2_done_naming_the_wake_itself_closes_what_it_listed(self):
         folder, ib, (a, b) = self.two()
         w = self.woken(ib, [a])
