@@ -114,7 +114,7 @@ def settings():
         early_row("early-5h", tr("미리 넘어가기 · 5시간", "Move early · 5 hours")),
         ("name", tr("이 컴퓨터 이름", "This computer's name"), [(nick, nick or own_name())], 0),
         # hivemux's own updates (bin/hivemux-update): tell me (the sidebar's bottom line, the office), on its own, or never
-        # hivemux 자체 업데이트 (bin/hivemux-update): 알려 주기 (사이드바 아랫줄, 사무실), 알아서, 안 함
+        # hivemux 자체 업데이트 (bin/hivemux-update): 알려 주기 (사이드바 아랫줄, 본부), 알아서, 안 함
         ("update", tr("hivemux 업데이트", "hivemux updates"), [("notify", tr("새 버전 알림", "tell me")),
                                                            ("auto", tr("자동으로", "automatic")),
                                                            ("off", tr("확인 안 함", "never check"))],

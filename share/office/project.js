@@ -2,7 +2,7 @@
 // one, followed by the others. Kept in the pages' shared storage (localStorage 'hm-project': {name, ssh}); a page that
 // is open in another tab or window hears the change (storage event) and follows. ssh is the connected computer the
 // project lives on, "" for this one.
-// 사람이 일하는 프로젝트. 모든 사무실 페이지 (팀, 문서, 확장의 페이지) 에 하나의 선택: 한 곳에서 고르면 다른 곳이 따른다.
+// 사람이 일하는 프로젝트. 모든 본부 페이지 (팀, 문서, 확장의 페이지) 에 하나의 선택: 한 곳에서 고르면 다른 곳이 따른다.
 // 페이지들이 함께 쓰는 저장소 (localStorage 'hm-project': {name, ssh}) 에 두고, 다른 탭이나 창에 열린 페이지는 바뀜
 // (storage 이벤트) 을 듣고 따른다. ssh 는 프로젝트가 있는 붙어 있는 컴퓨터, 이 컴퓨터면 "".
 'use strict';
@@ -147,7 +147,7 @@
   };
   // where the office sends this window (bin/hivemux-office take_nav, d = its answer): d.nav a path, or d.home from the office button
   // on this computer's own screen, which takes a page about another computer (away) to this one's building and leaves the rest.
-  // True when it goes. / 사무실이 이 창을 보내는 곳: d.nav 경로, 또는 이 컴퓨터 화면의 사무실 버튼이 보낸 d.home: 다른 컴퓨터를 보는 페이지만 이 컴퓨터 건물로
+  // True when it goes. / 본부이 이 창을 보내는 곳: d.nav 경로, 또는 이 컴퓨터 화면의 본부 버튼이 보낸 d.home: 다른 컴퓨터를 보는 페이지만 이 컴퓨터 건물로
   const follow = (d, away = !!get().ssh) => {
     const to = d && d.home ? (away ? '/' : '') : (d && d.nav) || '';
     if (!to || to === location.pathname + location.search) return false;

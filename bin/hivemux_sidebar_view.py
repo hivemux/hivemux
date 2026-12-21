@@ -874,12 +874,12 @@ def render(items, current, w, h, cur_sess="", sessions=(), homes=(), menu=True):
     # 사이드바가 좁으면 말을 줄이고, 그래도 좁으면 뺀다
     hd = L().put("  Claude", C["text"], bold=True).put(f"  {len(items)}", C["text3"])
     global OFFICE_BTN
-    btn, OFFICE_BTN = (tr(" 여는 중… ", " opening… ") if time.time() < OPENING_UNTIL else tr(" 사무실 ", " office ")), None
+    btn, OFFICE_BTN = (tr(" 여는 중… ", " opening… ") if time.time() < OPENING_UNTIL else tr(" 본부 ", " HQ ")), None
     x0 = w - 2 - width(btn)
     n_done = sum(1 for p in items if p["@claude_state"] == "done")
     counts = [(n, st) for n, st in ((n_wait, "wait"), (n_run, "run"), (n_shell, "shell"), (n_done, "done")) if n]
     # narrowest: the marks against their counts, and if that does not fit beside the office button, no button
-    # (it is in the right-click menu too) / 가장 좁으면 기호에 수를 붙이고, 그래도 사무실 버튼 옆에 안 들어가면
+    # (it is in the right-click menu too) / 가장 좁으면 기호에 수를 붙이고, 그래도 본부 버튼 옆에 안 들어가면
     # 버튼을 뺀다 (오른쪽 클릭 메뉴에도 있다)
     forms = [({"wait": tr("입력 필요", "need input"), "run": tr("작업 중", "running"), "shell": tr("셸 기다림", "on shells"), "done": tr("완료", "done")}, "   ", " "),
              ({"wait": tr("기다림", "wait"), "run": tr("작업", "run"), "shell": tr("셸", "shell"), "done": tr("완료", "done")}, "  ", " "),

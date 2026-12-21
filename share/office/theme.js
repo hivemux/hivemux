@@ -3,9 +3,9 @@
 // open ones too. Loaded first in each page's head, so nothing is drawn in the other colours. The office's settings
 // panel has the choice; the other pages get a small button in their top bar that goes round auto, light and dark.
 // An extension's page is told which in its message (dark).
-// 사무실 색. 모든 사무실 페이지에 하나: Mac 따라 (auto), 밝게, 어둡게. 페이지들이 함께 쓰는 설정 (localStorage
+// 본부 색. 모든 본부 페이지에 하나: Mac 따라 (auto), 밝게, 어둡게. 페이지들이 함께 쓰는 설정 (localStorage
 // 'office-settings' 의 theme) 에 두어, 바꾸면 열린 페이지까지 모두 바로 따른다. 페이지 head 에서 맨 먼저 읽어 다른
-// 색으로 그려지는 일이 없다. 사무실 설정판에 고르는 곳이 있고, 다른 페이지는 위 막대에 Mac 따라, 밝게, 어둡게를
+// 색으로 그려지는 일이 없다. 본부 설정판에 고르는 곳이 있고, 다른 페이지는 위 막대에 Mac 따라, 밝게, 어둡게를
 // 돌아가며 고르는 작은 단추가 생긴다. 확장의 페이지는 메시지 (dark) 로 전해 받는다.
 'use strict';
 (() => {
@@ -53,10 +53,10 @@
   globalThis.hmTheme = { get, set, dark, skin, setSkin, SKINS };
   { const q = new URLSearchParams(location.search).get('skin'); if (SKINS.includes(q) && q !== skin()) setSkin(q); }   // ?skin=g, to look at one / 하나 보려고
   apply();
-  addEventListener('storage', e => { if (e.key === KEY) apply(); });   // another office page changed it / 다른 사무실 페이지가 바꿨다
+  addEventListener('storage', e => { if (e.key === KEY) apply(); });   // another office page changed it / 다른 본부 페이지가 바꿨다
   mq.addEventListener('change', apply);
   // the button, in a top bar that does not have the choice elsewhere (data-theme-here: the office's own settings)
-  // 단추. 다른 곳에 고르는 곳이 없는 위 막대에 (data-theme-here: 사무실은 자기 설정판에 있다)
+  // 단추. 다른 곳에 고르는 곳이 없는 위 막대에 (data-theme-here: 본부은 자기 설정판에 있다)
   document.addEventListener('DOMContentLoaded', () => {
     const bar = document.querySelector('header.top');
     if (!bar || bar.hasAttribute('data-theme-here')) return;

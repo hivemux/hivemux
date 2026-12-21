@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The bee office: every Claude session as a bee in a small office, in a window of its own.
-벌 사무실: Claude 세션마다 벌 한 마리가 작은 사무실에서 일하는 모습을 별도 창으로 보여 준다.
+벌 사무실: Claude 세션마다 벌 한 마리가 작은 본부에서 일하는 모습을 별도 창으로 보여 준다.
 
   hivemux-office                 open the window (starts the server below if needed)
                                창 열기 (필요하면 아래 서버를 띄운다)
@@ -68,7 +68,7 @@ OFFICE_DIR = os.environ.get("HIVEMUX_OFFICE_DIR") or os.path.join(DATA, "office"
 PORT_FILE = os.path.join(OFFICE_DIR, "port" + (f"-{os.environ['HIVEMUX_OFFICE_PORT']}" if os.environ.get("HIVEMUX_OFFICE_PORT") else ""))
 # the server's secret (0600, kept across restarts so an open page keeps working): the office's pages get it as a
 # cookie, this script's own requests send it as a header; a request without it, or from another origin, may not
-# act / 서버의 비밀 (0600, 다시 시작해도 그대로라 열린 페이지가 계속 된다): 사무실 페이지는 쿠키로, 이 스크립트의
+# act / 서버의 비밀 (0600, 다시 시작해도 그대로라 열린 페이지가 계속 된다): 본부 페이지는 쿠키로, 이 스크립트의
 # 요청은 헤더로 보낸다. 그것이 없거나 다른 출처에서 온 요청은 아무것도 시키지 못한다
 SECRET_FILE = os.path.join(OFFICE_DIR, "secret")
 # this copy's version: a page made by an older server reloads itself once it sees another (after hivemux update)
@@ -158,7 +158,7 @@ PATH = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH"
 # The one its tmux runs first (@hivemux-bin, share/hivemux.tmux): a Mac running hivemux from git with an old Homebrew
 # copy beside it answered with the old copy (no remote teams, old office data)
 # 그 tmux 가 쓰는 것 (@hivemux-bin, share/hivemux.tmux) 먼저: git 으로 hivemux 를 돌리면서 예전 Homebrew 사본이
-# 남은 Mac 은 그 예전 사본이 답했다 (원격 팀 없음, 예전 사무실 자료)
+# 남은 Mac 은 그 예전 사본이 답했다 (원격 팀 없음, 예전 본부 자료)
 REMOTE = ('for p in ${HIVEMUX_OFFICE:-} "$(PATH=/opt/homebrew/bin:/usr/local/bin:$PATH tmux show -gqv @hivemux-bin 2>/dev/null)/hivemux-office" /opt/homebrew/bin/hivemux-office /usr/local/bin/hivemux-office "$HOME/.local/share/hivemux/src/bin/hivemux-office"; '
           'do [ -x "$p" ] && exec "$p" %s; done; echo \'{"missing": true}\'')
 
@@ -350,7 +350,7 @@ def snapshot():
             # 직접 붙인 이름 (hivemux 이름 바꾸기, 또는 Claude 의 /rename). Claude 가 지은 제목은 아니다
             "label": p["@claude_name"] or p["@claude_title"],
             # a team role: its role, team, place in the flow and diet line (the office seats a team together)
-            # 팀 역할: 역할, 팀, 흐름 순서, 다이어트 기준 (사무실은 팀을 모아 앉힌다)
+            # 팀 역할: 역할, 팀, 흐름 순서, 다이어트 기준 (본부은 팀을 모아 앉힌다)
             **team_of(p),
             "state": "test" if p["pane_id"] in testing else look(p), "at": int(p["@claude_state_at"]) if p["@claude_state_at"].isdigit() else 0,
             "agents": int(p["@claude_agents"]) if p["@claude_agents"].isdigit() else 0,
@@ -563,7 +563,7 @@ class Weather(threading.Thread):
         os.replace(tmp, WEATHER_FILE)
 
 
-# ── answering from the office / 사무실에서 답하기 ──────────────────────────────
+# ── answering from the office / 본부에서 답하기 ──────────────────────────────
 
 RS = "\t"     # (bin/hivemux-hook) not \x1e: splitlines() breaks there / \x1e 은 안 된다: splitlines() 가 나눈다
 OPTION_RE = re.compile(r"^\s*(❯\s*)?(\d{1,2})\.\s+(?:\[([ ✔✓x×])\]\s*)?(.*\S)\s*$")
@@ -885,8 +885,8 @@ class Extensions(threading.Thread):
     """What installed extensions show in the office (bin/hivemux_ext.py: offices): asked every 4 s, but only while a
     page wants it (/state, an extension's page, the nav) so a closed office costs nothing; one that keeps failing
     (an older version that does not know "office") is asked again only after 10 minutes
-    설치된 확장이 사무실에 보이는 것 (bin/hivemux_ext.py: offices). 4초마다 묻되, 페이지가 원할 때만 (/state, 확장의
-    페이지, 메뉴): 닫힌 사무실은 아무것도 들지 않는다. 계속 실패하는 것 ("office" 를 모르는 예전 버전) 은 10분 뒤에 다시 묻는다"""
+    설치된 확장이 본부에 보이는 것 (bin/hivemux_ext.py: offices). 4초마다 묻되, 페이지가 원할 때만 (/state, 확장의
+    페이지, 메뉴): 닫힌 본부은 아무것도 들지 않는다. 계속 실패하는 것 ("office" 를 모르는 예전 버전) 은 10분 뒤에 다시 묻는다"""
     EVERY, WANTED, LIST, REST = 4.0, 12.0, 60.0, 600.0
 
     def __init__(self):
@@ -986,9 +986,9 @@ def with_design(body):
     --fg, --muted, --run ...), light and dark, and the base of its parts (text size, titles, cards, buttons). Added at the end of
     <head>, so it wins over the page's own tokens; a page that keeps its own look in other names is not touched. The frame has no
     network: it could not link the office's stylesheet
-    확장의 페이지에 사무실의 디자인을 넣는다: 색 (페이지들이 쓰는 같은 변수 이름: --bg, --panel, --line, --fg, --muted, --run ...) 의 밝은/어두운 판,
+    확장의 페이지에 본부의 디자인을 넣는다: 색 (페이지들이 쓰는 같은 변수 이름: --bg, --panel, --line, --fg, --muted, --run ...) 의 밝은/어두운 판,
     그리고 부품의 바탕 (글자 크기, 제목, 카드, 단추). <head> 끝에 더해서 페이지 자신의 토큰을 이긴다. 다른 이름으로 자기 모양을 지키는 페이지는 건드리지
-    않는다. 프레임은 네트워크가 없어 사무실의 스타일시트를 걸 수 없다"""
+    않는다. 프레임은 네트워크가 없어 본부의 스타일시트를 걸 수 없다"""
     try:
         with open(os.path.join(SHARE, "design.css"), encoding="utf-8") as f:
             css = f.read()
@@ -1048,7 +1048,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Asked by the office's own pages or by this script, so it may act (answer, ssh, shift, …). Another site's
         page, or a page Claude made that this server shows (sandboxed: Origin null, Sec-Fetch-Site cross-site), may
         not, not even with an <img> or a form. A browser sends Origin / Sec-Fetch-Site; one too old for either
-        sends the cookie (SameSite=Strict), and this script the header / 사무실 자신의 페이지나 이 스크립트가 물었다:
+        sends the cookie (SameSite=Strict), and this script the header / 본부 자신의 페이지나 이 스크립트가 물었다:
         무언가 시켜도 된다 (답, ssh, 출퇴근 …). 다른 사이트의 페이지나, 이 서버가 보여 주는 Claude 가 만든 페이지
         (샌드박스: Origin null, Sec-Fetch-Site cross-site) 는 <img> 나 폼으로도 안 된다. 브라우저는 Origin /
         Sec-Fetch-Site 를 보낸다. 둘 다 없는 오래된 브라우저는 쿠키 (SameSite=Strict), 이 스크립트는 헤더를 보낸다"""
@@ -1070,7 +1070,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return bool(Handler.secret) and hmac.compare_digest(given.encode(), Handler.secret.encode())
 
     def page_asked(self):
-        """A page asked: the office is in use, and this page is open / 페이지가 물었다: 사무실이 쓰이고 있고, 이 페이지가 열려 있다"""
+        """A page asked: the office is in use, and this page is open / 페이지가 물었다: 본부이 쓰이고 있고, 이 페이지가 열려 있다"""
         now = Handler.last = time.monotonic()
         Handler.pages[self.headers.get("X-Hivemux-Page") or "?"] = now
         for k in [k for k, t in Handler.pages.items() if now - t > 3600]:
@@ -1099,14 +1099,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             Handler.exts.want()
             local = snapshot()
             # what extensions show beside the building, for this Mac's office only
-            # 확장이 건물 옆에 보이는 것. 이 Mac 의 사무실에만
+            # 확장이 건물 옆에 보이는 것. 이 Mac 의 본부에만
             local["ext"] = merged_ext(Handler.exts.state(), Handler.remotes)
             return self.send(200, json.dumps({"lang": local["lang"], "offices": [local] + Handler.remotes.list(), **take_nav(),
                                               "weather": Handler.weather.state(), "weatherPlace": place_setting(),
                                               "version": VERSION, "update": update_info()}))
         # extensions' pages: an entry each in the nav (share/office/ext.js), the office's frame round it
         # (share/office/ext.html), its data, and its own file inside the frame, sandboxed
-        # 확장의 페이지: 메뉴에 하나씩 (share/office/ext.js), 그것을 두른 사무실의 틀 (share/office/ext.html), 그 자료,
+        # 확장의 페이지: 메뉴에 하나씩 (share/office/ext.js), 그것을 두른 본부의 틀 (share/office/ext.html), 그 자료,
         # 그리고 틀 안의 자기 파일. 샌드박스
         if path == "/ext/list":
             Handler.exts.want(wait=2.5)
@@ -1123,7 +1123,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   "project": {"name": q.get("project", ""), "folder": ""}}, ensure_ascii=False))
             Handler.exts.want(wait=2.5)
             o = Handler.exts.page(m.group(1))
-            proj = q.get("project", "")      # the project picked in the office, and where it is on this computer / 사무실에서 고른 프로젝트와 이 컴퓨터에서의 자리
+            proj = q.get("project", "")      # the project picked in the office, and where it is on this computer / 본부에서 고른 프로젝트와 이 컴퓨터에서의 자리
             folder = "" if (q.get("ssh") or not proj) else teams.folders().get(proj, "")
             return self.send(200, json.dumps({"lang": lang(), "ok": bool(o and o["page"]), "label": o["label"] if o else "",
                                               "data": o["data"] if o else None, "project": {"name": proj, "folder": folder}}, ensure_ascii=False))
@@ -1149,7 +1149,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, "{}")
             body = with_design(body)
             # no origin of its own, nothing fetched from anywhere, framed only by the office
-            # 자기 출처 없음, 어디서도 아무것도 받아 오지 않음, 사무실만 이것을 프레임에 넣는다
+            # 자기 출처 없음, 어디서도 아무것도 받아 오지 않음, 본부만 이것을 프레임에 넣는다
             return self.send(200, body, "text/html; charset=utf-8", [("Content-Security-Policy",
                              "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                              f"img-src data:; font-src data:; frame-ancestors http://127.0.0.1:{port} http://localhost:{port}")])
@@ -1236,7 +1236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ok, text = team_call(teams.final_prompt, q.get("project", ""), q.get("role", ""))
             return self.send(200, json.dumps({"ok": ok, "text": text if ok else ""}, ensure_ascii=False))
         # the office is the 3D building (building.html); the old addresses of the drawn office, gone, open it too
-        # 사무실은 3D 건물 (building.html). 없어진 예전 그린 사무실의 주소도 이것을 연다
+        # 본부은 3D 건물 (building.html). 없어진 예전 그린 본부의 주소도 이것을 연다
         # /report (old links) is the team page, which opens on its Report tab / /report (예전 링크) 는 팀 화면. 리포트 탭으로 열린다
         page = "ext.html" if EXT_PAGE.fullmatch(path) else {"/": "building.html", "/classic": "building.html", "/index.html": "building.html", "/2d": "building.html", "/team": "team.html", "/report": "team.html", "/artifacts": "artifacts.html",
                 "/building": "building.html"}.get(path)
@@ -1247,11 +1247,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, f.read(), "text/html; charset=utf-8",
                                  [("Set-Cookie", f"hivemux-office-{port}={Handler.secret}; Path=/; HttpOnly; SameSite=Strict"),
                                   ("Content-Security-Policy", "frame-ancestors 'none'"), ("X-Frame-Options", "DENY")])
-        # the office as a building / 건물로 본 사무실
-        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js", "/project.js", "/shell.js", "/scale.js"):   # the 2D office's bees, the languages too / 2D 사무실의 벌, 언어도
+        # the office as a building / 건물로 본 본부
+        if path in ("/building.js", "/bees2d.js", "/i18n.js", "/ext.js", "/theme.js", "/project.js", "/shell.js", "/scale.js"):   # the 2D office's bees, the languages too / 2D 본부의 벌, 언어도
             with open(os.path.join(SHARE, path[1:]), "rb") as f:
                 return self.send(200, f.read(), "text/javascript; charset=utf-8")
-        if path.startswith("/vendor/"):    # three.js for the 3D office, served from share/office/vendor / 3D 사무실용 three.js
+        if path.startswith("/vendor/"):    # three.js for the 3D office, served from share/office/vendor / 3D 본부용 three.js
             rel = os.path.normpath(path[len("/vendor/"):])
             full = os.path.join(SHARE, "vendor", rel)
             if rel.startswith("..") or not rel.endswith(".js") or not os.path.isfile(full):
@@ -1275,7 +1275,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(404, "{}")
 
     def do_POST(self):
-        # only the office's own pages and this script may ask (trusted()) / 사무실 자신의 페이지와 이 스크립트만 (trusted())
+        # only the office's own pages and this script may ask (trusted()) / 본부 자신의 페이지와 이 스크립트만 (trusted())
         if not self.local() or not self.trusted():
             return self.send(403, "{}")
         if self.path not in ("/goto", "/shift", "/answer", "/nav", "/bye", "/settings", "/update", "/artifacts/open", "/artifacts/prompt", "/artifacts/page", "/project/menu", "/project/menu-run") and not self.path.startswith("/team/") and not EXT_ACT.fullmatch(self.path.partition("?")[0]):
@@ -1321,7 +1321,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             Handler.weather.wake.set()
             return self.send(200, json.dumps({"ok": True}))
         if self.path == "/update":      # the office's update button: bin/hivemux-update, which restarts this server
-            # 사무실의 업데이트 버튼: bin/hivemux-update. 이 서버도 다시 시작한다
+            # 본부의 업데이트 버튼: bin/hivemux-update. 이 서버도 다시 시작한다
             if not update_info():
                 return self.send(200, json.dumps({"ok": False}))
             subprocess.Popen([os.path.join(HERE, "hivemux-update"), "--bg"], start_new_session=True,
@@ -1346,7 +1346,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pane, ssh = str(req.get("pane", "")), req.get("ssh")
         if not pane.startswith("%"):
             return self.send(400, "{}")
-        if self.path == "/answer":  # an option chosen in the office / 사무실에서 고른 선택지
+        if self.path == "/answer":  # an option chosen in the office / 본부에서 고른 선택지
             ans = {k: req.get(k) for k in ("n", "label", "text", "key")}
             if ssh:
                 sock = next((s for h, s in connections() if h == ssh), None)
@@ -1373,7 +1373,7 @@ def query(path):
 def take_nav():
     """{"nav": a page the window should go to, "home": true from this computer's office button (share/office/project.js
     follow)}, once (asked in the last 10 s). home is a field of its own: a page from before it took any nav as a path
-    {"nav": 창이 갈 페이지, "home": 이 컴퓨터 사무실 버튼이면 true}, 한 번만 (10초 안에 요청된 것). home 은 따로: 그 전 페이지는 nav 를 경로로 갔다"""
+    {"nav": 창이 갈 페이지, "home": 이 컴퓨터 본부 버튼이면 true}, 한 번만 (10초 안에 요청된 것). home 은 따로: 그 전 페이지는 nav 를 경로로 갔다"""
     nav, Handler.nav = Handler.nav, None
     p = nav[0] if nav and time.time() - nav[1] < 10 else None
     return {"nav": None, "home": True} if p == "home" else {"nav": p}
@@ -1401,7 +1401,7 @@ _TEAMS = {}
 
 def team_of(p):
     """A team role's look in the office, from its project's team (read again every 10 s)
-    사무실에서의 팀 역할 모습. 프로젝트의 팀에서 (10초마다 다시 읽는다)"""
+    본부에서의 팀 역할 모습. 프로젝트의 팀에서 (10초마다 다시 읽는다)"""
     rid, sess = p.get("@hivemux-role", ""), p["session_name"]
     if not rid:
         return {}
@@ -1754,7 +1754,7 @@ def team_post(action, req):
 
 def mac_id(s=None):
     """Who this computer's office is, from its secret (made before a server answers): another Mac's server forwarded
-    here by hivemux-ports answers with its own / 이 컴퓨터 사무실의 표, 비밀에서: hivemux-ports 로 이어진 다른 Mac 서버는 제 것을 답한다"""
+    here by hivemux-ports answers with its own / 이 컴퓨터 본부의 표, 비밀에서: hivemux-ports 로 이어진 다른 Mac 서버는 제 것을 답한다"""
     s = secret() if s is None else s
     return hashlib.sha256(("hivemux-office " + s).encode()).hexdigest()[:16] if s else ""
 
@@ -1780,7 +1780,7 @@ def ping(port):
 
 def stop_old(port):
     """Stop the server of another install listening on port; only an office server, not the ssh forwarding another
-    Mac's (an older one answers with no id) / port 에서 듣는 다른 설치본 서버를 끈다. 사무실 서버만, 다른 Mac 것을 잇는 ssh 는 아니다"""
+    Mac's (an older one answers with no id) / port 에서 듣는 다른 설치본 서버를 끈다. 본부 서버만, 다른 Mac 것을 잇는 ssh 는 아니다"""
     lsof = shutil.which("lsof") or next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof") if os.path.exists(p)), "")
     try:
         if lsof:
@@ -1879,7 +1879,7 @@ def serve():
 
     # quits once no page has asked for a while, but not while the office window is open: a window that is
     # minimized or hidden stops asking (macOS pauses its page) and expects the server when it comes back
-    # 한동안 묻는 페이지가 없으면 끝난다. 단 사무실 창이 열려 있으면 그대로: 내리거나 가려진 창은 묻지 않다가
+    # 한동안 묻는 페이지가 없으면 끝난다. 단 본부 창이 열려 있으면 그대로: 내리거나 가려진 창은 묻지 않다가
     # (macOS 가 페이지를 멈춘다) 돌아오면 서버가 있기를 기대한다
     def reaper():
         while time.monotonic() - Handler.last < idle_limit() or running_window() or browser_window(srv.server_port):
@@ -2047,7 +2047,7 @@ def reuse_window(port, page, go=True, home=False):
     """An office window is open somewhere (a page asked lately, whatever kind of window and page it shows, or one was
     just started): do not open another; send it to page and bring it forward. True when it took the page; if none
     does within a few seconds (it was closed a moment ago), the caller opens one.
-    사무실 창이 어딘가 열려 있다 (최근에 페이지가 물었다. 어떤 창이든, 어느 페이지든. 또는 방금 띄웠다): 하나 더 열지 않고
+    본부 창이 어딘가 열려 있다 (최근에 페이지가 물었다. 어떤 창이든, 어느 페이지든. 또는 방금 띄웠다): 하나 더 열지 않고
     그 창을 page 로 보내 앞으로 가져온다. 가져갔으면 True. 몇 초 안에 가져가는 것이 없으면 (방금 닫힘) 부르는 쪽이 연다"""
     def alive():
         try:
@@ -2089,7 +2089,7 @@ def reuse_window(port, page, go=True, home=False):
 
 def front_browser(port):
     """Bring the office window of the running Chromium browser forward, also from the Dock or minimized: only the
-    windows showing this server's pages, and no new window. 돌고 있는 Chromium 브라우저의 사무실 창을 앞으로, 내려 둔
+    windows showing this server's pages, and no new window. 돌고 있는 Chromium 브라우저의 본부 창을 앞으로, 내려 둔
     것도: 이 서버의 페이지를 보는 창만, 새 창은 열지 않는다"""
     if sys.platform != "darwin":
         return
@@ -2117,7 +2117,7 @@ def open_window(popup=False, page="/", go=True, home=False):
         pid = int(open(WINDOW_PID).read())
         if APP_NAME in subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout:
             # it goes there at its next poll; the office button (go=False) only brings it forward, on the page it shows
-            # 다음 읽기 때 그리로 간다. 사무실 버튼 (go=False) 은 앞으로만 가져온다, 보던 페이지 그대로
+            # 다음 읽기 때 그리로 간다. 본부 버튼 (go=False) 은 앞으로만 가져온다, 보던 페이지 그대로
             if go or home:
                 post_nav(port, page if go else "home")
             os.kill(pid, signal.SIGUSR1)
@@ -2214,7 +2214,7 @@ def open_there(client, team=None):
     hivemux-paste-<Mac> over the ssh connection it keeps (bin/hivemux-ports) and takes the request from
     @hivemux-office-<Mac>. This Mac's sessions show there next door.
     화면이 붙어 온 Mac 에 창을 열어 달라고 한다: 그 Mac 의 hivemux-ports 가 유지하는 ssh 연결로 채널
-    hivemux-paste-<Mac> 을 기다리다가 @hivemux-office-<Mac> 에서 요청을 가져간다. 이 Mac 의 세션은 거기 옆 사무실에 나온다."""
+    hivemux-paste-<Mac> 을 기다리다가 @hivemux-office-<Mac> 에서 요청을 가져간다. 이 Mac 의 세션은 거기 옆 본부에 나온다."""
     mac = next((l.split(" ", 1)[1] for l in tmux("show", "-gqv", "@hivemux-remote-from").splitlines()
                 if l.split(" ", 1)[0] == client and " " in l), "")
     if not mac and client:          # a screen whose Mac line got lost: name it again, then ask (the office did nothing)
@@ -2230,8 +2230,8 @@ def open_there(client, team=None):
     name = (tmux("show", "-gqv", f"@hivemux-name-{mac}").strip() or mac) if mac else ""
     if seen.isdigit() and time.time() - int(seen) <= 20:
         # "<tag>" opens the office there, "<tag> team <project>" its team page on this computer's project
-        # (an older hivemux there takes it as the office) / "<태그>" 는 거기서 사무실을, "<태그> team <프로젝트>" 는
-        # 이 컴퓨터 프로젝트의 팀 화면을 연다 (거기 hivemux 가 예전 것이면 사무실로 받는다)
+        # (an older hivemux there takes it as the office) / "<태그>" 는 거기서 본부을, "<태그> team <프로젝트>" 는
+        # 이 컴퓨터 프로젝트의 팀 화면을 연다 (거기 hivemux 가 예전 것이면 본부로 받는다)
         opt, tag = f"@hivemux-office-{mac}", str(os.getpid()) + (f" team {team}" if team else "")
         tmux("set", "-g", opt, tag)
         subprocess.run([os.path.join(HERE, "hivemux-wake"), mac])   # see there / 거기 참고
@@ -2273,7 +2273,7 @@ def running_window():
 def ext_path():
     """The PATH of an ssh command has no ~/.local/bin, where extensions are installed (hivemux finds them on PATH): the
     commands the other Mac's office runs over ssh (--ext, --ext-page, --ext-act) add the usual places
-    ssh 로 부른 명령의 PATH 에는 확장이 설치되는 ~/.local/bin 이 없다: 다른 Mac 의 사무실이 ssh 로 부르는 명령은 흔한 자리를 더한다"""
+    ssh 로 부른 명령의 PATH 에는 확장이 설치되는 ~/.local/bin 이 없다: 다른 Mac 의 본부이 ssh 로 부르는 명령은 흔한 자리를 더한다"""
     have = os.environ.get("PATH", "").split(":")
     add = [d for d in (os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.cargo/bin")) if d not in have]
     os.environ["PATH"] = ":".join(have + add)
@@ -2310,13 +2310,13 @@ def main(argv):
     elif argv[:1] == ["--goto"] and len(argv) >= 2:
         frm = argv[3] if argv[2:3] == ["--from"] and len(argv) >= 4 else None
         sys.exit(0 if goto(argv[1], frm) else 1)
-    elif argv[:1] == ["--answer"] and len(argv) == 3:   # the other Mac's office answers here / 상대 Mac 의 사무실이 여기 답한다
+    elif argv[:1] == ["--answer"] and len(argv) == 3:   # the other Mac's office answers here / 상대 Mac 의 본부이 여기 답한다
         try:
             ans = json.loads(argv[2])
         except ValueError:
             sys.exit(2)
         sys.exit(0 if argv[1].startswith("%") and isinstance(ans, dict) and answer(argv[1], ans) else 1)
-    elif argv[:1] == ["--shift"] and argv[1:2] in (["on"], ["off"]):   # the other Mac's office asks / 상대 Mac 의 사무실이 묻는다
+    elif argv[:1] == ["--shift"] and argv[1:2] in (["on"], ["off"]):   # the other Mac's office asks / 상대 Mac 의 본부이 묻는다
         r = subprocess.run([os.path.join(HERE, "hivemux-shift"), argv[1]], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         print(r.stdout.strip()); sys.exit(r.returncode)
     elif argv[:1] == ["serve"]:
@@ -2371,7 +2371,7 @@ def main(argv):
             start_server()
     elif argv[:1] == ["--build"]:
         sys.exit(0 if build() else 1)
-    elif argv[:1] == ["--from"]:     # the other computer's office button, via hivemux-ports: its pages stay / 상대 컴퓨터의 사무실 버튼: 그 페이지는 그대로
+    elif argv[:1] == ["--from"]:     # the other computer's office button, via hivemux-ports: its pages stay / 상대 컴퓨터의 본부 버튼: 그 페이지는 그대로
         open_window(go=False)
     elif not argv:                   # this computer's own: a page about another computer goes home / 이 컴퓨터의 것: 다른 컴퓨터 페이지는 집으로
         open_window(go=False, home=True)

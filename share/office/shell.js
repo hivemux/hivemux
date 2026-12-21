@@ -287,7 +287,7 @@
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(!box); }
     else if (e.key === '/' && !typing && !box) { e.preventDefault(); palette(true); }
     else if (!typing && !box && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) {
-      // "G" then T / D / O within 1.5 s: go to Team / Docs / Office / "G" 다음 T / D / O (1.5초 안): 팀 / 문서 / 사무실
+      // "G" then T / D / O within 1.5 s: go to Team / Docs / Office / "G" 다음 T / D / O (1.5초 안): 팀 / 문서 / 본부
       const k = e.key.toLowerCase();
       if (gAt && Date.now() - gAt < 1500 && GO[k]) { gAt = 0; e.preventDefault(); location.href = GO[k]; }
       else gAt = k === 'g' ? Date.now() : 0;

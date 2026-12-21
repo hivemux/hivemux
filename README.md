@@ -78,7 +78,7 @@ Everything, by version: [CHANGELOG](CHANGELOG.md) or
   `◉ <account>`. Or have them go on with an API key by themselves until the limit
   resets. A list of every artifact your Claudes published says which account it
   belongs to. See [More than one Claude account](#more-than-one-claude-account).
-- **Why it waits, and answer from the office.** A waiting Claude's line turns
+- **Why it waits, and answer from HQ.** A waiting Claude's line turns
   amber and says under it what it waits for: an approval (with Claude's own
   one-line description of the command, or the file), a plan, a question, or an
   error. A resting one shows how much context the Claude carries (`142K`).
@@ -253,7 +253,7 @@ the work out, and the roles pass what they finish down the flow.
 </p>
 
 The 🐝 button at the top of the sidebar (or `prefix B`, the right-click menu,
-`hivemux office`) opens a window where every Claude session is a bee, each with
+`hivemux hq`; `hivemux office` still works) opens a window where every Claude session is a bee, each with
 a look of its own, at work in a glass office building in 3D:
 
 - **The building.** A lobby with the cafe, the lounge, ping-pong and the honey
@@ -315,7 +315,7 @@ a look of its own, at work in a glass office building in 3D:
 - A bee's name tag shows the name you gave its session (`hivemux` rename or
   Claude's `/rename`); bees with none show the project, numbered `api #1`,
   `api #2` among themselves.
-- The menu at the top, **Office · Team · Docs**, is the same on all three
+- The menu at the top, **HQ · Team · Docs**, is the same on all three
   screens. **Team** opens the team page (see [Teams](#teams)), and **Docs**
   lists the HTML docs and artifacts your Claudes made (see [Docs](#docs)).
 - The bees of computers connected with `hivemux connect` work in the same
@@ -324,15 +324,15 @@ a look of its own, at work in a glass office building in 3D:
   as an app window in Chrome, Chromium, Edge, Brave, Vivaldi or Whale (no tabs
   or address bar), else in the default browser. On a Linux server with no
   desktop, the 🐝 button says to connect from another computer with
-  `hivemux connect`, and the office opens there. If the office server goes away, the page says it is
-  reconnecting and keeps trying; the office window starts the server again.
+  `hivemux connect`, and HQ opens there. If the HQ server goes away, the page says it is
+  reconnecting and keeps trying; the HQ window starts the server again.
 
 <p align="center">
   <img src="docs/office/list-en.jpg" alt="The session list drawer" width="430">
   <img src="docs/office/plan-en.jpg" alt="One floor of the building, seen from above" width="430">
 </p>
 
-### Answering from the office
+### Answering from HQ
 
 A bee waiting for you holds up a big bubble with why: ✋ an approval (the
 command's description Claude wrote, or the file it wants to change), 📋 a
@@ -349,7 +349,7 @@ changed meanwhile.
   <img src="docs/office/shift-en.gif" alt="Clocking out: the bees clap and go home to their flats in the Hive Residence" width="880">
 </p>
 
-The 🌙 **Clock out** button at the top of the office (or right-click on empty
+The 🌙 **Clock out** button at the top of HQ (or right-click on empty
 sidebar space → Clock everyone out…) stops your Claudes for the night, computer
 by computer or all at once. The bees clap, walk out along the path to the Hive
 Residence, fly up to their own flat and go in; the lamp comes on, they watch
@@ -797,7 +797,7 @@ the item is picked, or `window:<command>` to open it in a new window of the proj
 Extensions are asked all at once and get half a second; one that is slower, missing, failing or prints anything
 else adds nothing, and the menu opens as it would without it.
 The office's project picker has the same menu: right-click a project (in the list, or the current one) and the same items
-appear, asked when it opens (there an extension gets one second); a `url:<command>` item prints an address that the office opens in a new tab.
+appear, asked when it opens (there an extension gets one second); a `url:<command>` item prints an address that HQ opens in a new tab.
 
 A mark an extension puts beside a project in the office (`marks`: `{folder, label}`) may also carry the project's repository
 `id`: then it goes to the project whose repository has that id, wherever its folder is (a renamed or moved folder is the same
@@ -807,7 +807,7 @@ id in two different repositories (a copy) marks neither.
 
 An extension can also show itself in the bee office. While an office page is open, hivemux runs
 `hivemux-<name> office` every 4 seconds and takes one JSON object, every key optional: `label` and `page` (an
-HTML file) give the extension an entry next to Office, Team and Docs, where its page opens in a sandboxed frame and
+HTML file) give the extension an entry next to HQ, Team and Docs, where its page opens in a sandboxed frame and
 is handed `data` by `postMessage` (it cannot reach the office's API or the network); `annexes` (`id`, `name`, `on`,
 `load` from 0 to 1, `jobs`, `note`, `floors` 1 or 2) are small offices in the wood behind the building, lit by how
 busy each is; `away` (`pane`,

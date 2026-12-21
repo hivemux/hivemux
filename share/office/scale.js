@@ -1,7 +1,7 @@
 // The size of the text and the parts in the office's reading pages (Team, Docs, an extension's page; not the bee office), one
 // choice for all of them, kept with the other settings (localStorage 'office-settings', key scale) so every page and every open
 // window follows at once. Loaded first in each page's head, so nothing is drawn at the other size.
-// 사무실의 읽는 화면 (팀, 문서, 확장의 페이지. 벌 사무실은 아님) 의 글자와 부품 크기. 모두에 하나의 선택이고, 다른 설정과 함께
+// 본부의 읽는 화면 (팀, 문서, 확장의 페이지. 벌 사무실은 아님) 의 글자와 부품 크기. 모두에 하나의 선택이고, 다른 설정과 함께
 // 둔다 (localStorage 'office-settings' 의 scale). 모든 페이지와 열린 창이 바로 따른다. 페이지 head 에서 맨 먼저 읽어
 // 다른 크기로 그려지는 일이 없다.
 'use strict';

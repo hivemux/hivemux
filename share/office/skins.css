@@ -2,7 +2,7 @@
    the office's token names (share/office/design.css) with its values: colour, corners, type; the parts are built from the
    tokens alone. Chosen in settings (office-settings.skin, share/office/theme.js sets data-skin and data-mode on <html>);
    B is dark only. Values come from the design canvas (docs/design/office-redesign-canvas), no web fonts.
-   사무실 테마 다섯 가지의 값. 부품은 토큰만 쓰므로 테마는 값만 채운다. 설정에서 고르고 (theme.js 가 html 에 data-skin,
+   본부 테마 다섯 가지의 값. 부품은 토큰만 쓰므로 테마는 값만 채운다. 설정에서 고르고 (theme.js 가 html 에 data-skin,
    data-mode 를 둔다), B 는 어두운 쪽만. 값은 디자인 캔버스에서, 웹폰트는 쓰지 않는다. */
 
 html[data-skin="a"][data-mode="light"], html[data-skin="a"] { --bg: #F7F5F0; --panel: #FFFFFF; --soft: #F1EEE6; --soft2: #E7E3D8; --hover: #E7E3D8; --rail-bg: #EFECE3; --line: rgba(27,26,23,.10); --line2: rgba(27,26,23,.10); --edge: rgba(27,26,23,.20); --fg: #1B1A17; --fg2: #4A473F; --muted: #67635A; --accent: #1F5FD6; --focus: #1F5FD6; --run: #1F5FD6; --run-solid: #1F5FD6; --accent-bg: color-mix(in srgb, #1F5FD6 12%, transparent); --run-fg: #1F4FB0; --run-bg: #E8EFFD; --wait: #F2B632; --wait-fg: #7A4F00; --wait-bg: #FFF3D6; --done: #11794F; --done-fg: #0E6B46; --done-bg: #E3F4EC; --alert: #B3321C; --alert-line: color-mix(in srgb, #B3321C 40%, transparent); --over: #B3321C; --honey: #F2B632; --near: #F2B632; --honey-bg: color-mix(in srgb, #F2B632 14%, transparent); --sleep: #5A564D; --sleep-bar: rgba(27,26,23,.20); --code-bg: #1B1A17; --code-fg: #ECEBE4; --btn: #1B1A17; --btn-fg: #FFFFFF; --shade: color-mix(in srgb, #1B1A17 7%, transparent); --pop: 0 24px 60px -12px rgba(27,26,23,.35); --shadow: 0 1px 2px rgba(27,26,23,.06); --r1: 10px; --r2: 14px; --r3: 18px; color-scheme: light; }

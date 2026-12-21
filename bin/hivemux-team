@@ -2158,7 +2158,7 @@ def disband(session):
             for o in ROLE_PANE_OPTS:
                 tmux("set", "-pu", "-t", p["pane"], o)
     # the project's last handoff and kickoff lines (the office shows them) go with the team
-    # 프로젝트의 마지막 전달과 시작 줄 (사무실이 보인다) 도 팀과 함께 뗀다
+    # 프로젝트의 마지막 전달과 시작 줄 (본부이 보인다) 도 팀과 함께 뗀다
     for o in ("@hivemux-handoff", "@hivemux-kickoff"):
         tmux("set", "-u", "-t", f"={session}:", o)
     # what made it a team, and the role -> conversation list, so a new team does not resume these
@@ -2173,7 +2173,7 @@ def disband(session):
 
 
 def rename_team(session, name):
-    """The team's name (the sidebar's group, the office's carpet and board) / 팀 이름 (사이드바 묶음, 사무실 카펫과 보드)"""
+    """The team's name (the sidebar's group, the office's carpet and board) / 팀 이름 (사이드바 묶음, 본부 카펫과 보드)"""
     name = " ".join(str(name).split())[:40]
     if not name:
         die(tr("이름을 적어 주세요", "Write a name"))

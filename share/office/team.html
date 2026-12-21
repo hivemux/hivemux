@@ -652,7 +652,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 <body>
 <header class="top">
   <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
-  <nav class="seg nav" id="nav" aria-label="화면"><a href="/" data-t="사무실|Office">사무실</a><a id="toteam" href="/team" aria-current="page" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
+  <nav class="seg nav" id="nav" aria-label="화면"><a href="/" data-t="본부|HQ">본부</a><a id="toteam" href="/team" aria-current="page" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
   <label class="picker"><span data-t="프로젝트|Project">프로젝트</span><select class="project" id="project"></select></label>
   <span class="grow"></span>
   <span class="chips" id="chips" aria-live="polite"></span>
@@ -709,11 +709,11 @@ const oldTab = t => t === 'progress' ? 'status' : t;   // old links and the reme
 const TABS = ['turn', 'answers', 'status', 'board', 'setup', 'report'];
 const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
-// 프로젝트 없는 /team (사무실의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
+// 프로젝트 없는 /team (본부의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
 let last = {};
 try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-team-last') || '{}')) || {}; } catch (e) { /* private window / 사생활 보호 창 */ }
 // the tab: from the hash (#setup), and /report (old links) opens the report / 탭: 해시에서 (#setup). /report (예전 링크) 는 리포트
-const picked = hmProject.get();   // the project picked on any office page / 어느 사무실 페이지에서든 고른 프로젝트
+const picked = hmProject.get();   // the project picked on any office page / 어느 본부 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(oldTab(location.hash.slice(1))) ? oldTab(location.hash.slice(1)) : TABS.includes(oldTab(last.tab)) ? oldTab(last.tab) : 'status',
   ascope: 'one', apast: false, asel: '', aview: '', aearly: new Set(), afull: new Set(), adraft: {}, aq: '', amore: 20, akey: null,
@@ -782,7 +782,7 @@ const baseW = roles => roles.reduce((a, r) => a + (((PRE() || {})[r.kind] || {})
 const DIETS = [['renew', '노트로 새로 시작', 'Fresh start from notes'], ['compact', '압축', 'Compact'], ['off', '끔', 'Off']];
 const K = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n || 0);
 const DIETING = { pending: ['대기 시 다이어트', 'Diet when idle'], wrap: ['배경 일 마무리 중', 'Wrapping up background work'], notes: ['노트 정리 중', 'Writing notes'], clear: ['새로 시작하는 중', 'Restarting'], compacting: ['압축 중', 'Compacting'], after: ['다이어트 완료', 'Diet complete'] };
-// a role's state in the office's words / 사무실과 같은 말로 쓴 역할 상태
+// a role's state in the office's words / 본부과 같은 말로 쓴 역할 상태
 const STATE = { run: ['일함', 'Working'], wait: ['기다림', 'Waiting'], shell: ['셸 기다림', 'On a shell'], test: ['테스트 기다림', 'On a test'], done: ['끝남', 'Done'], idle: ['쉼', 'Resting'], off: ['꺼짐', 'Off'] };
 const kOf = r => r.running ? (STATE[r.state] ? r.state : 'idle') : 'off';
 // how long a role has been working or waiting (since bin/hivemux-team status); ticks every second

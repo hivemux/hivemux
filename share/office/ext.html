@@ -11,8 +11,8 @@
 /* An installed extension's page (bin/hivemux-office serves it at /x/<name>): the office's top bar and nav, and under
    them the extension's own file in a sandboxed frame (/x/<name>/frame). The frame has no origin, so it cannot use the
    office's API; this page hands it the extension's data (/x/<name>/data) by postMessage when it opens and every 4 s.
-   설치된 확장의 페이지 (bin/hivemux-office 가 /x/<이름> 으로 낸다): 사무실의 위 막대와 메뉴, 그 아래 샌드박스
-   프레임 속 확장의 파일 (/x/<이름>/frame). 프레임은 출처가 없어 사무실 API 를 못 쓴다. 이 페이지가 열릴 때와 4초마다
+   설치된 확장의 페이지 (bin/hivemux-office 가 /x/<이름> 으로 낸다): 본부의 위 막대와 메뉴, 그 아래 샌드박스
+   프레임 속 확장의 파일 (/x/<이름>/frame). 프레임은 출처가 없어 본부 API 를 못 쓴다. 이 페이지가 열릴 때와 4초마다
    확장의 자료 (/x/<이름>/data) 를 postMessage 로 건넨다. */
 :root {
   /* the team page's warm paper (share/office/team.html) / 팀 화면과 같은 따뜻한 종이 */
@@ -59,7 +59,7 @@ select.project:hover { border-color: var(--muted); }
 <body>
 <header class="top">
   <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
-  <nav class="seg nav" aria-label="화면"><a href="/" data-t="사무실|Office">사무실</a><a href="/team" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
+  <nav class="seg nav" aria-label="화면"><a href="/" data-t="본부|HQ">본부</a><a href="/team" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
   <label class="picker"><span data-t="프로젝트|Project">프로젝트</span><select class="project" id="project"></select></label>
 </header>
 <iframe id="frame" sandbox="allow-scripts" title=""></iframe>
@@ -85,7 +85,7 @@ function words() {
 }
 // the frame is handed the data with '*': a sandboxed frame has no origin to name / 샌드박스 프레임은 이름 댈 출처가 없어 '*' 로 건넨다
 // the office's design tokens (share/office/design.css), by name, so the page can draw in the same colours and type
-// 사무실의 디자인 토큰 (share/office/design.css). 이름과 값으로, 페이지가 같은 색과 글자로 그릴 수 있게
+// 본부의 디자인 토큰 (share/office/design.css). 이름과 값으로, 페이지가 같은 색과 글자로 그릴 수 있게
 const TOKENS = ['--bg', '--panel', '--soft', '--soft2', '--hover', '--line', '--line2', '--edge', '--fg', '--fg2', '--muted', '--accent', '--accent-bg', '--run', '--run-fg', '--run-bg',
   '--wait', '--wait-fg', '--wait-bg', '--done', '--done-fg', '--done-bg', '--alert', '--alert-line', '--btn', '--btn-fg', '--code-bg', '--code-fg', '--f-body', '--f-mono', '--r1', '--r2'];
 const tokens = () => { const cs = getComputedStyle(document.documentElement), o = {}; for (const k of TOKENS) o[k] = cs.getPropertyValue(k).trim(); return o; };
@@ -117,7 +117,7 @@ addEventListener('message', async e => {
   frame.contentWindow.postMessage({ type: 'hivemux-result', id: m.id, result }, '*');
   setTimeout(load, 600);
 });
-addEventListener('hm-theme', hand);   // the office's colours changed (share/office/theme.js) / 사무실 색이 바뀌었다
+addEventListener('hm-theme', hand);   // the office's colours changed (share/office/theme.js) / 본부 색이 바뀌었다
 addEventListener('hm-lang', words);
 hmProject.picker($('#project'), load);   // one choice for every page: picked here or elsewhere, load follows / 모든 페이지에 하나의 선택: 여기서든 다른 곳에서든 골라지면 load 가 따른다
 words(); load();

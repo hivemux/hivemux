@@ -117,7 +117,7 @@ def roll(path):
             return
         # alone, from the sidebars, the office and the team together: two that each split the same moved file put
         # a whole year in twice. Under the lock a moved file left over is one whose run was cut short
-        # 혼자 한다 (사이드바, 사무실, 팀이 함께 읽는다): 둘이 같은 옮긴 파일을 각자 나누면 한 해가 두 번 들어갔다. 잠금
+        # 혼자 한다 (사이드바, 본부, 팀이 함께 읽는다): 둘이 같은 옮긴 파일을 각자 나누면 한 해가 두 번 들어갔다. 잠금
         # 안에서 남아 있는 옮긴 파일은 중간에 끊긴 것이다
         with open(path + ".roll-lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

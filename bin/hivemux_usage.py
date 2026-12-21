@@ -179,7 +179,7 @@ def update_all(pause=0.005):
 
 if __name__ == "__main__":
     # `hivemux_usage.py update-all`: bin/hivemux-office runs this in its own process, niced, so the office stays quick
-    # bin/hivemux-office 가 따로, 낮은 우선순위로 돌린다. 사무실이 느려지지 않게
+    # bin/hivemux-office 가 따로, 낮은 우선순위로 돌린다. 본부이 느려지지 않게
     import sys
     if sys.argv[1:] == ["update-all"]:
         update_all()

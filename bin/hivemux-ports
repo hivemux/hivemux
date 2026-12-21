@@ -44,7 +44,7 @@ hivemux open there (bin/hivemux-show; Tab in the open-path popup) sets @hivemux-
 기다리다가, 이 Mac 클립보드의 Finder 에서 복사한 파일 (없으면 이미지) 을 그쪽에 복사하고 경로를 그 칸에 붙여
 넣는다. Claude Code 가 이미지는 [Image #N] 으로 바꾼다.
 이 Mac 에서 붙은 화면의 벌 사무실 버튼(bin/hivemux-office)은 @hivemux-office-<이 Mac> 을 적고 같은 채널을
-깨운다. 그러면 창이 이 Mac 에서 열리고, 상대 Mac 의 세션은 옆 사무실에 나온다.
+깨운다. 그러면 창이 이 Mac 에서 열리고, 상대 Mac 의 세션은 옆 본부에 나온다.
 거기서 hivemux open (bin/hivemux-show, 경로 열기 팝업의 Tab)은 @hivemux-show-<이 Mac> 에 "<번호> <화면>" 과
 경로를 한 줄에 하나씩 적는다: 파일마다 여기 /tmp/hivemux-show-<uid>/ 로 복사해 연다.
 """
@@ -78,7 +78,7 @@ SSH = shlex.split(os.environ.get("HIVEMUX_SSH") or "ssh")
 def posix(script):
     """The script as one ssh command any login shell there passes on to /bin/sh (fish or csh could not read sh, and
     ports, Ctrl+V and the office did nothing): each byte an octal escape inside single quotes (bin/hivemux-connect)
-    거기 어떤 로그인 셸이든 /bin/sh 에 넘기는 ssh 명령 하나로 (fish 나 csh 는 sh 를 읽지 못해 포트, Ctrl+V, 사무실이
+    거기 어떤 로그인 셸이든 /bin/sh 에 넘기는 ssh 명령 하나로 (fish 나 csh 는 sh 를 읽지 못해 포트, Ctrl+V, 본부이
     아무것도 하지 않았다): 바이트마다 8진 이스케이프로 작은따옴표 안에 (bin/hivemux-connect)"""
     return "/bin/sh -c 'eval \"$(printf %b \"" + "".join(f"\\0{b:03o}" for b in script.encode()) + "\")\"'"
 
@@ -462,7 +462,7 @@ class Ports:
     def office(self, req=""):
         """Open the bee office window on this Mac; the other Mac's sessions show next door. "<tag> team <project>"
         opens the team page on that project of the other Mac (sidebar menu Team… there)
-        이 Mac 에서 벌 사무실 창을 연다. 상대 Mac 의 세션은 옆 사무실에 나온다. "<태그> team <프로젝트>" 는
+        이 Mac 에서 벌 사무실 창을 연다. 상대 Mac 의 세션은 옆 본부에 나온다. "<태그> team <프로젝트>" 는
         상대 Mac 그 프로젝트의 팀 화면을 연다 (거기 사이드바 메뉴의 팀…)"""
         parts = req.split(" ", 2)
         team = parts[2] if len(parts) == 3 and parts[1] == "team" else ""

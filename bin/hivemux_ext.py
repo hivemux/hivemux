@@ -21,7 +21,7 @@ LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})/\S*$")
 def _env(here):
     """The environment an extension is asked in: where hivemux's files are, and the screen's language (HIVEMUX_LANG, as the
     office has it) so what it answers (labels, notes) is in the person's language
-    확장에게 묻는 환경: hivemux 파일 위치와 화면 언어 (HIVEMUX_LANG, 사무실이 아는 대로). 답 (이름, 설명) 이 사람의 언어로 나오게"""
+    확장에게 묻는 환경: hivemux 파일 위치와 화면 언어 (HIVEMUX_LANG, 본부이 아는 대로). 답 (이름, 설명) 이 사람의 언어로 나오게"""
     env = dict(os.environ, HIVEMUX_BIN=here)
     if not env.get("HIVEMUX_LANG"):
         try:
@@ -76,10 +76,10 @@ def pages(folder, wait=WAIT):
     return got[:MAX]
 
 
-# ── the office: what installed extensions show there / 사무실: 설치된 확장이 거기 보이는 것 ──────────────────
+# ── the office: what installed extensions show there / 본부: 설치된 확장이 거기 보이는 것 ──────────────────
 # Each hivemux-<name> is asked "hivemux-<name> office" while an office page is open (bin/hivemux-office: Extensions)
 # and answers with one JSON object, every key optional:
-#   label    the name of its page in the office's nav (Office, Team, Docs, ...)
+#   label    the name of its page in the office's nav (HQ, Team, Docs, ...)
 #   page     an HTML file of its own, shown under that nav in a sandboxed frame: its scripts run, but with no origin
 #            (Origin null), so it cannot use the office's API; it is handed {type: "hivemux", data, lang, dark, project: {name, folder}, tokens: {"--bg": ...}} by
 #            postMessage when it opens and whenever the office asks again
@@ -101,17 +101,17 @@ def pages(folder, wait=WAIT):
 # 실패한 호출은 아무것도 바꾸지 않는다: 결과는 무시한다.
 # Every call to an extension has HIVEMUX_LANG (en, ko, ...) in its environment: answer in that language.
 # An extension that is slow, missing, failing or answers something else shows nothing.
-# 각 hivemux-<이름> 에 사무실 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
+# 각 hivemux-<이름> 에 본부 페이지가 열려 있는 동안 "hivemux-<이름> office" 를 묻는다 (bin/hivemux-office: Extensions).
 # 답은 JSON 객체 하나, 키는 모두 없어도 된다:
-#   label    사무실 메뉴 (사무실, 팀, 문서, ...) 에 넣을 자기 페이지의 이름
+#   label    본부 메뉴 (본부, 팀, 문서, ...) 에 넣을 자기 페이지의 이름
 #   page     자기 HTML 파일. 그 메뉴 아래 샌드박스 프레임에 보인다: 스크립트는 돌지만 출처가 없어 (Origin null)
-#            사무실 API 를 못 쓴다. 열릴 때와 사무실이 다시 물을 때마다 postMessage 로 {type: "hivemux", data, lang, dark} 를 받는다
+#            본부 API 를 못 쓴다. 열릴 때와 본부이 다시 물을 때마다 postMessage 로 {type: "hivemux", data, lang, dark} 를 받는다
 #   data     무엇이든. 그대로 페이지에 건넨다
 # 페이지는 스스로 아무것도 부를 수 없다 (출처 없음, 네트워크 없음). 무언가 하려면 (받은함의 질문에 답하기, 설정 바꾸기)
-# {type: "hivemux-act", id, req: {...}} 를 사무실에 보낸다. 사무실은 `hivemux-<이름> act` 를 돌려 req 를 JSON 객체 하나로
+# {type: "hivemux-act", id, req: {...}} 를 본부에 보낸다. 본부은 `hivemux-<이름> act` 를 돌려 req 를 JSON 객체 하나로
 # stdin 에 준다. 확장은 JSON 객체 하나를 stdout 으로 답한다 (무엇을 허용할지는 확장이 정한다). 페이지는
-# {type: "hivemux-result", id, result} 를 돌려받고, 사무실은 바로 새 자료를 묻는다
-#   annexes  건물 뒤 숲 속 작은 사무실: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
+# {type: "hivemux-result", id, result} 를 돌려받고, 본부은 바로 새 자료를 묻는다
+#   annexes  건물 뒤 숲 속 작은 본부: [{id, name, on, load 0-1, jobs, note, floors 1|2}]
 #   away     그 건물에서 일이 도는 Claude: [{pane (tmux 창 id), annex (건물 id), what, since (초)}]
 # 느리거나, 없거나, 실패하거나, 다른 것을 답하는 확장은 아무것도 보이지 않는다.
 OFFICE_WAIT = 2.0
@@ -153,7 +153,7 @@ def _num(v, lo, hi):
 
 
 def clean_office(o):
-    """An extension's answer -> what the office takes from it, or None / 확장의 답 -> 사무실이 받는 것, 아니면 None"""
+    """An extension's answer -> what the office takes from it, or None / 확장의 답 -> 본부이 받는 것, 아니면 None"""
     if not isinstance(o, dict):
         return None
     out = {"label": _text(o.get("label"), 24), "page": "", "data": o.get("data"), "annexes": [], "away": [], "marks": []}

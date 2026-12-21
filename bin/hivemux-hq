@@ -1,0 +1,3 @@
+#!/bin/sh
+# HQ (본부): the name of bin/hivemux-office since 12-21. hivemux-office stays as the same program under the old name.
+exec "$(dirname "$0")/hivemux-office" "$@"
