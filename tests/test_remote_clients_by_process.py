@@ -1,5 +1,6 @@
 """A screen is from another computer when its process runs under sshd: a stale name in a list must not make this Mac's own
 terminal 'remote' (the bee office then opened on the other Mac)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))

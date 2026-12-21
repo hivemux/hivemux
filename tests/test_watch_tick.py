@@ -1,4 +1,5 @@
 """H3: while a watch's own run hangs, the stall check still runs (tick); a timeout still stops it."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, sys, tempfile, time, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")

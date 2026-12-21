@@ -1,4 +1,5 @@
 """The report's "Xh Ym": minutes are rounded first, so 3590 s reads 1h 0m, never "0h 60m" (qa 12-19)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import subprocess

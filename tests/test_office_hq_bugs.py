@@ -1,5 +1,6 @@
 """HQ user bugs 12-21: popovers/panels keep their scroll and freeze the page behind, the preview panel resize follows the UI
 scale, the sidebar My turn / Answers buttons open the tab for the selected project. Browser check: .hivemux/work/core/hq-scroll.mjs."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 OFFICE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "share", "office")
 read = lambda n: open(os.path.join(OFFICE, n), encoding="utf-8").read()

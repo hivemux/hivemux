@@ -1,5 +1,6 @@
 """hivemux reap revive on a real tmux server: a Claude pane back at a bare shell gets one try (hivemux-resume), a pane
 closed on purpose or clocked out is left, and a pane whose try is spent is not started again: the person gets a notice."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery
 import importlib.util
 import json

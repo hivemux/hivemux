@@ -1,5 +1,6 @@
 """Switching between sessions never changes the sidebar's width: a session made while a screen is attached is sized (session-created
 hook, presize) before it is shown, so its sidebar does not widen with the window and snap back. Runs on its own tmux server."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import fcntl, os, pty, select, shutil, struct, subprocess, tempfile, termios, time, unittest
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

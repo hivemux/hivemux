@@ -1,6 +1,7 @@
 """Keys go into a pane one way (bin/hivemux_type.py send): no other raw send-keys in the code, and on a real tmux a
 pane in copy mode is let out first and gets the keys, for each kind (shell, claude, any); a pane of the wrong kind
 gets nothing."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import re
 import shutil

@@ -1,6 +1,7 @@
 """bin/hivemux-switch: a bigger screen switching to a session a smaller screen sits on never gets a frame with the sidebar
 stretched (windows are grown first), prev/next/last and session:window work, and the small screen keeps its fit.
 Own tmux server."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import collections, fcntl, os, pty, re, select, shutil, struct, subprocess, tempfile, termios, time, unittest
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

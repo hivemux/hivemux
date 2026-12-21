@@ -1,4 +1,5 @@
 """`hivemux team reply` keeps the answer to what the user asked on the Board until they mark it read; a follow-up joins the thread."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")

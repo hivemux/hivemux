@@ -1,4 +1,5 @@
 """The file preview panel: drag its left edge to resize (kept per browser), and Open in the browser is a server route, not window.open."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, sys, unittest
 from unittest import mock
 

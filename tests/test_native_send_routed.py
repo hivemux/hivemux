@@ -1,5 +1,6 @@
 """A team role's native SendMessage to a teammate goes through the inbox (a file) and is denied natively;
 anyone else's message is left alone."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import contextlib
 import importlib.machinery
 import importlib.util

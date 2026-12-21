@@ -1,5 +1,6 @@
 """SendMessage to another session made sure of: recorded, confirmed from the receiver's transcript, typed again into a
 resting receiver, the sender told when it never arrives."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import json, os, sys, tempfile, unittest
 from unittest import mock
 

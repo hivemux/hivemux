@@ -1,5 +1,6 @@
 """hivemux-resume types its command again when the keys were lost (the shell redrew its prompt): nothing on the screen
 and still a shell. It must not type again once the command shows or Claude is up."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import subprocess
 import tempfile

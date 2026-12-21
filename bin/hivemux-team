@@ -3982,7 +3982,7 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
             went = bool(out) and (r["stages"].get(out) or {}).get("state") in ("run", "done")
             if went and key != out and not r.get("out_at"):
                 r["out_at"] = (r["stages"].get(out) or {}).get("at") or now     # the out stage's own time, not now: an old record stays old / 나간 때는 그 단계의 시각
-            if went and not conf.get("multi"):
+            if went and not conf.get("multi") and not r.get("closed"):      # a record that stays closed supersedes nobody / 닫힌 채면 다른 것을 덮지 않는다
                 for o in rels:                  # J1: a release going out covers the older unfinished ones / 나가는 릴리스는 덜 끝난 옛것을 덮는다
                     if (o is r or o["lane"] != lane or o.get("closed")
                             or all(o["stages"].get(k, {}).get("state") == "done" for k in L["stages"])):
@@ -4278,6 +4278,7 @@ def deploy_follow_base(folder):
     with locked(path):                  # seen is saved after the record, so a failed one is not lost / 기록한 뒤에 저장한다
         data = read()
         cur = data.setdefault("seen", {}).get(lane)
+        out_any = deploy_out_stage(stages, deploy_lane_conf(folder, lane))      # fold guard: where a release goes out in any lane / 나가는 단계(느슨)
         fresh = not cur or cur == head or dg.is_ancestor(folder, cur, head)     # a slower call never moves seen back / 느린 호출이 seen 을 뒤로 돌리지 않는다
         if fresh:
             data["seen"][lane] = head
@@ -4288,7 +4289,7 @@ def deploy_follow_base(folder):
                 mine["auto"] = True             # only a record K2 made is folded later; a hand one is left alone / 손으로 쓴 기록은 접지 않는다
             fold = [x for x in rels if x is not mine and x.get("lane") == lane and x.get("auto") and not x.get("closed")
                     and x.get("commit") and dg.is_ancestor(folder, x["commit"], head)
-                    and not (out and (x["stages"].get(out) or {}).get("state") in ("run", "done"))]
+                    and not (out_any and (x["stages"].get(out_any) or {}).get("state") in ("run", "done"))]
             for x in fold:
                 x["closed"], x["reason"] = int(time.time()), "superseded:" + mine["id"]
             if not mine.get("since"):
@@ -5621,7 +5622,12 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
                     os.killpg(p.pid, 9)
                 except OSError:
                     pass
-                p.communicate()
+                try:
+                    if p.stdout:
+                        p.stdout.close()    # a grandchild may still hold the pipe: do not wait for EOF / 손자가 파이프를 쥘 수 있다
+                except OSError:
+                    pass
+                p.wait()
                 return 124, ""
             if tick:
                 try:

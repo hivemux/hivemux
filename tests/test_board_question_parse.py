@@ -1,5 +1,6 @@
 """The Board turns a question's choices into buttons however the role wrote them: A. / A) / A: / (a) / **A** / - A (추천), one line or one
 per line, in order from A; plain questions stay plain."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import json
 import os
 import shutil

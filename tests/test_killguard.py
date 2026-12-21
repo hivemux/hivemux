@@ -1,6 +1,7 @@
 """bin/hivemux-killguard through bin/hivemux-hook: a kill that reaches far more than meant is refused before it runs,
 for any Claude (no tmux needed: subagents, claude -p). 12-19 20:00 `pkill -9 -f "build-(a|base)/index.js" -P 1`
 killed every Claude, Chrome tab and Slack helper: macOS pkill read -P and 1 as more patterns."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import json
 import os
 import subprocess

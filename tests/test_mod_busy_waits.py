@@ -1,4 +1,5 @@
 """A mod pane that is busy keeps the message in its file (exit 2); type_in then does not type it."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, tempfile, unittest
 from unittest import mock
 

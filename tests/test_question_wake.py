@@ -1,4 +1,5 @@
 """The team page's Wake: an answer stuck 10 minutes gets a pointer to the answer under its question, sent to the role it came from."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, unittest
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

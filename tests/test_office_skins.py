@@ -1,5 +1,6 @@
 """Each office skin (share/office/skins.css) fills every colour token the pages and the extensions' frames read, in light and dark;
 B is dark only. The names are design.css's."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 OFFICE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "share", "office")
 need = ["--bg", "--panel", "--soft", "--hover", "--line", "--edge", "--fg", "--fg2", "--muted", "--accent", "--run", "--run-fg", "--run-bg",

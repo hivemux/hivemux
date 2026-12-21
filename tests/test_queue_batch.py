@@ -1,5 +1,6 @@
 """Queue batching: ship at N pieces or T minutes after the last ship started, ship-now once, the status line, and the
 branch cleanup that never touches the default, keep_branches or protected branches."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, subprocess, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))

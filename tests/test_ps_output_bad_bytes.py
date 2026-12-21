@@ -1,5 +1,6 @@
 """A process whose command line has a byte that is not UTF-8 (a cp949 file name) made `ps` output crash its reader
 (UnicodeDecodeError killed a role's SDK; hivemux_procs.procs() made resume see no holder). Every ps call read as text must say errors="replace"."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import glob
 import os
 import re

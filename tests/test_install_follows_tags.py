@@ -1,5 +1,6 @@
 """A git install takes the newest release tag, never the default branch: what is merged but not yet
 released reaches nobody, at install or at update."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import subprocess

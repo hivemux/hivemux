@@ -1,4 +1,5 @@
 """A diet whose notes are written does not /clear while the user is talking with the role: it waits as any held diet."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery
 import importlib.util
 import os

@@ -1,6 +1,7 @@
 """A team role that runs through the Agent SDK works in SDK conversations, not in the Claude Code one sessions.tsv names:
 the report counted 0 tokens for it (qa 12-19). Its SDK conversations go on sdk-sessions.tsv, and the report counts them
 and the one going on now (handoff/<id>.sdk)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery
 import importlib.util
 import os

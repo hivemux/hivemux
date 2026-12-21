@@ -1,4 +1,5 @@
 """bin/hivemux-sdk with no Python 3.10+ to make its venv on: one notice line, then plain Claude Code (never a stop)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, subprocess, sys, tempfile, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")

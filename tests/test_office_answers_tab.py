@@ -1,5 +1,6 @@
 """The Answers tab (canvas project-1219 TA9-11): its own tab and rail entry, answers out of My turn, past answers with reopen,
 the narrow thread view. Reads the page files; tests/test_team_answers.py covers the data."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 read = lambda *p: open(os.path.join(ROOT, *p), encoding="utf-8").read()

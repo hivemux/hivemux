@@ -1,5 +1,6 @@
 """Every question has its own id: one role's questions in the same minute share a heading, and the page, the answer, Mark answered,
 refresh and the roles' commands all tell them apart by the id (an older question gets a stand-in from its role, heading and text)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

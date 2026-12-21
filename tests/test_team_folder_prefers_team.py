@@ -1,5 +1,6 @@
 """After tmux restarted nothing pins the project's folder; a shell that had gone into a worktree must not make the
 project look like it has no team: the folder that holds the team wins."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, shutil, sys, tempfile, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)

@@ -1,4 +1,5 @@
 """A team role resting (Stop) or starting kicks the inbox runner, only when an action message still waits."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, subprocess, tempfile, time, unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "hivemux-hook")

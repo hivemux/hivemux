@@ -1,5 +1,6 @@
 """The suite's own temporary folders (extension fixtures, the private tmux socket folder) are removed when a run
 ends, pass or fail: leftovers once filled the temp folder with thousands of entries."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import subprocess

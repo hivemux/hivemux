@@ -1,5 +1,6 @@
 """My turn's answer send flow: questions are told apart by role + heading (not file position), each send has its own
 state, and the list row and the detail say the same. Browser check: .hivemux/work/core/send-flow.mjs <url>."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 
 T = open(os.path.join(os.path.dirname(__file__), "..", "share", "office", "team.html"), encoding="utf-8").read()

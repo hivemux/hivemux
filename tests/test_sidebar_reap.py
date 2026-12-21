@@ -1,4 +1,5 @@
 """A window left with only a sidebar closes at once: `reap <window>` looks at that window alone, `reap` at every window from one list."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

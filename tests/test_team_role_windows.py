@@ -1,5 +1,6 @@
 """A role taken out of the team takes its Claude window with it, and a window that still carries a role the team no longer has
 (taken out by hand, or by an older hivemux) is found and can be closed. The windows used to stay: plain windows with a role's name."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, shutil, sys, tempfile, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")

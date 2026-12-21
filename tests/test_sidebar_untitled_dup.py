@@ -2,6 +2,7 @@
 (its creator's title call never ran) counts as a sidebar. 12-19 20:01 under load such panes were missed by every
 title check: windows got 2-3 sidebars (resting ones too) at widths 29-90. Ensure keeps one per window, titled,
 at the set width."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import stat

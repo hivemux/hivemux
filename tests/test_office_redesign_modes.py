@@ -1,6 +1,7 @@
 """Office redesign in every mode (qa 12-19): print is paper and ink in any skin, an extension's frame ends above the header and
 bars, the icon rail's fixed theme width stays out of the top-bar skins, text on honey uses the skin's own ink, the top-bar picker
 fits its 52px bar. Browser checks: .hivemux/work/qa/pw/modes-sweep.mjs, topbar-check.mjs, skin-check.mjs."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 OFFICE = os.environ.get("HM_OFFICE_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "share", "office")
 TOP = 'html:is([data-skin="b"], [data-skin="c"], [data-skin="g"])'

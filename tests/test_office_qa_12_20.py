@@ -1,5 +1,6 @@
 """QA 12-20 on the redesign: the top bar (themes B, C, G) sheds words instead of overflowing, theme C light keeps 4.5:1 on
 the Answers count, Stop team and the Send key hint, and the project picker follows a switch at once."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 OFFICE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "share", "office")
 read = lambda n: open(os.path.join(OFFICE, n), encoding="utf-8").read()

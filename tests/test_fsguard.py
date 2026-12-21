@@ -1,5 +1,6 @@
 """fsguard (bin/hivemux-fsguard check): fseventsd above the limit gets its diagnostics saved as the user, then is
 restarted; below it nothing happens. Fakes stand in for the root tools."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, shutil, subprocess, tempfile, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")

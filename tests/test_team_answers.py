@@ -1,5 +1,6 @@
 """Answers tab data: an answer keeps its line breaks (lists, code), past answers come in full and can be reopened,
 and the office counts answers apart from My turn."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")

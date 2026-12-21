@@ -1,4 +1,5 @@
 """Review of d4e02cb (lead): H1 hook never dies, M1 order by went-out, M2 lane, M3 fold, M4 trim, M5 stage names, M7 merge titles, L1 back, L4."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_deploy_step2 import Step2 as Base, team, git
@@ -133,10 +134,6 @@ class NReview(Base):
         self.assertEqual([(r["id"], c) for r, c in team.watched_records(self.d)], [("r1", "deploy")])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NL3(Base):
     def test_slower_k2_call_closes_its_own_card(self):
         team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
@@ -159,3 +156,41 @@ class NL3(Base):
             team.deploy_record = real
         mine = [r for r in team.deploys_of(self.d)["releases"] if r["id"] == c1[:7]]
         self.assertTrue(mine and mine[0].get("closed"))
+
+
+class RFix(Base):
+    def test_r5_a_closed_record_filled_later_does_not_close_the_live_one(self):
+        team.deploy_record(self.d, "dev", "r1", "merge", "done", now=100)
+        team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)       # J1 closes r1
+        team.deploy_record(self.d, "dev", "r1", "verify", "done", now=300)      # its deploy is filled later
+        r = {x["id"]: x for x in team.deploys_of(self.d)["releases"]}
+        self.assertTrue(r["r1"].get("closed"))
+        self.assertFalse(r["r2"].get("closed"))
+
+    def test_r7_lane_without_deploy_keeps_a_release_that_is_going_out(self):
+        self.conf('[queue]\nlane = "rel"\n')
+        team.deploy_record(self.d, "rel", "j0", "release", "done", stages="commit,merge,release", commit=self.c0, now=100)
+        h1 = self.commit("one")
+        team.deploy_follow_base(self.d)
+        team.deploy_record(self.d, "rel", h1[:7], "release", "run", now=200)
+        self.commit("two")
+        team.deploy_follow_base(self.d)
+        r = {x["id"]: x for x in team.deploys_of(self.d)["releases"]}
+        self.assertFalse(r[h1[:7]].get("closed"))
+
+    def test_r8_sh_timeout_is_not_held_by_a_grandchild_that_keeps_the_pipe(self):
+        import time
+        t = time.time()
+        code, _ = team._sh("python3 -c \"import subprocess,time;subprocess.Popen(['sleep','6'],start_new_session=True);time.sleep(30)\"", self.d, 1)
+        self.assertEqual(code, 124)
+        self.assertLess(time.time() - t, 4)
+
+
+for _c in (NReview, NL3, RFix):
+    for n in list(vars(Base)):
+        if n.startswith("test_") and n not in vars(_c):
+            setattr(_c, n, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

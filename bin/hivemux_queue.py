@@ -301,9 +301,34 @@ class Queue:
         except OSError:
             return "busy"
         try:
+            self.recheck_unseen()
             return self._run()
         finally:
             self.stage("")
+
+    def tell_leads(self, note):
+        for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
+            self.result(r, note)
+
+    def recheck_unseen(self):
+        """A ship whose tip was not on the base yet (an async merge): look again each run, say "on main" once, give up after main_wait seconds
+        / 아직 기준 브랜치에 없던 배포: 다음 실행마다 다시 보고, 보이면 한 번 알리고, 오래 안 보이면 접는다"""
+        st = self.state()
+        u = st.get("unseen")
+        if not u:
+            return
+        head = self.on_main(u["tip"])
+        if head is None:
+            return
+        if head:
+            self.tell_leads(f"queue: {u['rel']} is on {self.base_name} now")
+        elif time.time() - u["at"] > float(self.cfg.get("main_wait") or 3600):
+            self.tell_leads(f"queue: {u['rel']} is still not on {self.base_name} after {int((time.time() - u['at']) / 60)} min")
+        else:
+            return
+        st = self.state()
+        st.pop("unseen", None)
+        self.save_state(st)
 
     def _run(self):
         entries = self.pending()
@@ -387,8 +412,10 @@ class Queue:
                 return "not on main"
             if head is False:               # default: tell, go on (ship exit 0 is the contract); a merge may still be on its way / 알리기만 하고 이어 간다
                 note = f"queue: {rel} was shipped, but its tip is not seen on {self.base_name} yet (main_check = \"block\" would hold the batch; false turns this off)"
-                for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
-                    self.result(r, note)
+                self.tell_leads(note)
+                st = self.state()
+                st["unseen"] = {"tip": tip, "rel": rel, "at": int(time.time())}
+                self.save_state(st)
                 head = None
         else:
             head = None

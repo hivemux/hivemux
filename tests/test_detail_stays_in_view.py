@@ -1,5 +1,6 @@
 """Every list+detail screen (My turn, Answers, Config) uses one sticky-detail path: .sdgrid / .sdetail, --stick measured in JS.
 Browser check: .hivemux/work/core/detail-in-view.mjs and .hivemux/work/qa/pw/detail-header-qa.mjs."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, re, unittest
 
 T = open(os.path.join(os.path.dirname(__file__), "..", "share", "office", "team.html"), encoding="utf-8").read()

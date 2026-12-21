@@ -1,5 +1,6 @@
 """A role whose turn is over while a test it started still runs (also sent off with nohup) shows "test" (테스트 기다림),
 not resting; a server it left running does not count, nor a pane still working. Fake ps on PATH."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, sys, tempfile, unittest
 from unittest import mock
 

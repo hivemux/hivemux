@@ -1,5 +1,6 @@
 """Question refresh: a role checks its open questions against the situation now and keeps (--checked), rewrites in the same card
 (--update) or withdraws with a reason (--withdraw); one message per role; the daily pass takes only questions open over a day."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")

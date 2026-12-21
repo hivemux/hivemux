@@ -1,5 +1,6 @@
 """API key credit ledger (bin/hivemux_credit.py): run-out written once, recharge by topup or the first paid answer after
 it, the count starting there, and the words the account screen and SDK status line show."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, sys, tempfile, time, unittest
 from unittest import mock
 

@@ -1,5 +1,6 @@
 """A server left running from before a change to the office's code is told apart ("old") from the current one
 ("ours"), so the next open replaces it."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import http.server, importlib.machinery, importlib.util, os, socket, subprocess, sys, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envprobe  # noqa: E402

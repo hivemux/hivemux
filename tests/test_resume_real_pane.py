@@ -1,6 +1,7 @@
 """hivemux-resume on a real tmux pane: a pane in copy mode is let out first (keys went to copy mode: "(goto line)"),
 and a narrow pane whose Claude starts slowly (HIVEMUX_CLAUDE is a bash wrapper, still "a shell" while it starts) is
 never typed into again."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import subprocess

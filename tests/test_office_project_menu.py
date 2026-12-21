@@ -1,5 +1,6 @@
 """Right-click on a project in the office: the items extensions give (the sidebar menu's), asked when it opens; only what
 was offered can be run."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, shutil, sys, tempfile, time, unittest
 from unittest import mock
 

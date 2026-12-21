@@ -1,6 +1,7 @@
 """After tmux restarted, a pane whose Claude had never been asked anything (no recorded folder, a new conversation id,
 the pane's role marks gone) still comes back as its team's role: the folder is where the pane is, the role is the
 window's name."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, shutil, sys, tempfile, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)

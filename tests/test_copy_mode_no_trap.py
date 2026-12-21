@@ -1,5 +1,6 @@
 """Copy mode must not trap the person: no key in either copy-mode table opens a tmux prompt, typing into a
 scrolled pane leaves copy mode and reaches the pane, Esc / C-c just leave (share/copy-mode.tmux)."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
 import shutil
 import subprocess

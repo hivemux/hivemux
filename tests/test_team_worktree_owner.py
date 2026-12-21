@@ -1,4 +1,5 @@
 """A role's own team-<id> worktree (made by team up) belongs to that role, with no registry line."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, tempfile, unittest
 from unittest import mock
 
