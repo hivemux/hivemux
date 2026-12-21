@@ -1704,6 +1704,15 @@ function turnAll() {
 const NARROW = matchMedia('(max-width: 767px)');
 NARROW.addEventListener('change', () => { S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team()); });
 const itemKey = x => x.id + (x.q ? x.q.head + '~' + ((S.sends[qKey(x.q)] || {}).st || '') + (x.gone ? 'g' : '') + (qChecking(x.q) ? 'c' : '') + (x.q.checked || '') + (x.q.updated || '') : x.pq ? x.pq.body.length : x.r ? x.r.pane + (x.r.since || '') : x.trust ? x.trust.length : '');
+// at narrow the card last tapped, focused or typed in is the viewed one: a handled or withdrawn card stays (with its reason) until another is touched
+// 좁은 화면: 마지막으로 누르거나 입력한 카드가 보던 카드. 처리되거나 거두어진 카드는 다른 카드를 누를 때까지 이유와 함께 남는다
+function narrowView(e) {
+  if (!NARROW.matches || S.tab !== 'turn') return;
+  const c = e.target.closest && e.target.closest('#t-detail [data-item]'); if (!c || c.dataset.item === S.tsel) return;
+  const was = (turnItems(team()).find(x => x.id === S.tsel) || {}).ghost;
+  S.tsel = c.dataset.item; sendPurge(); if (was) S.bqKey = null;   // the stale card goes at the next refresh, not under the finger
+}
+['pointerdown', 'focusin', 'input'].forEach(ev => document.addEventListener(ev, narrowView, true));
 const itemDetail = (t, x) => x.kind === 'q' ? qDetail(t, x) : x.kind === 'past' ? pastDetail(t, x) : apDetail(t, x);
 function turnLive(t) {
   // the scope sets the kind first, so 'past' lists past items on the first draw / 범위가 먼저 종류를 정한다
@@ -1734,7 +1743,7 @@ function turnLive(t) {
     const open = new Set([...(t.questions || []).map(qKey), ...Object.keys(S.sends)]);
     Object.keys(S.drafts).forEach(k => { if (!open.has(k)) delete S.drafts[k]; });
     Object.keys(S.picks).forEach(k => { if (!open.has(k)) delete S.picks[k]; });
-    put('#t-detail', NARROW.matches ? its.map(x => itemDetail(t, x)).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
+    put('#t-detail', NARROW.matches ? its.map(x => `<div data-item="${esc(x.id)}" style="display:contents">${itemDetail(t, x)}</div>`).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
   }
   const keys = $('#t-keys'); if (keys) keys.hidden = S.tkind === 'past';
   boardBar(t);
