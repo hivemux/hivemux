@@ -134,6 +134,49 @@ class ReviveRealPane(unittest.TestCase):
         time.sleep(1.5)
         self.assertEqual(self.runs(), [self.panes["dead"]])
 
+    def flags(self, pane):
+        return tmux("display", "-p", "-t", pane, "#{alternate_on}#{mouse_any_flag}#{mouse_sgr_flag}").stdout.strip()
+
+    def wait_runs(self, n):
+        for _ in range(600):
+            if len(self.runs()) >= n:
+                break
+            time.sleep(0.1)
+
+    def test_bare_shell_loses_mouse_and_alternate_screen(self):
+        # 12-19: a dead Claude left mouse_any/sgr + alternate screen on, every mouse move typed junk at the prompt
+        for name in ("closed", "offwork", "spent"):
+            tmux("send-keys", "-t", self.panes[name], "printf '\\033[?1049h\\033[?1003h\\033[?1006h'", "Enter")
+        time.sleep(0.6)
+        self.assertEqual(self.flags(self.panes["closed"]), "111")
+        self.sweep("--apply")
+        time.sleep(0.5)
+        for name in ("closed", "offwork", "spent"):
+            self.assertEqual(self.flags(self.panes[name]), "000", name)
+
+    def test_failed_try_is_tried_again_after_a_wait_then_after_a_longer_one(self):
+        pane = self.panes["spent"]
+        tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 700} told")
+        self.sweep("--apply")
+        self.wait_runs(2)
+        self.assertIn(pane, self.runs())                       # the second try, 10 min after the first
+        self.assertRegex(self.opt(pane, "@hivemux-revive"), r"^\d+ told n2$")
+        tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 700} told n2")
+        before = len(self.runs())
+        self.sweep("--apply")
+        time.sleep(1.5)
+        self.assertEqual(len(self.runs()), before)             # the third wait is an hour
+        tmux("set", "-p", "-t", pane, "@hivemux-revive", f"{int(time.time()) - 3700} told n3")
+        before = len(self.runs())
+        self.sweep("--apply")
+        time.sleep(1.5)
+        self.assertEqual(len(self.runs()), before)             # three tries: it gives up
+
+    def test_worktree_sweep_skips_a_folder_that_is_not_git(self):
+        r = subprocess.run([os.path.join(BIN, "hivemux-reap"), "worktrees"], env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotIn(self.cwd, r.stdout + r.stderr)
+
     def test_many_dead_all_revived_in_one_sweep(self):
         # 12-19 20:00: 48 Claudes killed at once came back 3 per 5-minute sweep (over an hour)
         for i in range(4):

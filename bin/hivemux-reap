@@ -501,6 +501,8 @@ def worktrees(apply=False):
         f = subprocess.run([os.path.join(HERE, "hivemux-team"), "folder", "-s", s], capture_output=True, text=True).stdout.strip()
         if f and os.path.isdir(f) and f not in done and f != os.path.expanduser("~"):
             done.add(f)
+            if subprocess.run(["git", "-C", f, "rev-parse", "--git-dir"], capture_output=True).returncode:
+                continue                  # not a git folder: no worktrees to sweep / git 폴더가 아니면 치울 워크트리가 없다
             cmd = [os.path.join(HERE, "hivemux-worktree"), "sweep" if apply else "list", f]
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=600).stdout.strip()
             if out:
@@ -526,10 +528,43 @@ def due_worktrees():
 # ── revive: a Claude that died in its pane comes back ──
 SHELLS = re.compile(r"^-?(zsh|bash|fish|sh|dash|tcsh|ksh|login)$")
 REVIVE_MOST = 100        # starts per sweep, a second apart: all dead come back in one sweep, not 3 per 5 minutes
+REVIVE_BACKOFF = (600, 3600)   # after the first failed try wait 10 min, after the second 1 h, then give up
 REVIVE_RESET = 1800      # a try is spent until the Claude has been seen up this long after it
 BUSY = re.compile(r"hivemux-(resume|account|shift|claude-update|team)\b")
 FIELDS = ("pane_id", "pane_pid", "pane_current_command", "session_name", "window_name", "@hivemux-role",
-          "@claude_session", "@claude_cwd", "@claude_offwork", "@claude_closed", "@hivemux-revive", "@hivemux-role-at")
+          "@claude_session", "@claude_cwd", "@claude_offwork", "@claude_closed", "@hivemux-revive", "@hivemux-role-at",
+          "alternate_on", "mouse_any_flag", "mouse_sgr_flag", "mouse_standard_flag", "mouse_button_flag", "pane_tty")
+# leave the alternate screen, mouse off, cursor on / 대체 화면에서 나오고, 마우스를 끄고, 커서를 켠다
+TERM_RESET = "\033[?1049l\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1015l\033[?25h"
+
+
+def reset_modes(p):
+    """A pane at a bare shell must not keep the dead program's terminal modes: mouse moves would type SGR junk at the
+    prompt (12-19 another team pane %367). Written to the pane's tty, so tmux sees it as the program's output"""
+    if not any(p.get(f) == "1" for f in ("alternate_on", "mouse_any_flag", "mouse_sgr_flag", "mouse_standard_flag", "mouse_button_flag")):
+        return False
+    tty = p.get("pane_tty", "")
+    if not tty.startswith("/dev/"):
+        return False
+    try:
+        with open(tty, "w") as f:
+            f.write(TERM_RESET)
+    except OSError:
+        return False
+    log(f"revive {p['pane_id']} ({p['session_name']}): bare shell with mouse/alternate screen on; terminal modes reset")
+    return True
+
+
+def try_log(pane):
+    return os.path.join(DATA, "revive-%s.log" % pane.lstrip("%"))
+
+
+def last_error(pane):
+    try:
+        with open(try_log(pane), errors="replace") as f:
+            return " ".join(f.read().split())[-300:]
+    except OSError:
+        return ""
 
 
 def say(ko, en):
@@ -614,19 +649,32 @@ def revive(apply=False):
         pane, mark = p["pane_id"], p["@hivemux-revive"].split()
         name = p["window_name"] or pane
         why = dead(p, t, off)
+        if apply and why in ("", "closed on purpose", "clocked out"):
+            reset_modes(p)
         if why == "up" and mark and mark[0].isdigit() and now - int(mark[0]) > REVIVE_RESET:
             subprocess.run(["tmux", "set", "-pu", "-t", pane, "@hivemux-revive"], capture_output=True)
         if p["@claude_session"] or p["@hivemux-role"]:
             seen.add(p["session_name"])
         if why:
             continue
-        if mark:                          # its one try is spent
+        tries = 1
+        for w in mark[1:]:
+            if re.fullmatch(r"n\d+", w):
+                tries = int(w[1:])
+        if mark:                          # a try is spent: the person is told, and it is tried again after a wait
             gave_up.setdefault(p["session_name"], []).append(name)
             if "told" not in mark:
-                log(f"revive {pane} ({p['session_name']} {name}): still at its shell after a try; the person is told")
+                log(f"revive {pane} ({p['session_name']} {name}): still at its shell after a try; the person is told"
+                    + (f" ({last_error(pane)})" if last_error(pane) else ""))
                 if apply:
-                    subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", f"{mark[0]} told"], capture_output=True)
-            continue
+                    subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", f"{mark[0]} told" + (f" n{tries}" if tries > 1 else "")],
+                                   capture_output=True)
+            if tries > len(REVIVE_BACKOFF) or not mark[0].isdigit() or now - int(mark[0]) < REVIVE_BACKOFF[tries - 1]:
+                continue
+            if not apply:
+                print(f"{pane}\t{p['session_name']}\t{name}\tretry {tries + 1} (dry run)")
+                continue
+            log(f"revive {pane} ({p['session_name']} {name}): try {tries + 1} after a wait; the last one said: {last_error(pane) or 'nothing'}")
         if started >= REVIVE_MOST:
             continue
         sid, role = p["@claude_session"], p["@hivemux-role"]
@@ -635,12 +683,15 @@ def revive(apply=False):
         print(f"{pane}\t{p['session_name']}\t{name}\t{how}")
         if not apply:
             continue
-        subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", str(now)], capture_output=True)
+        stamp = f"{now} told n{tries + 1}" if mark else str(now)
+        subprocess.run(["tmux", "set", "-p", "-t", pane, "@hivemux-revive", stamp], capture_output=True)
         cmd = ([os.path.join(HERE, "hivemux-team"), "up", "-s", p["session_name"], "--role", role] if role else
                [os.path.join(HERE, "hivemux-resume"), pane, sid, p["@claude_cwd"]])
         env = {k: v for k, v in os.environ.items() if k != "TMUX_PANE"}
-        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        out = open(try_log(pane), "w")      # what the try said, for the next line in reap.log / 그 시도가 한 말
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                          env=env, start_new_session=True)
+        out.close()
         started += 1
         time.sleep(1)
     if apply and (gave_up or os.path.exists(os.path.join(DATA, "notices", "revive.json"))):
