@@ -118,6 +118,16 @@ class Step2(unittest.TestCase):
         team.deploy_follow_base(self.d)
         self.assertFalse(self.rels()[head[:7]].get("closed"))
 
+    def test_m7_merge_without_a_body_is_titled_by_the_merged_branch(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        git(self.d, "checkout", "-q", "-b", "fix-login")
+        self.commit("Fix login redirect")
+        git(self.d, "checkout", "-q", "main")
+        git(self.d, "merge", "-q", "--no-ff", "--no-edit", "fix-login")
+        head = git(self.d, "rev-parse", "HEAD")
+        team.deploy_follow_base(self.d)
+        self.assertEqual([i["text"] for i in self.rels()[head[:7]]["contents"]], ["Fix login redirect"])
+
     def test_no_git_and_no_team_toml_are_quiet(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(team.deploy_follow_base(d), "")

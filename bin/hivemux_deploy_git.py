@@ -41,13 +41,13 @@ def is_ancestor(folder, a, b):
     return bool(a and b) and git(folder, "merge-base", "--is-ancestor", a, b)[0] == 0
 
 
-def _title(subj, body):
+def _title(subj, body, side=""):
     """A merge commit's plain title: the first body line that is no trailer (GitHub puts the PR title there), the PR number as a suffix
     머지 커밋의 제목: 본문의 첫 줄 (트레일러 아님), PR 번호는 뒤에 붙인다"""
-    line = next((x.strip() for x in body.splitlines() if x.strip() and not TRAILER.match(x.strip())), "")
+    line = next((x.strip() for x in body.splitlines() if x.strip() and not x.strip().startswith("#") and not TRAILER.match(x.strip())), "")
     m = re.match(r"Merge pull request #(\d+)", subj)
     if not line:
-        return subj
+        return side if side and subj.startswith("Merge ") and not side.startswith("Merge ") else subj      # no body: the merged branch's own last subject / 본문이 없으면 합친 가지의 제목
     return f"{line} (#{m.group(1)})" if m and f"#{m.group(1)}" not in line else line
 
 
@@ -70,8 +70,9 @@ def contents(folder, prev, this, limit=200):
         sha, parents, by, subj, body = p
         ps = parents.split()
         if len(ps) >= 2:
-            subj = _title(subj, body)
-            rc2, who = git(folder, "log", "-1", "--format=%an", ps[1])
+            rc2, who = git(folder, "log", "-1", "--format=%an%x01%s", ps[1])
+            who, _, side = who.partition("\x01")
+            subj = _title(subj, body, side if rc2 == 0 else "")
             by = who if rc2 == 0 and who else by
         items.append({"sha": sha[:10], "text": subj.strip()[:160], "by": by})
     return items[-limit:]
