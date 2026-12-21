@@ -34,6 +34,24 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.ib.withdraw("dev", taken), "delivered")
         self.assertEqual(self.ib.withdraw("dev", "nope12345"), "none")
 
+    def test_withdraw_waits_for_the_delivery_lock_and_a_typed_one_is_too_late(self):
+        # QA 12-22: withdraw wrote without the role lock, so deliver() typed a message that was withdrawn at the same moment
+        import fcntl, threading, time
+        mid = self.ib.send("dev", "lead", "race")
+        with open(os.path.join(self.ib.dir("dev"), ".lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            out = []
+            t = threading.Thread(target=lambda: out.append(self.ib.withdraw("dev", mid)))
+            t.start(); time.sleep(0.3)
+            self.assertEqual(out, [])
+            self.assertEqual(self.ib.deliver("dev", self.typer), "busy")
+            fcntl.flock(lk, fcntl.LOCK_UN)
+        t.join()
+        self.assertEqual(out, ["withdrawn"])
+        mid2 = self.ib.send("dev", "lead", "typed first")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "typed")
+        self.assertEqual(self.ib.withdraw("dev", mid2), "delivered")
+
     def test_withdrawn_copy_in_the_prompt_box_is_cleared(self):
         mid = self.ib.send("dev", "lead", "x")
         self.ib.withdraw("dev", mid)

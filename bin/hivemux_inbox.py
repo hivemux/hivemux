@@ -99,9 +99,14 @@ class Inbox:
         """'withdrawn' | 'delivered' (the role already took it as a turn: too late) | 'none' / 거둔다. 이미 턴이 됐으면 늦었다"""
         if not os.path.exists(self.path(role, mid, "msg")):
             return "none"
-        if self.state(role, mid) == "acked":
-            return "delivered"
-        _write(self.path(role, mid, "withdrawn"), json.dumps({"at": int(time.time())}))
+        # under the role's delivery lock: deliver() lists and types inside it, so a message is either not yet listed (withdrawn
+        # for good) or already typed (too late), never both / 역할의 배달 잠금 안에서: 배달은 잠금 안에서 고르고 치니 거두기는 그 앞이나 뒤
+        os.makedirs(self.dir(role), exist_ok=True)
+        with open(os.path.join(self.dir(role), ".lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            if self.state(role, mid) == "acked" or os.path.exists(self.path(role, mid, "sent")):
+                return "delivered"
+            _write(self.path(role, mid, "withdrawn"), json.dumps({"at": int(time.time())}))
         return "withdrawn"
 
     def find(self, mid):

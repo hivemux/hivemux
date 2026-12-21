@@ -31,7 +31,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team ask --checked <heading> | --withdraw <heading> <reason> | <question> ... --update <heading> [--changed <line>]
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [-s S]
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
-  hivemux-team send <role> <text|-> [--fyi] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
+  hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
   hivemux-team inbox status|run [-s S]
                                               (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
                                               with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
@@ -2797,6 +2797,12 @@ def registry_owners(folder, team):
             role = panes[f[1]] if panes[f[1]] in ids else ""
         if role:
             out[os.path.realpath(f[0])] = role
+    # the team's own team-<id> worktrees (team up) are not in the registry: their owner is the role they are named for
+    # 팀이 만든 team-<id> 작업 폴더는 등록부에 없다: 이름의 역할이 주인
+    for r in team["role"]:
+        w = worktree_of(folder, r)
+        if os.path.isdir(w):
+            out.setdefault(os.path.realpath(w), r["id"])
     return out
 
 
@@ -4911,7 +4917,7 @@ def tell_cmd(session, args):
             rest.append(args[i])
             i += 1
     if len(rest) < 2:
-        die("hivemux-team send <role> <text|-> [--fyi] [--from NAME]")
+        die("hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [--from NAME]")
     to, text = rest[0], " ".join(rest[1:])
     if text == "-":
         text = sys.stdin.read()
