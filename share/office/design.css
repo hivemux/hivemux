@@ -650,7 +650,8 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .hm-turnbtn.ans { background: var(--run-bg); border-color: var(--run); color: var(--run-fg); }
 .hm-turnbtn.ans .c { background: var(--run); color: var(--btn-fg); }
 .hdr .tab .chip.lead.eb { background: var(--run); color: var(--btn-fg); }
-.answ { display: flex; flex-direction: column; gap: 16px; }
+.answ { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 100%; }
+.answ > * { min-width: 0; }
 .answ .ahead { display: flex; flex-direction: column; gap: 14px; }
 .answ .asub { font: 400 13.5px/1.4 var(--f-body); color: var(--muted); }
 .answ .adir { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 400 13px/1.4 var(--f-body); color: var(--muted); }
@@ -669,7 +670,7 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .answ .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .answ .card { display: flex; flex-direction: column; }
 .answ .agrid { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-.answ .alist { width: 400px; flex: none; padding: 0; gap: 0; overflow: hidden; }
+.answ .alist { width: 400px; max-width: 100%; flex: none; padding: 0; gap: 0; overflow: hidden; }
 .answ .alist > .lbl { padding: 14px 18px 8px; }
 .answ .al { display: flex; flex-direction: column; padding: 2px 6px 6px; gap: 2px; }
 .answ .ai { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 12px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
@@ -851,5 +852,5 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .na
 /* every popover, menu, panel and sheet (the project dropdown, the preview panel, the More sheet, dialogs, the notes drawer): its
    scroll stays inside it, and the page behind does not move while one is open / 모든 팝오버, 메뉴, 패널, 시트: 스크롤은 그 안에서만,
    열려 있는 동안 뒤의 화면은 움직이지 않는다 */
-.hm-dd-pop, .hm-dd-list, .hm-ctx, .hm-fsmenu, .hm-more, .qprev, .qprev .img, .qprev .txt, .modal, .modal .dlg, .ndrawer, .ndrawer .nb, .ailog, [role="dialog"], [role="menu"], [role="listbox"] { overscroll-behavior: contain; }
-html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hidden]), .modal:not([hidden]), .ndrawer:not([hidden])) { overflow: hidden; }
+.hm-dd-pop, .hm-dd-list, .hm-ctx, .hm-fsmenu, .hm-more, .qprev, .qprev .img, .qprev .txt, .modal, .modal .dlg, .ndrawer, .ndrawer .nb, .aipanel, .ailog, [role="dialog"], [role="menu"], [role="listbox"] { overscroll-behavior: contain; }
+html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hidden]), .modal:not([hidden]), .ndrawer:not([hidden]), .aipanel:not([hidden])) { overflow: hidden; }

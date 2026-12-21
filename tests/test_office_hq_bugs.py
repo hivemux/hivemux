@@ -11,6 +11,13 @@ class HqBugs(unittest.TestCase):
         self.assertRegex(css, r"\.hm-dd-list[^{]*\.qprev[^{]*\{ overscroll-behavior: contain; \}")
         self.assertRegex(css, r"html:has\(.*\.qprev:not\(\[hidden\]\).*\) \{ overflow: hidden; \}")
 
+    def test_ai_panel_and_answers_at_390(self):
+        css = read("design.css")
+        self.assertRegex(css, r"\.aipanel, \.ailog[^{]*\{ overscroll-behavior: contain; \}")
+        self.assertIn(".aipanel:not([hidden])) { overflow: hidden; }", css)
+        self.assertIn(".answ { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 100%; }", css)
+        self.assertIn(".answ .alist { width: 400px; max-width: 100%;", css)
+
     def test_panel_resize_divides_by_ui_scale(self):
         html = read("team.html")
         self.assertIn("const qpK = ", html)
