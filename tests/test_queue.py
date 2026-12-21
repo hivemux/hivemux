@@ -22,7 +22,7 @@ class QueueTest(unittest.TestCase):
 
     def q(self, **cfg):
         cfg.setdefault("base", "main")
-        return hq.Queue(self.repo, cfg, os.path.join(self.t, "tip"), say=lambda r, t: self.said.append((r, t)),
+        return hq.Queue(self.repo, cfg, os.path.join(self.t, "tip"), say=lambda r, t, *a: self.said.append((r, t)),
                         deploy=lambda *a, **k: self.stages.append(a[1:3]), log=lambda s: None)
 
     def work(self, role, edits, msg):

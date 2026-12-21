@@ -60,3 +60,50 @@ class Follow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class S3(unittest.TestCase):
+    """S3: a closing line settles only what it names (else the newest); woken work is chased again once; queue rejects are chased."""
+    def two(self, frm2="lead", body2="do y"):
+        folder = tempfile.mkdtemp()
+        ib = hi.Inbox(folder)
+        ids = []
+        for frm, body in (("lead", "do x"), (frm2, body2)):
+            sent = []
+            mid = ib.send("dev", frm, body)
+            ib.deliver("dev", lambda r, t: sent.append(t) or True)
+            ib.ack("dev", sent[0])
+            ids.append(mid)
+            os.utime(ib.path("dev", mid, "acked"), None)
+        return folder, ib, ids
+
+    def test_done_naming_one_leaves_the_other_open(self):
+        folder, ib, (a, b) = self.two()
+        team.inbox_turn_end("s", folder, "dev", transcript(f"Done: [m{a}] x merged"))
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
+    def test_done_naming_nothing_closes_only_the_newest(self):
+        folder, ib, (a, b) = self.two()
+        team.inbox_turn_end("s", folder, "dev", transcript("Done: it is in"))
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [a])
+
+    def test_woken_work_is_chased_again_after_a_turn_without_a_closing_line_twice_at_most(self):
+        folder, ib, mid = Follow.open_one(self)
+        ib.mark_woken("dev", mid)
+        self.assertEqual(ib.open_items("dev"), [])
+        team.inbox_turn_end("s", folder, "dev", transcript("looking"))      # a turn that closes nothing arms it
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [mid])
+        ib.mark_woken("dev", mid)
+        team.inbox_turn_end("s", folder, "dev", transcript("looking again"))
+        self.assertEqual(ib.open_items("dev"), [])                          # the second wake was the last
+
+    def test_queue_reject_is_followed_and_closed_by_its_task_but_other_queue_notes_are_not(self):
+        folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
+        c = ib.send("dev", "queue", "queue: build 123 is live: x")
+        sent = []
+        ib.deliver("dev", lambda r, t: sent.append(t) or True)
+        ib.ack("dev", sent[0])
+        keep = [m for m in ib.open_items("dev") if hi.followable(m)]
+        self.assertEqual(sorted(m["id"] for m in keep), sorted([a, b]))
+        team.inbox_turn_end("s", folder, "dev", transcript("Done: fix-7 sent again"))
+        self.assertEqual([m["id"] for m in ib.open_items("dev") if hi.followable(m)], [a])
