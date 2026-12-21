@@ -35,19 +35,43 @@ def branch_head(folder, hints=()):
     return ""
 
 
+def is_ancestor(folder, a, b):
+    """True when commit a is b or lies behind it / a 가 b 이거나 b 의 조상이면 참"""
+    a, b = commit_of(folder, a), commit_of(folder, b)
+    return bool(a and b) and git(folder, "merge-base", "--is-ancestor", a, b)[0] == 0
+
+
+def _title(subj, body):
+    """A merge commit's plain title: the first body line that is no trailer (GitHub puts the PR title there), the PR number as a suffix
+    머지 커밋의 제목: 본문의 첫 줄 (트레일러 아님), PR 번호는 뒤에 붙인다"""
+    line = next((x.strip() for x in body.splitlines() if x.strip() and not TRAILER.match(x.strip())), "")
+    m = re.match(r"Merge pull request #(\d+)", subj)
+    if not line:
+        return subj
+    return f"{line} (#{m.group(1)})" if m and f"#{m.group(1)}" not in line else line
+
+
 def contents(folder, prev, this, limit=200):
-    """The pieces between two commits: first-parent log, one entry per commit: {sha, text (title), by}. Without a start: none
-    두 커밋 사이: first-parent 로그, 커밋마다 하나. 시작이 없으면 없음"""
+    """The pieces between two commits: first-parent log, one entry per commit: {sha, text (title), by}. A merge commit is titled by its
+    body and owned by the author of the merged branch. Without a start: none
+    두 커밋 사이: first-parent 로그, 커밋마다 하나. 머지 커밋은 본문으로 제목, 합친 가지의 작성자가 주인. 시작이 없으면 없음"""
     this = commit_of(folder, this)
-    if not this or not commit_of(folder, prev):
+    prev = commit_of(folder, prev)
+    if not this or not prev:
         return []
-    rc, out = git(folder, "rev-list", "--first-parent", "--reverse", "--format=%H%x1f%an%x1f%s", f"{commit_of(folder, prev)}..{this}", t=30)
+    rc, out = git(folder, "log", "--first-parent", "--reverse", "--format=%H%x01%P%x01%an%x01%s%x01%b%x02", f"{prev}..{this}", t=30)
     if rc:
         return []
     items = []
-    for ln in out.splitlines():
-        if "\x1f" not in ln:
+    for rec in out.split("\x02"):
+        p = rec.strip("\n").split("\x01", 4)
+        if len(p) < 5:
             continue
-        sha, by, subj = ln.split("\x1f", 2)
+        sha, parents, by, subj, body = p
+        ps = parents.split()
+        if len(ps) >= 2:
+            subj = _title(subj, body)
+            rc2, who = git(folder, "log", "-1", "--format=%an", ps[1])
+            by = who if rc2 == 0 and who else by
         items.append({"sha": sha[:10], "text": subj.strip()[:160], "by": by})
     return items[-limit:]

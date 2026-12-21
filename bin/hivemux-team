@@ -3279,13 +3279,10 @@ def on_stop(pane, transcript):
     session, folder, team, role = found
     waits_start(session, folder)
     try:
-        deploy_follow_base(folder)
-    except Exception:
-        pass
-    try:
         inbox_turn_end(session, folder, role["id"], transcript)
     except Exception:
         pass
+    deploy_follow_safe(folder)          # after the delivery: git never delays a message / 전달 뒤에: git 이 메시지를 늦추지 않는다
     # every turn, so the mark follows what is open (new_questions) / 턴마다: 표시가 열린 것을 따라간다 (new_questions)
     asked = new_questions(pane, folder, team, role)
     st = tmux("show", "-pqv", "-t", pane, "@hivemux-diet").strip()
@@ -3707,7 +3704,7 @@ def deploys_of(folder):
 
 def _deploy_item(text):
     w = (text.split() or [""])[0]
-    return text if w.endswith(":") else w           # "Fix:" is a label, not an id: one title per piece / "Fix:" 는 이름표지 번호가 아니다
+    return text if w.endswith(":") and not re.search(r"[\d#]", w) else w   # "Fix:" is a label, not an id: one title per piece; "#12:" is an id / "Fix:" 는 이름표, "#12:" 는 번호
 
 
 def deploy_lane_conf(folder, lane):
@@ -3716,6 +3713,23 @@ def deploy_lane_conf(folder, lane):
         return dict(((load(team_dir(folder)).get("deploy") or {}).get("lanes") or {}).get(lane) or {})
     except Exception:
         return {}
+
+
+def deploy_out_stage(stages, conf):
+    """The stage where a release goes out: [deploy.lanes.<l>] out, else "deploy", else the stage before "verify" (any case); "" when none
+    릴리스가 나가는 단계: 레인 out 설정, 없으면 deploy, 없으면 verify 앞 단계. 없으면 빈 값"""
+    low = {x.lower(): x for x in stages}
+    want = str(conf.get("out") or "").lower()
+    if want in low:
+        return low[want]
+    if "deploy" in low:
+        return low["deploy"]
+    i = stages.index(low["verify"]) if "verify" in low else 0
+    return stages[i - 1] if i > 0 else ""
+
+
+def _deploy_out_at(x):
+    return x.get("out_at") or x.get("start", 0)
 
 
 def deploy_hints(folder, lane):
@@ -3774,17 +3788,31 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
                 rec.update({"n": n, "of": of})
             if detail:
                 rec["detail"] = detail[:200]
+            was = (r["stages"].get(key) or {}).get("state")
             r["stages"][key] = rec
+            out = deploy_out_stage(L["stages"], conf)
+            if key == out and st in ("run", "done") and was not in ("run", "done"):
+                r["out_at"] = now               # when it went out: the order of releases, not when the record began / 나간 때가 순서다
+                r.pop("closed", None)
+                r.pop("reason", None)
             if st == "done":
                 for k in L["stages"][:L["stages"].index(key)]:
                     if r["stages"].get(k, {}).get("state") != "done":
                         r["stages"][k] = {"state": "done", "at": now}
             if not r.get("commit") and key != L["stages"][0] and st in ("done", "run"):
                 r["commit"] = (dg.commit_of(folder, rel) if re.fullmatch(r"[0-9a-f]{7,40}", rel) else "") or dg.branch_head(folder, deploy_hints(folder, lane))
-            if key.lower() == "deploy" and st in ("run", "done") and not conf.get("multi"):
-                for o in rels:                  # J1: a newer release going out covers the older unfinished ones / 새 릴리스가 나가면 덜 끝난 옛것은 덮인다
-                    if (o is not r and o["lane"] == lane and not o.get("closed") and o.get("start", 0) <= r["start"]
-                            and any(o["stages"].get(k, {}).get("state") != "done" for k in L["stages"])):
+            if key == out and st in ("run", "done") and not conf.get("multi"):
+                for o in rels:                  # J1: a release going out covers the older unfinished ones / 나가는 릴리스는 덜 끝난 옛것을 덮는다
+                    if (o is r or o["lane"] != lane or o.get("closed")
+                            or all(o["stages"].get(k, {}).get("state") == "done" for k in L["stages"])):
+                        continue
+                    if o.get("out_at"):
+                        older = o["out_at"] <= _deploy_out_at(r)
+                    elif o.get("commit") and r.get("commit"):
+                        older = dg.is_ancestor(folder, o["commit"], r["commit"])
+                    else:
+                        older = o.get("start", 0) <= r["start"]
+                    if older:
                         o["closed"], o["reason"] = now, "superseded:" + rel
         for held, texts in ((False, items), (True, holds)):
             for t in texts:
@@ -3792,14 +3820,19 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
         if note:
             r["note"] = note[:200]
         if r.get("commit"):                     # J6: what it holds, from git / 든 것
-            prev = next((x["commit"] for x in sorted(rels, key=lambda x: x["start"], reverse=True) if x is not r and x["lane"] == lane
-                         and x.get("commit") and x["start"] <= r["start"] and (x["stages"].get("deploy") or {}).get("state") == "done"), "")
+            out = deploy_out_stage(L["stages"], conf)
+            prev = next((x["commit"] for x in sorted(rels, key=_deploy_out_at, reverse=True) if x is not r and x["lane"] == lane
+                         and x.get("commit") and _deploy_out_at(x) <= (r.get("out_at") or now)
+                         and (x["stages"].get(out) or {}).get("state") == "done"), "") if out else ""
             if prev or r.get("since"):
                 r["contents"] = dg.contents(folder, prev or r["since"], r["commit"])
         r["at"] = now
         mine = [x for x in rels if x["lane"] == lane]
         if len(mine) > DEPLOY_KEEP:
-            drop = {id(x) for x in sorted(mine, key=lambda x: x["start"])[:len(mine) - DEPLOY_KEEP]}
+            out = deploy_out_stage(L["stages"], conf)
+            went = [x for x in mine if out and (x["stages"].get(out) or {}).get("state") == "done"]
+            last = max(went, key=_deploy_out_at) if went else None      # the start point of what the next one holds is never trimmed / 다음 릴리스의 시작점은 지우지 않는다
+            drop = {id(x) for x in [y for y in sorted(mine, key=lambda x: x["start"]) if y is not last][:len(mine) - DEPLOY_KEEP]}
             data["releases"] = [x for x in rels if id(x) not in drop]
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -3987,57 +4020,95 @@ def keep_answer(pane, folder, role, transcript):
         _replies_put(folder, d)
 
 
+def deploy_follow_lane(team, data):
+    """The lane K2 records into: [deploy] lane, else the queue's lane when a queue is set up, else the first lane known / K2 가 쓰는 레인"""
+    lane = (team.get("deploy") or {}).get("lane")
+    if lane:
+        return lane
+    q = team.get("queue")
+    if isinstance(q, dict) and q:
+        return q.get("lane") or "dev"
+    lanes = list(((data.get("lanes") if isinstance(data, dict) else None) or {}))
+    return lanes[0] if lanes else "main"
+
+
+def deploy_follow_safe(folder):
+    """deploy_follow_base for hooks and loops: it never raises, die() included / 훅과 반복 안에서: 어떤 일에도 예외를 내지 않는다"""
+    try:
+        return deploy_follow_base(folder)
+    except (Exception, SystemExit):
+        return ""
+
+
+def _deploy_write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
 def deploy_follow_base(folder):
     """K2: the lane's base branch moved (a queue ship or any merge) -> a release with the merge stage done and the commit is recorded,
-    holding what came in since the last deploy. The lane is [deploy] lane, else the first lane known. Called from role hooks and
-    the queue watch; git only, no model. Not a git repo / no team.toml: nothing / 기준 브랜치가 움직였다: 머지 단계 기록"""
+    holding what came in since the last deploy; older open records of this kind are folded into it. The lane: deploy_follow_lane.
+    [deploy] follow = false turns it off. Git only, no model. Not a git repo / no team.toml: nothing
+    기준 브랜치가 움직였다: 머지 단계 기록. 같은 종류의 옛 열린 기록은 이 기록에 합친다. [deploy] follow = false 로 끈다"""
     import hivemux_deploy_git as dg
     try:
         team = load(team_dir(folder))
     except Exception:
         return ""
+    if (team.get("deploy") or {}).get("follow") is False:
+        return ""
     path = deploys_path(folder)
-    try:
-        data = json.loads(_read(path))
-    except ValueError:
-        data = {}
-    lanes = list(((data.get("lanes") if isinstance(data, dict) else None) or {}))
-    lane = (team.get("deploy") or {}).get("lane") or (lanes[0] if lanes else "main")
+
+    def read():
+        try:
+            d = json.loads(_read(path))
+        except ValueError:
+            d = {}
+        return d if isinstance(d, dict) else {}
+
+    data = read()
+    lane = deploy_follow_lane(team, data)
     head = dg.branch_head(folder, deploy_hints(folder, lane))
     if not head:
         return ""
+    stages = ((data.get("lanes") or {}).get(lane) or {}).get("stages") or list(DEPLOY_STAGES)
+    out = deploy_out_stage(stages, deploy_lane_conf(folder, lane))
+    merge = next((x for x in stages if x.lower() == "merge"), "") or (stages[stages.index(out) - 1] if out and stages.index(out) > 0 else "")
     with locked(path):
-        try:
-            data = json.loads(_read(path))
-        except ValueError:
-            data = {}
-        data = data if isinstance(data, dict) else {}
+        data = read()
         seen = data.setdefault("seen", {})
         old = seen.get(lane) or next((x.get("commit") for x in sorted(data.get("releases") or [], key=lambda x: x.get("start", 0), reverse=True)
                                       if x.get("lane") == lane and x.get("commit")), "")
         if old == head:
             return ""
-        known = any(x.get("lane") == lane and x.get("commit") == head for x in data.get("releases") or [])
-        seen[lane] = head
-        os.makedirs(team_dir(folder), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
-    if not old or known:
-        return ""                       # first sight (nothing to compare) or already recorded / 처음 봄, 이미 기록됨
-    deploy_record(folder, lane, head[:7], "merge", "done", commit=head)
-    with locked(path):
-        data = json.loads(_read(path))
-        for x in data["releases"]:
-            if x["lane"] == lane and x["id"] == head[:7] and not x.get("since"):
-                x["since"] = old
-                if not x.get("contents"):
-                    x["contents"] = dg.contents(folder, old, head)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        known = any(x.get("commit") == head for x in data.get("releases") or [])
+        if not old or known or not merge or not dg.is_ancestor(folder, old, head):
+            seen[lane] = head           # first sight, already recorded, no merge stage, or the branch went back / 처음, 이미 기록, 머지 단계 없음, 되돌림
+            _deploy_write(path, data)
+            return ""
+    try:
+        deploy_record(folder, lane, head[:7], merge, "done", commit=head)
+    except SystemExit:
+        pass
+    with locked(path):                  # seen is saved after the record, so a failed one is not lost / 기록한 뒤에 저장한다
+        data = read()
+        data.setdefault("seen", {})[lane] = head
+        rels = data.get("releases") or []
+        mine = next((x for x in rels if x.get("lane") == lane and x.get("id") == head[:7]), None)
+        if mine:
+            mine["auto"] = True
+            fold = [x for x in rels if x is not mine and x.get("lane") == lane and x.get("auto") and not x.get("closed")
+                    and not (out and (x["stages"].get(out) or {}).get("state") in ("run", "done"))]
+            for x in fold:
+                x["closed"], x["reason"] = int(time.time()), "superseded:" + mine["id"]
+            if not mine.get("since"):
+                mine["since"] = min(fold, key=lambda x: x.get("start", 0)).get("since", old) if fold else old
+            if not mine.get("contents"):
+                mine["contents"] = dg.contents(folder, mine["since"], head)
+        _deploy_write(path, data)
     return head
 
 
@@ -4638,10 +4709,7 @@ def on_start(pane, sid, source):
     session, folder, team, role = found
     remember_pid(folder, pane, role)
     watch_runner(folder)        # after a restart of the Mac, the team's watches go on / Mac 을 다시 켠 뒤에도 감시가 이어진다
-    try:
-        deploy_follow_base(folder)
-    except Exception:
-        pass
+    deploy_follow_safe(folder)
     # a fresh start in place of the /clear (bin/hivemux-claude-update: the cleared conversation was empty) carries on too
     # /clear 대신 새로 시작함 (bin/hivemux-claude-update: 비운 대화가 비어 있었다): 그래도 이어 간다
     if st == "clear" and source in ("clear", "startup"):
@@ -5192,6 +5260,7 @@ def queue_of(session):
             deploy_record(folder, lane, rel, stage, state, detail=detail, items=list(items))
         except SystemExit:
             pass
+        deploy_follow_safe(folder)
 
     return hivemux_queue.Queue(folder, cfg, tip, say, deploy), session, folder
 
@@ -5509,6 +5578,7 @@ def watch_loop(folder):
             if w and w.get("wake"):
                 _watch_wake(folder, path, w)
             on += bool(w and (w.get("on") or w.get("wake")))
+        deploy_follow_safe(folder)      # a merge while every role rests is recorded on the tick / 모두 쉬는 동안의 머지도 이 틱에 기록
         try:
             session = next((n for n, f in folders().items() if f == folder), "")
             on += bool(stall_follow(session, folder)) if session else 0
