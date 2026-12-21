@@ -1503,7 +1503,8 @@ function qParse(body) {
 // answer sent from My turn keeps its own state: ready (5 s, can be undone) → sending → sent → done, or failed.
 // 질문은 파일 속 위치가 아니라 물은 역할 + 제목으로 구분한다. 보낸 답마다 상태가 따로: 준비(5초, 되돌림) → 보내는 중 → 전달됨 → 처리됨, 또는 실패
 const SEND_MS = 5000, STUCK_MS = 600000;
-const qKey = q => (q.role || '') + '|' + q.head;
+// the question's own id (the server gives every question one; same-minute questions of one role share a heading) / 질문 자신의 id (같은 분의 질문은 제목이 같다)
+const qKey = q => q.id || (q.role || '') + '|' + q.head;
 const qDom = k => 'qa' + [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
 S.sends = {};
 S.seenQ = {};      // the last open question seen under each key / 키마다 마지막으로 본 열린 질문
@@ -1617,7 +1618,7 @@ function turnStep(d) {
 const PK = () => JSON.stringify(P());
 // the past entry of a question (its heading with the answered mark): by who asked and the heading without the marks / 지난 질문에서 같은 질문 찾기
 const headCore = h => String(h).replace(/\s*\((?:답을 기다림|waiting[^)]*|답변함[^)]*|답변 받음[^)]*|answered[^)]*)\)/ig, '').trim();
-S.pastOf = (t, q) => (t.past || []).find(p => p && p.role === q.role && headCore(p.head) === headCore(q.head));
+S.pastOf = (t, q) => (t.past || []).find(p => p && q.id && p.id === q.id) || (t.past || []).find(p => p && p.role === q.role && headCore(p.head) === headCore(q.head));
 const sendWho = (t, q) => (qRole(t, q) || {}).name || '?';
 // the one line that tells a send's state; the list row and the detail say the same words / 보내기 상태 한 줄: 목록 줄과 상세가 같은 문구
 function sendLine(t, q, s) {
@@ -1673,8 +1674,8 @@ function qDetail(t, x) {
         : s.st === 'ready' ? `<button class="btn primary" type="button" data-act="qundo" data-q="${esc(k)}">${tr('되돌리기', 'Undo')}</button>` : ''}
       ${s && s.st !== 'ready' && s.st !== 'failed' ? `<button class="btn${s.st === 'done' ? ' primary' : ''}" type="button" data-act="qnext">${tr('다음 질문', 'Next question')} <kbd>⌥↓</kbd></button>` : ''}<span style="flex:1"></span>
       ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
-      ${x.ghost || qChecking(q) ? '' : `<button class="btn" type="button" data-act="qrefresh" data-head="${esc(q.head)}">${tr('다시 확인', 'Check again')}</button>`}
-      ${x.ghost ? '' : `<button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button>`}<button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
+      ${x.ghost || qChecking(q) ? '' : `<button class="btn" type="button" data-act="qrefresh" data-q="${esc(k)}">${tr('다시 확인', 'Check again')}</button>`}
+      ${x.ghost ? '' : `<button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}" data-id="${esc(q.id || '')}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button>`}<button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
 }
 function pastDetail(t, x) {
   return `<div class="card bq quiet"><div class="qh"><span class="chip c-done">${x.pq.withdrawn ? tr('거둠', 'Withdrawn') : tr('답함', 'Answered')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div>
@@ -2070,7 +2071,7 @@ async function flushSends(all) {
   const due = Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'ready' && (all === true || Date.now() - s.at >= SEND_MS));
   if (!due.length) return;
   const live = ((team() || {}).questions || []), groups = {};
-  due.forEach(([k, s]) => { s.st = 'sending'; const q = live.find(x => qKey(x) === k) || s.q; (groups[s.pk] = groups[s.pk] || { p: s.p, list: [] }).list.push([k, { index: q.i, head: q.head, text: s.text }]); });
+  due.forEach(([k, s]) => { s.st = 'sending'; const q = live.find(x => qKey(x) === k) || s.q; (groups[s.pk] = groups[s.pk] || { p: s.p, list: [] }).list.push([k, { index: q.i, head: q.head, id: q.id || '', text: s.text }]); });
   S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team());
   await Promise.all(Object.values(groups).map(async g => {
     let r; try { r = await post('/team/question/answer', { ...g.p, answers: g.list.map(x => x[1]) }); } catch (e) { r = { ok: false }; }
@@ -2101,7 +2102,7 @@ const qNext = () => {
   S.tsel = nx.id; sendPurge(); S.bqKey = null; turnLive(t); sdReveal($('#t-detail'));
 };
 window.addEventListener('pagehide', () => {
-  Object.values(S.sends).filter(s => !s.kind && s.st === 'ready').forEach(s => { s.st = 'sending'; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s.p, answers: [{ index: s.q.i, head: s.q.head, text: s.text }] }) }); });
+  Object.values(S.sends).filter(s => !s.kind && s.st === 'ready').forEach(s => { s.st = 'sending'; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s.p, answers: [{ index: s.q.i, head: s.q.head, id: s.q.id || '', text: s.text }] }) }); });
 });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
@@ -2554,7 +2555,7 @@ const ACT = {
   qundo: b => undoSend(b.dataset.q),
   qnext: qNext,
   qrefresh: async b => {
-    const t = team(), all = !b.dataset.head, qs = (t.questions || []).filter(q => all || q.head === b.dataset.head), keys = qs.map(q => q.head);
+    const t = team(), all = !b.dataset.q, qs = (t.questions || []).filter(q => all || qKey(q) === b.dataset.q), keys = qs.map(q => q.id || q.head);
     if (!keys.length) return toast(tr('확인할 질문이 없습니다', 'No questions to check.'));
     qs.forEach(q => { S.refreshing[qKey(q)] = Date.now(); });
     S.bqKey = null; turnLive(t);
@@ -2583,7 +2584,7 @@ const ACT = {
   qopen: async b => { b.disabled = true; const r = await post('/team/file/open', { ...P(), path: b.dataset.p }); if (!r.ok) toast(r.say || tr('열지 못했습니다', 'Could not open it')); b.disabled = false; },
   qprevx: () => { const x = $('#qprev'); if (x) { x.hidden = true; x.innerHTML = ''; } },
   dpclose: async b => { const r = await post('/team/deploy/close', { ...P(), lane: b.dataset.lane, id: b.dataset.id }); toast(r.say || (r.ok ? tr('닫았습니다', 'Closed.') : tr('닫지 못했습니다', 'Could not close.'))); S.sig = ''; load(); },
-  qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },
+  qdone: async b => { b.disabled = true; const r = await post('/team/question/done', { ...P(), index: +b.dataset.i, head: b.dataset.head || '', id: b.dataset.id || '' }); if (!r.ok) toast(r.say || tr('표시하지 못했습니다', 'Could not mark it.')); S.sig = ''; load(); },
   trust: async () => { const r = await post('/team/trust', P()); toast(r.say); S.sig = ''; setTimeout(load, 1500); },
   wstop: async b => { b.disabled = true; const x = await post('/team/watch/stop', { ...P(), name: b.dataset.name }); toast(x.say); load(); },
   dietnow: async b => { b.disabled = true; const x = await post('/team/diet', { ...P(), id: b.dataset.id }); toast(x.say); load(); },

@@ -7,7 +7,7 @@ T = open(os.path.join(os.path.dirname(__file__), "..", "share", "office", "team.
 
 class AnswerSendFlow(unittest.TestCase):
     def test_key_is_not_a_position(self):
-        self.assertIn("const qKey = q => (q.role || '') + '|' + q.head;", T)
+        self.assertIn("const qKey = q => q.id || (q.role || '') + '|' + q.head;", T)
         self.assertNotIn("'q:' + q.i", T)
         self.assertNotRegex(T, r"S\.(drafts|picks)\[q\.i\]")
 
