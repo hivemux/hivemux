@@ -5570,15 +5570,15 @@ def watch_runner(folder):
         return
     if not any(w.get("on") for w in watches(folder)) and not watching_stalls(folder):
         return
-    # the runner holds runner.lock while it runs (watch_loop): two started at once, one stays
-    # 실행기는 도는 동안 runner.lock 을 잡는다 (watch_loop): 둘이 함께 떠도 하나만 남는다
-    if not runner_lock(folder, test=True):
-        return
-    path = os.path.join(watch_dir(folder), "runner.log")
-    hivemux_logs.rotate(path)       # the runner's output goes on in the file it is given: turned over as it starts / 시작할 때 돌린다
-    log = open(path, "a")
-    subprocess.Popen([sys.executable, os.path.realpath(__file__), "watch-loop", folder], stdin=subprocess.DEVNULL,
-                     stdout=log, stderr=log, start_new_session=True, cwd=folder, env=quiet_env())
+    # the runner holds runner.lock while it runs (watch_loop): two started at once, one stays; one of older code is replaced
+    # 실행기는 도는 동안 runner.lock 을 잡는다: 둘이 함께 떠도 하나만 남고, 옛 코드의 것은 바뀐다
+    def start():
+        path = os.path.join(watch_dir(folder), "runner.log")
+        hivemux_logs.rotate(path)       # the runner's output goes on in the file it is given: turned over as it starts / 시작할 때 돌린다
+        log = open(path, "a")
+        subprocess.Popen([sys.executable, STABLE, "watch-loop", folder], stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=log, start_new_session=True, cwd=folder, env=quiet_env())
+    runner_replace(os.path.join(watch_dir(folder), "runner.lock"), "watch-loop", folder, lambda: bool(runner_lock(folder, test=True)), start)
 
 
 def runner_lock(folder, test=False):
@@ -5704,12 +5704,16 @@ def waits_start(session, folder):
     """A role's Stop: a waits loop while any notes say "Waiting: ...", unless one runs"""
     if not hivemux_waits.waits(os.path.join(team_dir(folder), "notes"), time.time()):
         return
-    f = waits_lock(folder)
-    if not f:
-        return
-    f.close()
-    subprocess.Popen([sys.executable, os.path.realpath(__file__), "waits-loop", session, folder], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=quiet_env())
+    def free():
+        f = waits_lock(folder)
+        if f:
+            f.close()
+        return bool(f)
+
+    def start():
+        subprocess.Popen([sys.executable, STABLE, "waits-loop", session, folder], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=quiet_env())
+    runner_replace(os.path.join(team_dir(folder), "waits.lock"), "waits-loop", folder, free, start)
 
 
 def waits_loop(session, folder):
@@ -5721,7 +5725,12 @@ def waits_loop(session, folder):
     tdir = team_dir(folder)
     notes, told_path = os.path.join(tdir, "notes"), os.path.join(tdir, "waits.json")
     log = os.path.join(tdir, "waits.log")
+    sig = code_sig()
     while True:
+        sig = runner_reload(sig, ["waits-loop", session, folder], held, lambda t: hivemux_logs.log(log, t))
+        if sig is None:
+            return
+        runner_stamp(os.path.join(tdir, "waits.lock"))
         now = time.time()
         if not hivemux_waits.waits(notes, now):
             try:
@@ -5772,17 +5781,107 @@ def _stall_tick(folder):
 NO_SESSION_TICKS = 3
 
 
+def stable_path():
+    """This script by a path that survives an upgrade: a Homebrew keg (Cellar/<f>/<v>/..) by its opt link / 업그레이드 뒤에도 남는 경로"""
+    me = os.path.abspath(__file__)
+    m = re.match(r"^(.*)/Cellar/([^/]+)/[^/]+/(.*)$", me)
+    if m:
+        opt = f"{m.group(1)}/opt/{m.group(2)}/{m.group(3)}"
+        if os.path.exists(opt):
+            return opt
+    return me
+
+
+STABLE = stable_path()
+
+
+def code_files():
+    here = os.path.dirname(os.path.realpath(STABLE))
+    return [os.path.join(here, n) for n in sorted(os.listdir(here)) if n == "hivemux-team" or (n.startswith("hivemux_") and n.endswith(".py"))]
+
+
 def code_sig():
-    """The runner's own code: when it changes the runner restarts, so a fix reaches the runners that are already live / 실행기 코드가 바뀌면 다시 시작"""
-    here = os.path.dirname(os.path.realpath(__file__))
-    out = []
-    for n in sorted(os.listdir(here)):
-        if n == "hivemux-team" or (n.startswith("hivemux_") and n.endswith(".py")):
+    """The runners' code version: a hash of the files' times ("" when unreadable, e.g. a keg cleaned away: counts as changed) / 실행기 코드 버전"""
+    try:
+        return hashlib.sha1(repr([(f, os.stat(f).st_mtime_ns) for f in code_files()]).encode()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def code_error():
+    """"" when the code compiles, else why not: checked before a runner switches to it / 새 코드가 컴파일되는지"""
+    try:
+        for f in code_files():
+            with open(f, "rb") as fh:
+                compile(fh.read(), f, "exec")
+    except (OSError, SyntaxError, ValueError) as e:
+        return repr(e)[:200]
+    return ""
+
+
+def runner_stamp(lock_path):
+    """A runner writes its code version next to its lock: whatever starts runners compares it / 실행기가 자기 코드 버전을 남긴다"""
+    try:
+        with open(lock_path + ".ver", "w") as f:
+            f.write(code_sig())
+    except OSError:
+        pass
+
+
+def runner_reload(sig, args, held, say):
+    """The one reload path of every runner kind (watch-loop, waits-loop): when the code changed, run it afresh in place.
+    The new sig (code that does not compile is kept out: old code goes on, said once), or None when the exec failed (end, never run unlocked)
+    / 모든 실행기가 쓰는 재시작 길: 코드가 바뀌면 그 자리에서 다시 띄운다. 컴파일 안 되면 옛 코드로 계속"""
+    now = code_sig()
+    if now == sig:
+        return sig
+    err = code_error() or ("" if now else "code not readable")
+    if err:
+        say(f"{time.strftime('%F %T')} code changed but not switched, old code kept: {err}")
+        return now
+    held.close()                # the lock file is close-on-exec anyway / 잠금은 exec 에서 닫힌다
+    try:
+        os.execv(sys.executable, [sys.executable, STABLE, *args])
+    except OSError as e:
+        say(f"{time.strftime('%F %T')} reload failed, the runner ends: {e!r}")
+        return None
+
+
+def runner_replace(lock_path, kind, folder, lock_free, start):
+    """Whatever starts a runner (SessionStart, a deploy write, HQ restart) calls this: a live runner of another or unknown code
+    version is ended and a new one started, one path for every kind. Code that does not compile keeps the old runner.
+    kind: "watch-loop"/"waits-loop"; lock_free(): True when no runner holds the lock; start(): spawns one
+    / 시작하는 곳이 부르는 한 길: 코드 버전이 다르거나 모르는 실행기는 끝내고 새로 띄운다. 컴파일 안 되면 옛 것을 둔다"""
+    if os.environ.get("HIVEMUX_NO_RUNNER"):
+        return
+    if lock_free():
+        start()
+        return
+    try:
+        with open(lock_path + ".ver") as f:
+            ver = f.read().strip()
+    except OSError:
+        ver = ""
+    cur = code_sig()
+    if ver and ver == cur:
+        return
+    err = code_error() or ("" if cur else "code not readable")
+    if err:
+        hivemux_logs.log(lock_path + ".log", f"{time.strftime('%F %T')} runner of older code kept, new code not switched: {err}")
+        return
+    r = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if pid.isdigit() and f" {kind} " in cmd and cmd.endswith(" " + folder) and int(pid) != os.getpid():
             try:
-                out.append((n, os.stat(os.path.join(here, n)).st_mtime_ns))
+                os.kill(int(pid), 15)
             except OSError:
                 pass
-    return out
+    for _ in range(50):
+        if lock_free():
+            start()
+            return
+        time.sleep(0.1)
 
 
 def watch_loop(folder):
@@ -5793,15 +5892,12 @@ def watch_loop(folder):
         return
     away = 0
     sig = code_sig()
+    runner_stamp(os.path.join(d, "runner.lock"))
     while True:
-        if code_sig() != sig:       # the lock file is close-on-exec: the new process takes it again / 잠금은 exec 에서 닫힌다
-            held.close()
-            try:
-                os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "watch-loop", folder])
-            except OSError as e:
-                print(time.strftime("%F %T"), "reload", repr(e), flush=True)
-                held = runner_lock(folder) or held
-                sig = code_sig()
+        sig = runner_reload(sig, ["watch-loop", folder], held, lambda t: print(t, flush=True))
+        if sig is None:
+            return
+        runner_stamp(os.path.join(d, "runner.lock"))
         now = int(time.time())
         on = 0
         for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:

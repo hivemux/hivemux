@@ -65,8 +65,10 @@ class NoSession(unittest.TestCase):
         execs, n = [], [0]
         def sig():
             n[0] += 1
-            return n[0] > 1                 # the first call is the start; later calls differ
+            return "b" if n[0] > 1 else "a"   # the first call is the start; later calls differ
         team.code_sig, team.folders = sig, lambda: {}
+        saved["code_error"] = team.code_error
+        team.code_error = lambda: ""
         team.deploy_follow_safe, team.watching_stalls = lambda f: None, lambda f: False
         real = os.execv
         def fake(exe, argv):
@@ -81,6 +83,59 @@ class NoSession(unittest.TestCase):
                 setattr(team, k, v)
         self.assertEqual(len(execs), 1)
         self.assertEqual(execs[0][-2:], ["watch-loop", folder])
+
+    def run_replace(self, ver, ps, err="", free=(False, True)):
+        """runner_replace with ps, kill and the lock faked; (killed pids, started count)"""
+        import types
+        d = tempfile.mkdtemp()
+        lock = os.path.join(d, "runner.lock")
+        if ver is not None:
+            open(lock + ".ver", "w").write(ver)
+        killed, started, seq = [], [], list(free)
+        saved = (team.code_error, team.code_sig, team.subprocess, team.os.kill, team.time, os.environ.get("HIVEMUX_NO_RUNNER"))
+        os.environ.pop("HIVEMUX_NO_RUNNER", None)
+        team.code_error, team.code_sig = lambda: err, lambda: "new"
+        team.subprocess = types.SimpleNamespace(run=lambda *a, **k: types.SimpleNamespace(stdout=ps))
+        team.os.kill = lambda pid, sig: killed.append(pid)
+        team.time = type("T", (), {"time": staticmethod(time.time), "strftime": staticmethod(time.strftime), "sleep": staticmethod(lambda n: None)})
+        try:
+            team.runner_replace(lock, "watch-loop", "/p", lambda: seq.pop(0) if len(seq) > 1 else seq[0], lambda: started.append(1))
+        finally:
+            team.code_error, team.code_sig, team.subprocess, team.os.kill, team.time = saved[:5]
+            os.environ["HIVEMUX_NO_RUNNER"] = saved[5] or "1"
+        return killed, started
+
+    PS = "  123 /usr/bin/python3 /x/bin/hivemux-team watch-loop /p\n  456 /usr/bin/python3 /x/bin/hivemux-team watch-loop /other\n"
+
+    def test_s1_a_live_runner_of_unknown_or_other_code_is_replaced(self):
+        for ver in (None, "old"):
+            self.assertEqual(self.run_replace(ver, self.PS), ([123], [1]))
+
+    def test_s1_a_runner_of_the_same_code_stays(self):
+        self.assertEqual(self.run_replace("new", self.PS), ([], []))
+
+    def test_s4_new_code_that_does_not_compile_keeps_the_old_runner(self):
+        self.assertEqual(self.run_replace("old", self.PS, err="SyntaxError('x')"), ([], []))
+
+    def test_no_runner_is_started_fresh(self):
+        self.assertEqual(self.run_replace(None, "", free=(True,)), ([], [1]))
+
+    def test_s2_a_brew_keg_path_is_taken_by_its_opt_link(self):
+        d = tempfile.mkdtemp()
+        keg = os.path.join(d, "Cellar", "hivemux", "1.2", "libexec", "bin")
+        opt = os.path.join(d, "opt", "hivemux", "libexec", "bin")
+        os.makedirs(keg)
+        os.makedirs(opt)
+        open(os.path.join(opt, "hivemux-team"), "w").close()
+        me = team.__file__
+        team.__file__ = os.path.join(keg, "hivemux-team")
+        try:
+            self.assertEqual(team.stable_path(), os.path.join(opt, "hivemux-team"))
+        finally:
+            team.__file__ = me
+
+    def test_s5_waits_loop_reloads_the_same_way(self):
+        self.assertIn('runner_reload(sig, ["waits-loop"', open(team.__file__).read())
 
     def test_watch_runner_is_off_under_tests(self):
         self.assertTrue(os.environ.get("HIVEMUX_NO_RUNNER"))
