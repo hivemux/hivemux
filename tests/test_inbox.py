@@ -99,6 +99,18 @@ class InboxTest(unittest.TestCase):
         self.ib.ack("dev", "[m%s] late" % mid)                                          # a late ack clears it
         self.assertEqual(self.ib.overdue("dev"), [])
 
+    def test_waiting_for_a_busy_role_is_not_overdue_but_typed_and_untaken_is(self):
+        # lead 12-22: "not confirmed after retries" fired for a message that only waited for a busy qa
+        import time
+        self.ready = False
+        waits = self.ib.send("dev", "lead", "wait for idle")
+        t = time.time() + 5000
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=t), "busy")
+        self.assertEqual(self.ib.overdue("dev", now=t + 5000), [])
+        self.ready = True
+        self.assertEqual(self.ib.deliver("dev", self.typer, now=t), "typed")
+        self.assertEqual([m["id"] for m in self.ib.overdue("dev", now=t + 5000)], [waits])
+
     def test_a_busy_role_is_not_typed_again_until_it_rests_without_acking(self):
         mid = self.ib.send("dev", "lead", "do x")
         self.ib.deliver("dev", self.typer, now=1000)

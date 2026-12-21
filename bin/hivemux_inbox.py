@@ -220,7 +220,9 @@ class Inbox:
     def overdue(self, role, after=600, now=None):
         """Action messages older than `after` seconds still not acked, and the stuck ones / 오래 확인 안 된 것, 걸린 것"""
         now = now or time.time()
-        return [m for m in self.waiting(role) if now - m["at"] > after] + [self.message(role, i) for i in self.ids(role) if self.state(role, i) == "stuck"]
+        # only what was typed and not taken: one still waiting for a busy role was never put to it, so it is not "unconfirmed"
+        # 쳐 봤는데 안 받은 것만: 바쁜 역할을 기다리는 중인 것은 아직 건넨 적이 없으니 "확인 안 됨"이 아니다
+        return [m for m in self.waiting(role) if now - m["at"] > after and os.path.exists(self.path(role, m["id"], "sent"))] + [self.message(role, i) for i in self.ids(role) if self.state(role, i) == "stuck"]
 
     def roles(self):
         try:
