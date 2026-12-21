@@ -63,6 +63,7 @@ def normalize(subject, body, trailer=""):
 class Queue:
     def __init__(self, folder, cfg, tip_path, say=None, deploy=None, log=None):
         self.folder, self.cfg, self.tip = folder, cfg, tip_path
+        self.base_name = "main"
         self.q = os.path.join(folder, ".hivemux", "queue")
         self.say = say or (lambda role, text: None)          # tell a role / 역할에게 알림
         self.deploy = deploy or (lambda *a, **k: None)       # record a stage / 단계 기록
@@ -115,12 +116,16 @@ class Queue:
             rc, ref = git(self.folder, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
             base = ref.split("/", 1)[1] if rc == 0 and "/" in ref else ""
         base = base.split("/", 1)[1] if base.startswith("origin/") else base
+        self.base_name = base or "main"
         if not base or git(self.folder, "fetch", "-q", "origin", base)[0]:
             return None
         rc, head = git(self.folder, "rev-parse", "--short", "origin/" + base)
         if rc:
             return None
         ok = git(self.folder, "merge-base", "--is-ancestor", sha, "origin/" + base)[0] == 0
+        if not ok:          # a squash or rebase merge: every change of the tip is on the base already / 스쿼시·리베이스 머지도 들어간 것으로 센다
+            rc, cherry = git(self.folder, "cherry", "origin/" + base, sha)
+            ok = rc == 0 and not any(x.startswith("+") for x in cherry.splitlines())
         return head if ok else False
 
     def pending(self):
@@ -365,16 +370,21 @@ class Queue:
                         self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
                 return "ship failed"
             head = self.on_main(tip)       # K3: the remote's own base branch says so, not a role's words
-            if head is False:
-                self.deploy(lane, rel, "deploy", "fail", detail="not on main")
+            if head is False and self.cfg.get("main_check") == "block":
+                self.deploy(lane, rel, "deploy", "fail", detail=f"not on {self.base_name}")
                 st = self.state()
-                st["ship_failed"] = {"batch": batch, "tip": tip, "at": int(time.time()), "out": "the ship command ended well but the tip is not on the remote base branch"}
+                st["ship_failed"] = {"batch": batch, "tip": tip, "at": int(time.time()), "out": f"the ship command ended well but the tip is not on the remote base branch {self.base_name}"}
                 self.save_state(st)
                 for r in self.cfg.get("qa", []):
-                    self.result(r, f"queue: shipping {rel} ended well, but it is not on the remote base branch")
+                    self.result(r, f"queue: shipping {rel} ended well, but it is not on the remote base branch {self.base_name}")
                 for a in applied:
-                    self.result(a["e"][0], f"queue: the batch with {a['e'][1]} was shipped, but it is not on the remote base branch", notify=False)
+                    self.result(a["e"][0], f"queue: the batch with {a['e'][1]} was shipped, but it is not on the remote base branch {self.base_name}", notify=False)
                 return "not on main"
+            if head is False:               # default: tell, go on (ship exit 0 is the contract); a merge may still be on its way / 알리기만 하고 이어 간다
+                note = f"queue: {rel} was shipped, but its tip is not seen on {self.base_name} yet (main_check = \"block\" would hold the batch; false turns this off)"
+                for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
+                    self.result(r, note)
+                head = None
         else:
             head = None
         self.cleanup_branches(branches_out)
@@ -411,7 +421,7 @@ class Queue:
         for r in self.cfg.get("qa", []):
             self.result(r, summary)
         if head:
-            text = f"On main: {head} has {', '.join(a['subject'] for a in applied)[:300]} (checked on the remote)"
+            text = f"On {self.base_name}: {head} has {', '.join(a['subject'] for a in applied)[:300]} (checked on the remote)"
             for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
                 self.result(r, text)
         for a in applied:

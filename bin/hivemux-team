@@ -1493,7 +1493,7 @@ def status(session):
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
-                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "stalls": stalls(folder), "watches": watch_brief(folder),
+                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "stalls": _safe(stalls, folder, []), "watches": watch_brief(folder),
                      "worktrees": worktrees_view(folder), "today": today_view(session, folder, team),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
@@ -3168,44 +3168,92 @@ def open_after():
 STALL_QUEUE, STALL_DEPLOY = 300, 1800     # seconds without a sign of life before "stall suspected" (and 2x the stage's median) / 멈춤 의심 기준
 
 
+def _safe(fn, folder, default):
+    try:
+        return fn(folder)
+    except Exception:
+        return default
+
+
 def _median(xs):
     xs = sorted(x for x in xs if isinstance(x, (int, float)))
     return xs[len(xs) // 2] if xs else 0
 
 
+def stall_conf(team):
+    """[stall] of team.toml: queue_min, deploy_min, wake (false: no wakes, the page still shows), deploy (false: records are not watched)
+    [stall] 설정: 큐 몇 분, 배포 몇 분, wake=false 면 깨우지 않는다, deploy=false 면 배포 기록은 보지 않는다"""
+    c = dict(team.get("stall") or {})
+    num = lambda k, d: float(c[k]) * 60 if isinstance(c.get(k), (int, float)) and c[k] > 0 else d
+    return {"queue": num("queue_min", STALL_QUEUE), "deploy": num("deploy_min", STALL_DEPLOY), "wake": c.get("wake") is not False,
+            "deploy_on": c.get("deploy") is not False}
+
+
+def watched_records(folder, team=None):
+    """The open deploy records worth watching: [(record, stage now)]. Not records the deploy stage was never written on (the merges K2 records
+    in a project that does not deploy through hivemux), not closed or finished ones; a stage is stalled only while it is in `run`
+    지켜볼 열린 배포 기록과 지금 단계. 배포 단계를 쓴 적 없는 기록 (K2 가 남긴 머지), 닫힌 것, 끝난 것은 뺀다"""
+    try:
+        team = team or load(team_dir(folder))
+        if not stall_conf(team)["deploy_on"]:
+            return []
+        data = deploys_of(folder) or {}
+    except Exception:
+        return []
+    lanes, out = data.get("lanes") or {}, []
+    for r in data.get("releases") or []:
+        try:
+            names = (lanes.get(r["lane"]) or {}).get("stages") or DEPLOY_STAGES
+            st = r.get("stages") or {}
+            if r.get("closed") or all(st.get(k, {}).get("state") == "done" for k in names):
+                continue
+            o = deploy_out_stage(names, deploy_lane_conf(folder, r["lane"]))
+            if not o or not any(k in st for k in names[names.index(o):]):
+                continue
+            cur = max(st, key=lambda k: st[k].get("at", 0)) if st else ""
+            if cur and st[cur].get("state") == "run":
+                out.append((r, cur))
+        except (KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
 def stalls(folder, now=None):
     """What looks stuck, from files only (0 tokens): the queue's stage with no heartbeat for max(5 min, 2x that stage's median), an open
-    deploy record unchanged for max(30 min, 2x the lane's stage median). [{kind, key, stamp, mins, what}]; none without a [queue] / a record
-    파일만 보고 멈춘 듯한 것: 하트비트가 없는 큐 단계, 변화가 없는 열린 배포 기록"""
+    deploy record whose stage is running and unchanged for max(30 min, 2x the lane's stage median). [{kind, key, stamp, mins, what}]; none without a [queue] / a record
+    파일만 보고 멈춘 듯한 것: 하트비트가 없는 큐 단계, 실행 중인 채 변화가 없는 열린 배포 기록"""
     now, scale, out = now or time.time(), time_scale(), []
     try:
         team = load(team_dir(folder))
+        conf = stall_conf(team)
     except Exception:
         return out
     try:
         st = json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}") if team.get("queue") else {}
+        st = st if isinstance(st, dict) else {}
     except ValueError:
         st = {}
     if st.get("stage") and st.get("beat"):
-        thr = max(STALL_QUEUE / scale, 2 * _median((st.get("stage_secs") or {}).get(st["stage"]) or []))
+        thr = max(conf["queue"] / scale, 2 * _median((st.get("stage_secs") or {}).get(st["stage"]) or []))
         if now - st["beat"] > thr:
             out.append({"kind": "queue", "key": "queue", "stamp": st["beat"], "mins": max(1, int((now - st["beat"]) * scale // 60)),
                         "what": f"{st['stage']}" + (f" ({st['item']})" if st.get("item") else "")})
-    rels = (deploys_of(folder) or {}).get("releases") or []
-    for r in rels:
+    data = deploys_of(folder) or {}
+    rels, lanes = data.get("releases") or [], data.get("lanes") or {}
+    gaps = {}
+    for r, cur in watched_records(folder, team):
         lane = r["lane"]
-        if r.get("closed") or all(r["stages"].get(k, {}).get("state") == "done" for k in deploy_stages_of(folder, lane)):
-            continue
-        gaps = []
-        for o in rels:
-            if o["lane"] == lane and all(o["stages"].get(k, {}).get("state") == "done" for k in deploy_stages_of(folder, lane)):
-                prev = o.get("start", 0)
-                for k in sorted(o["stages"], key=lambda k: o["stages"][k].get("at", 0)):
-                    gaps.append(o["stages"][k].get("at", 0) - prev)
-                    prev = o["stages"][k].get("at", 0)
+        if lane not in gaps:
+            names = (lanes.get(lane) or {}).get("stages") or DEPLOY_STAGES
+            gaps[lane] = []
+            for o in rels:
+                if o["lane"] == lane and all(o["stages"].get(k, {}).get("state") == "done" for k in names):
+                    prev = o.get("start", 0)
+                    for k in sorted(o["stages"], key=lambda k: o["stages"][k].get("at", 0)):
+                        gaps[lane].append(o["stages"][k].get("at", 0) - prev)
+                        prev = o["stages"][k].get("at", 0)
         last = r.get("at") or r.get("start") or 0
-        if now - last > max(STALL_DEPLOY / scale, 2 * _median(gaps)):
-            cur = next((k for k in deploy_stages_of(folder, lane) if r["stages"].get(k, {}).get("state") != "done"), "")
+        if now - last > max(conf["deploy"] / scale, 2 * _median(gaps[lane])):
             out.append({"kind": "deploy", "key": f"deploy:{lane}:{r['id']}", "stamp": last, "mins": max(1, int((now - last) * scale // 60)),
                         "what": f"{lane} {r['id']} {cur}".strip()})
     return out
@@ -3216,41 +3264,60 @@ def deploy_stages_of(folder, lane):
 
 
 def stall_follow(session, folder):
-    """Wake the lead once for each stall (a new beat or change makes a new one); True while something is still being watched
-    멈춘 듯한 것마다 리드를 한 번 깨운다. 아직 지켜볼 것이 있으면 True"""
+    """Wake the lead for what looks stuck: ONE message per tick listing the new stalls (a new beat or change makes a new one), a deploy-only
+    list at most once in 30 min and as fyi. The first time, stalls older than a day are only marked (the page shows them). True while
+    something is still being watched / 멈춘 듯한 것을 리드에게 한 번에 한 줄로. 배포만이면 30분에 한 번, fyi. 처음엔 하루 넘은 것은 표시만"""
     path = os.path.join(team_dir(folder), "stall.json")
     try:
         marks = json.loads(_read(path) or "{}")
+        marks = marks if isinstance(marks, dict) else {}
     except ValueError:
         marks = {}
+    first = not os.path.exists(path)
     team = load(team_dir(folder))
-    lead = next((r["id"] for r in team["role"] if r.get("lead")), team["role"][0]["id"])
-    now_stalls = stalls(folder)
-    for x in now_stalls:
-        if marks.get(x["key"]) == x["stamp"]:
-            continue
-        marks[x["key"]] = x["stamp"]
-        word = "Stalled" if x["kind"] == "queue" else "Deploy stalled"
+    lead = next((r["id"] for r in team["role"] if r.get("lead")), "")
+    now, now_stalls = time.time(), stalls(folder)
+    new = [x for x in now_stalls if marks.get(x["key"]) != x["stamp"]]
+    if first:
+        old = [x for x in new if now - x["stamp"] > 86400 / time_scale()]
+        for x in old:
+            marks[x["key"]] = x["stamp"]
+        new = [x for x in new if x not in old]
+    wake = stall_conf(team)["wake"] and lead
+    queue_new = [x for x in new if x["kind"] == "queue"]
+    if new and wake and (queue_new or now - marks.get("_digest_at", 0) > 1800 / time_scale()):
+        for x in new:
+            marks[x["key"]] = x["stamp"]
+        if not queue_new:
+            marks["_digest_at"] = int(now)
+        live = {f"deploy:{r['lane']}:{r['id']}" for r in (deploys_of(folder) or {}).get("releases") or []}
+        marks = {k: v for k, v in marks.items() if not k.startswith("deploy:") or k in live}
+        with open(path + ".tmp", "w") as f:             # marked before the send: a failing send is not repeated every tick / 보내기 전에 표시한다
+            json.dump(marks, f)
+        os.replace(path + ".tmp", path)
+        lines = "; ".join(("Stalled: " if x["kind"] == "queue" else "Deploy stalled: ") + f"{x['what']} ({x['mins']} min)" for x in new)
         try:
-            send_msg(session, lead, f"{word}: {x['what']}, no sign of life for {x['mins']} min (stall suspected). Look at it, or close the record.", "hivemux")
-        except SystemExit:
+            send_msg(session, lead, f"{lines}. No sign of life, stall suspected: look at it, or close the record.", "hivemux", "action" if queue_new else "fyi")
+        except (Exception, SystemExit):
             pass
+    elif first or (not wake and new):
         with open(path + ".tmp", "w") as f:
             json.dump(marks, f)
         os.replace(path + ".tmp", path)
-    return bool(now_stalls) or watching_stalls(folder)
+    return bool(now_stalls or watching_stalls(folder)) and stall_conf(team)["wake"]
 
 
 def watching_stalls(folder):
-    """Is there a queue stage or an open deploy record the loop should keep looking at / 계속 볼 것이 있나"""
+    """Is there a queue stage or a running deploy record the loop should keep looking at / 계속 볼 것이 있나"""
     try:
         team = load(team_dir(folder))
-        if team.get("queue") and json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}").get("stage"):
+        if not stall_conf(team)["wake"]:
+            return False
+        if team.get("queue") and (json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}") or {}).get("stage"):
             return True
+        return bool(watched_records(folder, team))
     except Exception:
         return False
-    return any(not r.get("closed") and any(r["stages"].get(k, {}).get("state") != "done" for k in deploy_stages_of(folder, r["lane"]))
-               for r in (deploys_of(folder) or {}).get("releases") or [])
 
 
 def inbox_follow(ib, session, folder, team):
@@ -5600,9 +5667,10 @@ def watch_loop(folder):
         deploy_follow_safe(folder)      # a merge while every role rests is recorded on the tick / 모두 쉬는 동안의 머지도 이 틱에 기록
         try:
             session = next((n for n, f in folders().items() if f == folder), "")
-            on += bool(stall_follow(session, folder)) if session else 0
+            on += bool(stall_follow(session, folder)) if session else bool(watching_stalls(folder))
         except (Exception, SystemExit) as e:
             print(time.strftime("%F %T"), "stall", repr(e), flush=True)
+            on += bool(watching_stalls(folder))
         if not on:
             return
         time.sleep(20 if time_scale() == 1 else 3)
