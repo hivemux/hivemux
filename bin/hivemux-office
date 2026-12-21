@@ -1702,6 +1702,8 @@ def team_post(action, req):
         ok, msg = team_call(teams.question_done, project, int(req.get("index", -1)), str(req.get("head") or ""))
     elif action == "question/answer":
         ok, msg = team_call(teams.question_answer, project, [a for a in (req.get("answers") or []) if isinstance(a, dict)][:40])
+    elif action == "question/wake":
+        ok, msg = team_call(teams.question_wake, project, str(req.get("role") or ""), str(req.get("head") or ""))
     elif action == "deploy/close":
         ok, msg = team_call(teams.deploy_close, project, str(req.get("lane") or ""), str(req.get("id") or ""))
     elif action == "reply/done":

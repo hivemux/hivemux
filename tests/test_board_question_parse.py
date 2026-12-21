@@ -13,7 +13,7 @@ HTML = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 class QParse(unittest.TestCase):
     def parse(self, body):
         src = open(HTML, encoding="utf-8").read()
-        js = src[src.index("function qParse(body) {"):src.index("const qCompose")]
+        js = src[src.index("function qParse(body) {"):src.index("// A question is told apart")]
         r = subprocess.run(["node", "-e", js + "\nconsole.log(JSON.stringify(qParse(JSON.parse(process.argv[1]))))", json.dumps(body)],
                            capture_output=True, text=True, timeout=20)
         self.assertEqual(r.returncode, 0, r.stderr)

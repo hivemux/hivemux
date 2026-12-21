@@ -1604,7 +1604,7 @@ function sendRow(t, x) {
 function qDetail(t, x) {
   const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s), id = qDom(k);
   const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
-      <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r && r.pane ? ` <button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('깨우기: 창 열기', 'Wake it: open its window')}</button>` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
+      <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r ? ` <button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? ` <button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
   return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
@@ -2489,6 +2489,7 @@ const ACT = {
   pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
   qundo: b => undoSend(b.dataset.q),
   qnext: qNext,
+  qwake: async b => { b.disabled = true; const r = await post('/team/question/wake', { ...P(), role: b.dataset.role, head: b.dataset.head }); toast(r.say || (r.ok ? tr('깨웠습니다', 'Woke it') : tr('깨우지 못했습니다', 'Could not wake it'))); b.disabled = false; },
   sendjump: () => { const t = team(), x = turnItems(t).find(y => y.q && S.sends[qKey(y.q)] && S.sends[qKey(y.q)].st !== 'done'); if (x) { S.tsel = x.id; S.bqKey = null; turnLive(t); sdReveal($('#t-detail')); } },
   note: b => noteDrawer(b.dataset.id),
   noteclose: () => { $('#ndrawer').hidden = true; },

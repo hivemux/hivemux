@@ -3902,6 +3902,18 @@ def question_done(session, index, head=""):
         die(tr("그 질문을 찾을 수 없습니다 (이미 답했거나 바뀌었습니다)", "That question was not found (answered or changed)"))
 
 
+def question_wake(session, role, head=""):
+    """The team page's Wake: an answer was sent and nothing came of it; send the role a pointer to the answer already
+    written under its question in questions.md (a kept message, typed when the role rests, so it wakes it)
+    팀 화면의 깨우기: 보낸 답이 오래 처리되지 않았다. questions.md 의 질문 아래 이미 적힌 답을 가리키는 메시지를 역할에게 보낸다"""
+    session, folder = project(session)
+    where = f" '{str(head)[:80]}'" if head else ""
+    mid, got = send_msg(session, str(role), ai(
+        f"(hivemux 팀 화면) 사용자가 보낸 답이 아직 처리되지 않은 것 같습니다. {os.path.join(team_dir(folder), 'questions.md')} 에서{where} 아래 '사용자 답 (팀 화면)'을 읽고 이어서 하십시오.",
+        f"(hivemux team page) The user's answer does not look handled yet. Read the 'The user's answer (team page)' line under{where or ' your question'} in {os.path.join(team_dir(folder), 'questions.md')} and carry on."), "user")
+    return tr("깨웠습니다", "Woke it") if got else tr("보관했습니다, 역할이 쉬면 전달합니다", "Kept; delivered when the role rests")
+
+
 def question_answer(session, answers):
     """The team page's Send and Send all: answers [{"index", "head", "text"}] go to the roles that asked, one message
     per role (each wakes once), straight, not through the lead; each is written under its question and marked
