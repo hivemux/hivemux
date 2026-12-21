@@ -784,6 +784,8 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
   #t-detail .iacts .btn:not(.primary):not(.ghost) { background: var(--panel); border-color: var(--edge); }
   #t-detail .iacts .btn.ghost { border: 1px solid var(--edge); background: var(--panel); color: var(--fg); }
   .bbar { position: static; flex-wrap: wrap; }
+  .bbar #b-info { flex: 1 1 100%; }
+  .bbar #b-refresh, .bbar #b-all { flex: 1 1 0; }
   .pair { grid-template-columns: minmax(0, 1fr); }
   .teambar .moderow .seg { width: 100%; overflow-x: auto; }
   .rep .dayh > .nav.noprint { margin-left: 0; }

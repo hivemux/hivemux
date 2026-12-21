@@ -55,10 +55,13 @@ class ReviveRealPane(unittest.TestCase):
         tmux("set", "-p", "-t", self.panes["closed"], "@claude_closed", "1")
         tmux("set", "-p", "-t", self.panes["offwork"], "@claude_offwork", "1")
         tmux("set", "-p", "-t", self.panes["spent"], "@hivemux-revive", str(int(time.time()) - 60))
-        for _ in range(40):
-            if all(tmux("capture-pane", "-p", "-t", p).stdout.strip() for p in self.panes.values()):
+        # state, not time: every pane shows its "%" prompt (zsh is up and reads keys) before the sweep types into one
+        for _ in range(600):
+            if all(tmux("capture-pane", "-p", "-t", p).stdout.strip().endswith("%") for p in self.panes.values()):
                 break
             time.sleep(0.05)
+        else:
+            self.fail("the shells did not come up")
         claude = os.path.join(self.tmp, "hivemux-claude")
         with open(claude, "w") as f:
             f.write(FAKE_CLAUDE.format(dir=self.tmp))

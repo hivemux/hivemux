@@ -18,6 +18,9 @@ class HqBugs(unittest.TestCase):
         self.assertIn(".answ { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 100%; }", css)
         self.assertIn(".answ .alist { width: 400px; max-width: 100%;", css)
 
+    def test_bulk_send_hint_full_width_at_390(self):
+        self.assertIn(".bbar #b-info { flex: 1 1 100%; }", read("design.css"))
+
     def test_panel_resize_divides_by_ui_scale(self):
         html = read("team.html")
         self.assertIn("const qpK = ", html)
