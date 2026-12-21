@@ -5869,7 +5869,7 @@ def runner_replace(lock_path, kind, folder, lock_free, start):
     if err:
         hivemux_logs.log(lock_path + ".log", f"{time.strftime('%F %T')} runner of older code kept, new code not switched: {err}")
         return
-    r = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True)
+    r = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, errors="replace")
     for line in r.stdout.splitlines():
         pid, _, cmd = line.strip().partition(" ")
         if pid.isdigit() and f" {kind} " in cmd and cmd.endswith(" " + folder) and int(pid) != os.getpid():
