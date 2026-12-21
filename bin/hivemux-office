@@ -46,6 +46,7 @@ import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, 
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
 from hivemux_type import send   # the one way keys go into a pane
+import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
 import hivemux_testing       # panes a test still runs for (state "test")
 
@@ -2201,11 +2202,7 @@ def from_tmux(client):
 def note_open(*a):
     """One line per office press from a remote screen, to see where one stops (the other Mac drops its own errors)"""
     try:
-        os.makedirs(OFFICE_DIR, exist_ok=True)
-        with open(os.path.join(OFFICE_DIR, "open.log"), "a") as f:
-            f.write(time.strftime("%m-%d %H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
-        if os.path.getsize(os.path.join(OFFICE_DIR, "open.log")) > 100000:
-            os.replace(os.path.join(OFFICE_DIR, "open.log"), os.path.join(OFFICE_DIR, "open.log.1"))
+        hivemux_logs.log(os.path.join(OFFICE_DIR, "open.log"), time.strftime("%m-%d %H:%M:%S ") + " ".join(str(x) for x in a))
     except OSError:
         pass
 
