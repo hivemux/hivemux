@@ -667,7 +667,7 @@ def cmd_add(args):
     if not main:
         print(tr("git 저장소가 아닙니다", "Not a git repository"))
         return 1
-    base = base or default_base(main)
+    base = base or (default_base(main) if role_of_pane() else "HEAD")   # only a team role starts from the shipped head
     dest = os.path.join(ROOT, project_name(main), name)
     reused = take_from_pool(main, project_name(main), name, base) if share else ""
     if reused:

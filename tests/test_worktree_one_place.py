@@ -37,6 +37,16 @@ class OnePlace(unittest.TestCase):
         self.assertEqual(row["project"], "myproj")
         self.assertEqual(row["flags"], [])
 
+    def test_add_without_a_role_starts_from_head_not_origin(self):
+        c = lambda *a: sh("git", "-c", "user.name=t", "-c", "user.email=t@t", *a, cwd=self.repo)
+        c("update-ref", "refs/remotes/origin/main", "HEAD")
+        c("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        c("checkout", "-q", "-b", "feat")
+        c("commit", "-q", "--allow-empty", "-m", "featwork")
+        r = self.run_wt("add", "plain")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("featwork", sh("git", "log", "--format=%s", cwd=r.stdout.strip().splitlines()[-1]).stdout)
+
     def test_a_worktree_elsewhere_is_a_stray_and_adopt_moves_it(self):
         stray = os.path.join(self.tmp, "elsewhere")
         sh("git", "worktree", "add", "-q", "-b", "x", stray, cwd=self.repo)
