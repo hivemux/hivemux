@@ -1,24 +1,36 @@
-"""List+detail screens keep the detail in view while the page scrolls (browser check: .hivemux/work/core/detail-in-view.mjs)."""
+"""Every list+detail screen (My turn, Answers, Config) uses one sticky-detail path: .sdgrid / .sdetail, --stick measured in JS.
+Browser check: .hivemux/work/core/detail-in-view.mjs and .hivemux/work/qa/pw/detail-header-qa.mjs."""
 import os, re, unittest
 
 T = open(os.path.join(os.path.dirname(__file__), "..", "share", "office", "team.html"), encoding="utf-8").read()
 
 
 class DetailInView(unittest.TestCase):
-    def test_my_turn_detail_sticky(self):
-        self.assertRegex(T, r"\.tgrid > \.tdetail \{[^}]*position: sticky[^}]*overflow: auto")
-
-    def test_org_detail_sticky_uses_set_offsets(self):
-        m = re.search(r"\.orgwrap \.sheet3 \{([^}]*)\}", T)
+    def test_shared_rule(self):
+        m = re.search(r"\n\.sdetail \{([^}]*)\}", T)
         self.assertIn("position: sticky", m.group(1))
         self.assertIn("var(--stick", m.group(1))
-        self.assertNotIn("--hdrh", m.group(1))  # never set on this page
+        self.assertIn("var(--tail", m.group(1))
+        self.assertIn("overflow: auto", m.group(1))
+        self.assertIn(".sdetail.sd-stacked", T)
 
-    def test_header_bottom_measured(self):
-        # the sticky offset is the header's measured bottom, not a constant (the title slid under the header)
+    def test_every_list_detail_screen_uses_it(self):
+        for needle in ('class="tgrid sdgrid"', 'class="tdetail sdetail"', 'class="orgwrap sdgrid', 'class="card sheet3 sdetail"',
+                       'class="agrid sdgrid"', 'class="card athread sdetail"'):
+            self.assertIn(needle, T)
+
+    def test_no_second_sticky_detail_path(self):
+        # no other rule makes a detail panel sticky or static by itself
+        for line in T.splitlines():
+            if re.match(r"\s*(\.tdetail|\.tgrid > \.tdetail|\.orgwrap \.sheet3 |\.athread)\s*\{", line) or ".orgwrap .sheet3 { position" in line:
+                self.assertNotIn("sticky", line)
+                self.assertNotIn("position: static", line)
+
+    def test_header_bottom_measured_and_reveal(self):
         self.assertIn("getBoundingClientRect().bottom", T)
         self.assertIn("'--stick'", T)
-        self.assertRegex(T, r"\.tgrid > \.tdetail \{[^}]*top: calc\(var\(--stick[^}]*max-height: calc\(100vh - var\(--stick")
+        self.assertIn("window.sdReveal", T)
+        self.assertEqual(T.count("sdReveal("), 3)   # used by turn, answers, config
 
 
 if __name__ == "__main__":

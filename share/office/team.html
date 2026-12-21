@@ -254,7 +254,11 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap.closed > .orgr { display: none; } .orgwrap.closed { grid-template-columns: minmax(0, 1fr); }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
-.orgwrap .sheet3 { scroll-margin-top: calc(var(--stick, 120px) + 8px); position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; }
+/* one path for every list+detail screen (My turn, Answers, Config): the detail sticks under the measured header bottom
+   (--stick), is as tall as the room left (--tail) with its own scroll; stacked under its list it flows (sd-stacked, set in JS)
+   목록+상세 화면 모두 한 길: 상세는 잰 머리 아래(--stick)에 붙고, 남은 높이만큼만 커서 안에서 스크롤. 목록 밑에 쌓이면 그냥 흐른다 */
+.sdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); scroll-margin-top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; align-self: flex-start; }
+.sdetail.sd-stacked { position: static; max-height: none; overflow: visible; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
 .sheet3 { display: flex; flex-direction: column; }
@@ -265,7 +269,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .sheet3 .prompt { flex: 1; min-height: 260px; }
 .sheet3 pre.prompt { max-height: 640px; }
 .sheet3 .grow { flex: 1; }
-@media (max-width: 1100px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } .orgwrap .sheet3 { position: static; max-height: none; } }
+@media (max-width: 1100px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -467,8 +471,6 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .iacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bq textarea, .rp textarea { min-height: 76px; }
 @media (max-width: 899px) { .tgrid { grid-template-columns: 1fr; } }
-/* the detail stays in view while the list scrolls: sticky under the bars, its own scroll when taller / 목록이 스크롤돼도 상세는 보인다 */
-@media (min-width: 900px) { .tgrid > .tdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; } }
 .bturn { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-color: var(--honey); background: var(--honey-bg); box-shadow: none; }
 .bturn b { flex: 1; font-size: 14px; }
 .bcols { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
@@ -950,12 +952,22 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
   const stick = () => { raf = 0;
     const b = Math.ceil(Math.max(0, ...[...document.querySelectorAll('.hdr, .titlerow, .top')].filter(e => /^(sticky|fixed)$/.test(getComputedStyle(e).position)).map(e => e.getBoundingClientRect().bottom)));
     document.documentElement.style.setProperty('--stick', b + 'px');
-    // room the page leaves under the list+detail block: the detail is kept short enough to stay put at the page end
-    const g = document.querySelector('.tgrid, .orgwrap'), de = document.documentElement;
-    de.style.setProperty('--tail', g ? Math.max(0, Math.ceil(de.scrollHeight - (g.getBoundingClientRect().bottom + scrollY))) + 'px' : '0px'); };
+    // list+detail blocks: which details are stacked under their list, and the room the page leaves under the block
+    const de = document.documentElement; let tail = null;
+    for (const g of document.querySelectorAll('.sdgrid')) {
+      const d = g.querySelector('.sdetail'); if (!d) continue;
+      let it = d; while (it.parentElement !== g) it = it.parentElement;
+      const rest = [...g.children].filter(c => c !== it && c.offsetHeight), below = Math.max(0, ...rest.map(c => c.getBoundingClientRect().bottom));
+      d.classList.toggle('sd-stacked', !!rest.length && it.getBoundingClientRect().top >= below - 2);
+      if (tail === null && it.offsetHeight) tail = Math.max(0, Math.ceil(de.scrollHeight - (g.getBoundingClientRect().bottom + scrollY)));
+    }
+    de.style.setProperty('--tail', (tail || 0) + 'px'); };
   const soon = () => { if (!raf) raf = requestAnimationFrame(stick); };
   addEventListener('scroll', soon, { passive: true }); addEventListener('resize', soon);
   for (const e of document.querySelectorAll('.hdr, .titlerow, .top, main')) new ResizeObserver(soon).observe(e);
+  new MutationObserver(soon).observe($('#main'), { childList: true, subtree: true });
+  // a newly picked item shows its detail when that sits under the list (stacked), right under the header
+  window.sdReveal = box => { if (!box) return; stick(); if (box.classList.contains('sd-stacked')) requestAnimationFrame(() => box.scrollIntoView({ block: 'start' })); };
   stick();
 }
 // What it gives up stays below it as margin, so the page is as long as before: else a page that scrolls only a
@@ -1502,9 +1514,9 @@ function renderTurn(m) {
   m.className = 'cols';
   m.innerHTML = `<div class="bd" style="grid-column:1/-1">
     <div class="trow"><div class="seg tfilter" role="group" aria-label="${tr('종류 거르기', 'Filter by kind')}" id="t-filter"></div><div id="t-scope"></div></div>
-    <div class="tgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
+    <div class="tgrid sdgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
       <div class="tkeys muted small" id="t-keys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
-    <section class="tdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
+    <section class="tdetail sdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
     <div class="card bbar" id="b-bar"><span id="b-info"></span><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null;
   m.oninput = e => { const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; boardBar(team()); } };
@@ -1770,9 +1782,9 @@ function ansLive(t) {
   if (!its.length) return put('#a-body', ansEmptyHtml(t));
   if (narrow && S.aview === 'thread' && sel) { put('#a-body', ansNarrowThread(sel, its)); const th = $('.a-thr'); if (th) th.scrollTop = th.scrollHeight; return; }
   if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="al">${its.map(ansRow).join('')}</div></section>`);
-  put('#a-body', `<div class="agrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl">${tr('최신순', 'Newest first')}</div><div class="al">${its.map(ansRow).join('')}</div>
+  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl">${tr('최신순', 'Newest first')}</div><div class="al">${its.map(ansRow).join('')}</div>
       <div class="akeys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인 완료', 'Mark done')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
-    <section class="card athread" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
+    <section class="card athread sdetail" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
   if (draft) { const x = $(`textarea[data-a="${CSS.escape(draft.dataset.a)}"]`); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
 }
 function ansRow(a) {
@@ -1942,7 +1954,7 @@ function renderSetup(m) {
           <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${k}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
     <section aria-labelledby="h-org"><h2 class="sec" id="h-org">${tr('역할', 'Roles')}<em>${tr('끌어서 순서 바꾸기 · 사이드바와 리포트에 이 순서로 보입니다', 'Drag to reorder · the sidebar and the report list them so')}</em></h2>
-      <div class="orgwrap${S.sel ? '' : ' closed'}"><div class="orgl">
+      <div class="orgwrap sdgrid${S.sel ? '' : ' closed'}"><div class="orgl">
       <div class="strip" id="s-chart">${orgChart(t)}</div>
       ${S.adding ? `<form class="card addform" id="addform" style="padding:14px 16px">
           <div><input class="text name" id="addname" style="min-height:44px;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--panel);min-width:0" placeholder="${tr('새 역할 이름', 'New role name')}" aria-label="${tr('새 역할 이름', 'New role name')}">
@@ -1960,7 +1972,7 @@ function renderSetup(m) {
       <p class="foot"><code>${esc(D.project.folder)}/.hivemux/team.toml</code> · ${tr('변경 사항은 자동으로 저장됩니다', 'Changes are saved automatically.')}</p>
     </div>
       </div>
-      <div class="orgr"><aside class="card sheet3" id="detail" aria-label="${tr('역할 설정', 'Role settings')}"></aside></div></div>
+      <div class="orgr"><aside class="card sheet3 sdetail" id="detail" aria-label="${tr('역할 설정', 'Role settings')}"></aside></div></div>
     </section>`;
   bindAdd(t); bindDrag(t);
   drawDetail(); drawTips();
@@ -2024,7 +2036,7 @@ function drawDetail() {
   const r = role(S.sel), box = $('#detail');
   if (!r) { box.innerHTML = ''; S.shown = ''; return; }
   // stacked layout (detail under the list): a newly picked role brings its detail into view, under the header
-  if (S.shown !== r.id) { S.shown = r.id; if (matchMedia('(max-width: 1100px)').matches) requestAnimationFrame(() => box.scrollIntoView({ block: 'start' })); }
+  if (S.shown !== r.id) { S.shown = r.id; sdReveal(box); }
   const pre = PRE() && PRE()[r.kind], t = team(), flow = flowOf(t), at = flow.indexOf(r);
   const prov = PROV(), unused = tr(`${prov.name} 에서는 쓰지 않습니다. 설정은 남아 있어 지원하는 서비스에서 다시 쓰입니다`, `Not used on ${prov.name}. The setting is kept for a service that supports it.`);
   if (!r.uses) r.uses = { advisor: r.advisor, subagents: r.subagents };
@@ -2355,7 +2367,7 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
 document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.rtbl tbody tr[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ACT[r.dataset.act](r, e); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
-  asel: b => { S.asel = b.dataset.k; S.aview = 'thread'; S.akey = null; ansLive(team()); if (!NARROW.matches) { const x = $('#a-thread'); if (x && x.getBoundingClientRect().top < 0) x.scrollIntoView({ block: 'start' }); } else window.scrollTo(0, 0); },
+  asel: b => { S.asel = b.dataset.k; S.aview = 'thread'; S.akey = null; ansLive(team()); if (!NARROW.matches) sdReveal($('#a-thread')); else window.scrollTo(0, 0); },
   aback: () => { S.aview = ''; S.akey = null; ansLive(team()); window.scrollTo(0, 0); },
   aopen: () => { S.apast = false; S.akey = null; ansLive(team()); },
   apast: () => { S.apast = true; S.aview = ''; S.akey = null; ANS.pastKey = ''; ansLive(team()); },
@@ -2382,7 +2394,7 @@ const ACT = {
   tlater: () => turnStep(1),
   dtab: b => { S.dtab = b.dataset.k; const d = $('#detail'); d.dataset.tab = S.dtab; d.querySelectorAll('[data-act=dtab]').forEach(x => { const on = x.dataset.k === S.dtab; x.setAttribute('aria-selected', on); x.setAttribute('aria-pressed', on); }); },
   tkind: b => { S.tkind = b.dataset.k; S.bqKey = null; turnLive(team()); },
-  tsel: b => { S.tsel = b.dataset.id; S.bqKey = null; turnLive(team()); },
+  tsel: b => { S.tsel = b.dataset.id; S.bqKey = null; turnLive(team()); sdReveal($('#t-detail')); },
   qsend: b => sendAnswers([+b.dataset.q]),
   qsendall: () => sendAnswers((team().questions || []).map(q => q.i)),
   qpick: b => { const q = b.dataset.q, on = S.picks[q] === b.dataset.v; if (on) delete S.picks[q]; else S.picks[q] = b.dataset.v;
