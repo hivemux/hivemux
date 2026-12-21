@@ -50,7 +50,7 @@ class AnswersTab(unittest.TestCase):
         self.assertIn("mdLite(x.pq.body)", self.html)
 
     def test_past_has_no_send_bar_or_keys_qa_12_19(self):
-        self.assertIn("$('#b-bar').hidden = !qs.length || S.tkind === 'past';", self.html)
+        self.assertIn("$('#b-bar').hidden = !(qs.length || sv.length) || S.tkind === 'past';", self.html)
         self.assertIn("keys.hidden = S.tkind === 'past'", self.html)
 
     def test_ask_more_sends_once_qa_12_19(self):
