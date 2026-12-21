@@ -36,5 +36,30 @@ class ModBusy(unittest.TestCase):
             typed.assert_not_called()
 
 
+class CardBadge(unittest.TestCase):
+    def test_hold_reason_read_from_why_file(self):
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("hivemux_team_t", os.path.join(BIN, "hivemux-team"))
+        spec = importlib.util.spec_from_loader("hivemux_team_t", loader)
+        m = importlib.util.module_from_spec(spec)
+        sys_path = BIN
+        import sys
+        sys.path.insert(0, sys_path)
+        loader.exec_module(m)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
+            box = os.path.join(d, "hivemux", "mod"); os.makedirs(box)
+            self.assertEqual(m.mod_hold("%7"), "")
+            open(os.path.join(box, "7.do"), "w").write("{}")
+            open(os.path.join(box, "7.do.why"), "w").write("busy")
+            self.assertEqual(m.mod_hold("%7"), "busy")
+            os.unlink(os.path.join(box, "7.do"))              # taken: no longer waiting
+            self.assertEqual(m.mod_hold("%7"), "")
+
+    def test_card_shows_waiting_and_unsent_reason(self):
+        html = open(os.path.join(os.path.dirname(HERE), "share", "office", "team.html"), encoding="utf-8").read()
+        for n in ("기다리는 중 · ", "(qRole(t, q) || {}).hold", "s.why = r.ok ? ''"):
+            self.assertIn(n, html)
+
+
 if __name__ == "__main__":
     unittest.main()

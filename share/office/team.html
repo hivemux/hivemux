@@ -1632,9 +1632,11 @@ function sendLine(t, q, s) {
   if (!s) return '';
   if (s.st === 'ready') return tr('보내기 5초 · 되돌리기 가능', 'Sends in 5 s · can be undone');
   if (s.st === 'sending') return tr('보내는 중', 'Sending');
+  const hold = q && (qRole(t, q) || {}).hold;    // still in the mod's file: waiting, not failed / mod 파일에서 기다리는 중: 실패가 아니다
+  if (s.st === 'sent' && hold) return tr(`${who}: 기다리는 중 · ${hold === 'dialog' ? '대화창이 열려 있음' : '작업 중'}`, `${who}: waiting · ${hold === 'dialog' ? 'a dialog is open' : 'it is working'}`);
   if (s.st === 'sent') return Date.now() - s.at > STUCK_MS ? tr('아직 처리 안 됨 · 역할이 쉬는 중일 수 있습니다', 'Not handled yet · the role may be resting') : tr(`${who}에게 전달됨 · 처리 기다림`, `Delivered to ${who} · waiting for it to be handled`);
   if (s.st === 'done') return tr('✓ 처리됨', '✓ Handled');
-  return tr('못 보냄 · 다시 보내기', 'Not sent · send again');
+  return (s.why ? s.why + ' · ' : '') + tr('못 보냄 · 다시 보내기', 'Not sent · send again');
 }
 // what the role did with a refresh, in one line: checking, checked, rewritten (the same card) / 갱신 요청의 결과 한 줄
 const qChecking = q => !!q.refreshing && Date.now() / 1000 - q.refreshing < 7200 || Date.now() - (S.refreshing[qKey(q)] || 0) < 120000;
@@ -2090,7 +2092,7 @@ async function flushSends(all) {
   S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team());
   await Promise.all(Object.values(groups).map(async g => {
     let r; try { r = await post('/team/question/answer', { ...g.p, answers: g.list.map(x => x[1]) }); } catch (e) { r = { ok: false }; }
-    g.list.forEach(([k]) => { const s = S.sends[k]; if (!s) return; s.st = r.ok ? 'sent' : 'failed'; s.at = Date.now(); if (r.ok) { delete S.picks[k]; delete S.drafts[k]; } });
+    g.list.forEach(([k]) => { const s = S.sends[k]; if (!s) return; s.st = r.ok ? 'sent' : 'failed'; s.why = r.ok ? '' : (r.say || ''); s.at = Date.now(); if (r.ok) { delete S.picks[k]; delete S.drafts[k]; } });
     if (!r.ok) toast(r.say || tr('보내지 못했습니다. 초안은 그대로 있습니다', 'Could not send. Your draft is still there.'));
   }));
   S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team());

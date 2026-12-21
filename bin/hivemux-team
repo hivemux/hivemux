@@ -1486,7 +1486,7 @@ def status(session):
                       "running": running, "state": p.get("state", "") if running else ("off" if p else ""),
                       "ctx": int(p["ctx"]) if p.get("ctx", "").isdigit() else 0, "dieting": p.get("diet", "") if running else "",
                       "since": int(p["since"]) if running and p.get("since", "").isdigit() else 0,     # in this state since / 이 상태가 된 때
-                      "trust": bool(running and needs_trust(p["pane"])), "notes": note_brief(notes_path(folder, r["id"]))})
+                      "trust": bool(running and needs_trust(p["pane"])), "hold": mod_hold(p["pane"]) if running else "", "notes": note_brief(notes_path(folder, r["id"]))})
     return {"project": session, "folder": folder, **common,
             "team": {"id": team.get("id", ""), "mode": team_mode(team), "notify": team.get("notify", "lead"), "pages": team["pages"], "name": label(team), "description": label(team, "description"),
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
@@ -4562,6 +4562,18 @@ def watch_cmd(session, pane, args, rid=""):
     else:
         die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD]\n"
             f"{WATCH} list | stop <name>")
+
+
+def mod_hold(pane):
+    """Why what was sent to the pane's Claude still waits in the mod's file: 'busy', 'dialog', or '' (nothing waits)
+    mod 의 파일에서 아직 기다리는 이유: busy(작업 중), dialog(대화창), 없으면 ''"""
+    box = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "mod", pane.lstrip("%") + ".do")
+    try:
+        if os.path.exists(box):
+            return open(box + ".why", encoding="utf-8").read().strip()[:12]
+    except OSError:
+        pass
+    return ""
 
 
 def inbox_of(session):
