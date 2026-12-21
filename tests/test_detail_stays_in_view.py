@@ -26,6 +26,9 @@ class DetailInView(unittest.TestCase):
                 self.assertNotIn("sticky", line)
                 self.assertNotIn("position: static", line)
 
+    def test_stacked_config_title_sticks_under_the_header(self):
+        self.assertIn(".orgwrap .sheet3.sd-stacked > .shh { top: var(--stick, 0px); }", T)
+
     def test_header_bottom_measured_and_reveal(self):
         self.assertIn("getBoundingClientRect().bottom", T)
         self.assertIn("'--stick'", T)

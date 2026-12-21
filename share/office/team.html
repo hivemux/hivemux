@@ -261,6 +261,8 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .sdetail.sd-stacked { position: static; max-height: none; overflow: visible; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
+/* stacked under the list the page scrolls, not the panel: the title row sticks under the header instead (QA 12-21) / 목록 밑에 쌓이면 패널이 아니라 페이지가 스크롤: 제목 줄은 머리 밑에 붙는다 */
+.orgwrap .sheet3.sd-stacked > .shh { top: var(--stick, 0px); }
 .sheet3 { display: flex; flex-direction: column; }
 .sheet3 > div { padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sheet3 > div + div { border-top: 1px solid var(--line); }
