@@ -1486,7 +1486,7 @@ def status(session):
                       "running": running, "state": p.get("state", "") if running else ("off" if p else ""),
                       "ctx": int(p["ctx"]) if p.get("ctx", "").isdigit() else 0, "dieting": p.get("diet", "") if running else "",
                       "since": int(p["since"]) if running and p.get("since", "").isdigit() else 0,     # in this state since / 이 상태가 된 때
-                      "trust": bool(running and needs_trust(p["pane"])), "hold": mod_hold(p["pane"]) if running else "", "notes": note_brief(notes_path(folder, r["id"]))})
+                      "trust": bool(running and needs_trust(p["pane"])), "hold": hold_of(folder, r["id"], p["pane"]) if running else "", "notes": note_brief(notes_path(folder, r["id"]))})
     return {"project": session, "folder": folder, **common,
             "team": {"id": team.get("id", ""), "mode": team_mode(team), "notify": team.get("notify", "lead"), "pages": team["pages"], "name": label(team), "description": label(team, "description"),
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
@@ -4123,17 +4123,16 @@ def question_answer(session, answers):
         done = {}
         for who, items in groups.values():
             pane = live.get(who["id"])
-            if not pane or not prompt_free(pane):
-                left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed") if not pane
-                            else tr("쓰던 글이 있어 기다림", "text in its prompt box")))
+            if not pane:
+                left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed"), who["id"]))
                 continue
             first = {i: next((x.strip().lstrip("#>*- ").strip() for x in hx_body(b) if x.strip()), "") for i, _, b in secs}
             # the same heading may head several questions (one role, one minute): the start of the question tells them apart / 같은 제목이 여럿일 수 있어 질문 첫 줄로 가른다
             tag = lambda i: WAITING_RE.sub("", lines[i][3:]).strip() + (" \u00b7 \u201c" + first[i][:50] + "\u201d" if first.get(i) else "")
             parts = [f"[{tag(i)}] {text}" for i, text in items.items()]
-            msgs.append((pane, ai("(hivemux 팀 화면) 사용자가 질문에 답했습니다. questions.md 에는 hivemux 가 적었습니다: ",
+            msgs.append((who["id"], pane, ai("(hivemux 팀 화면) 사용자가 질문에 답했습니다. questions.md 에는 hivemux 가 적었습니다: ",
                                   "(hivemux team page) The user answered your questions; hivemux wrote them in questions.md: ") + " / ".join(parts)))
-            sent.append(label(who))
+            sent.append((label(who), who["id"]))
             done.update(items)
         # the answers under their questions, from the bottom up so the line numbers above stay right
         # 답을 질문 아래에. 위쪽 줄 번호가 그대로이게 아래부터
@@ -4146,24 +4145,47 @@ def question_answer(session, answers):
             lines[i] = answered(lines[i], stamp)
         if done:
             _put(path, "\n".join(lines) + "\n")
+    # every answer goes through the inbox, the one idle-check: it is typed at once when the role rests, else it waits there
+    # (busy, a dialog, a draft in a pane without the mod) and goes by itself. A wait is not a failure
+    # 답은 모두 받은편지함으로 (하나의 쉼 확인): 역할이 쉬면 바로, 아니면 거기서 기다렸다 저절로 나간다. 기다림은 실패가 아니다
     waits = []
-    for (pane, msg), name in zip(msgs, sent):
-        if not type_in(pane, msg):      # kept in the mod's file (busy / dialog) goes by itself: a wait, not a failure / 저절로 나간다
-            st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
-            if tmux("show", "-pqv", "-t", pane, "@hivemux-mod").strip() == "1" and st in ("run", "wait"):
-                waits.append((name, tr("대화창이 열려 있음", "a dialog is open") if st == "wait" else tr("작업 중", "it is working")))
-            else:
-                left.append((name, tr("입력창에 넣지 못함", "could not be put in")))
-    held = {n for n, _ in waits} | {n for n, _ in left}
-    ok = [n for n in sent if n not in held]
+    for (rid, pane, msg), (name, _) in zip(msgs, sent):
+        try:
+            mid, got = send_msg(session, rid, msg, "user")
+        except SystemExit:
+            left.append((name, tr("입력창에 넣지 못함", "could not be put in"), rid))
+            continue
+        if not got:
+            why = hold_of(folder, rid, pane)
+            waits.append((name, tr(HOLD_KO.get(why, "기다리는 중"), HOLD_EN.get(why, "waiting")), rid))
+    held = {n for n, _, _ in waits} | {n for n, _, _ in left}
+    ok = [n for n, _ in sent if n not in held]
     msg = tr(f"{', '.join(ok)}에게 보냈습니다", f"Sent to {', '.join(ok)}") if ok else ""
     if waits:
-        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 기다리는 중 · {w}", f"{n}: waiting · {w}") for n, w in waits)
+        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 기다리는 중 · {w}", f"{n}: waiting · {w}") for n, w, _ in waits)
     if left:
-        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 못 보냄 · {w}", f"{n}: not sent · {w}") for n, w in left)
-    if not sent or not (ok or waits):
-        die(msg)
-    print(msg)
+        msg += (" · " if msg else "") + "; ".join(tr(f"{n}: 못 보냄 · {w}", f"{n}: not sent · {w}") for n, w, _ in left)
+    # which roles got it, which wait and why, which failed: the page marks each answer by its role, not all alike
+    # 어느 역할이 받았나, 누가 왜 기다리나, 누가 실패했나: 페이지는 답마다 그 역할대로 표시한다
+    return {"say": msg, "held": {rid: why for _, why, rid in waits}, "failed": {rid: why for _, why, rid in left}}
+
+
+HOLD_KO = {"busy": "작업 중", "dialog": "대화창이 열려 있음", "draft": "쓰던 글이 있어 기다림"}
+HOLD_EN = {"busy": "it is working", "dialog": "a dialog is open", "draft": "text in its prompt box"}
+
+
+def hold_of(folder, rid, pane):
+    """Why a message for this role is not typed yet: busy | dialog | draft, or "" (nothing waits). The mod's file says it for a
+    pane with the mod; else the inbox has an action not taken, and the pane's state tells why
+    이 역할에게 간 메시지가 아직 안 쳐진 이유: busy, dialog, draft. 없으면 ''"""
+    import hivemux_inbox
+    why = mod_hold(pane)
+    if why in HOLD_KO:
+        return why
+    if not hivemux_inbox.Inbox(folder).waiting(rid):
+        return ""
+    st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
+    return "dialog" if st == "wait" else "busy" if st in ("run", "test") else "draft"
 
 
 def claude_pid(pane):

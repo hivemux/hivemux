@@ -1733,6 +1733,8 @@ def team_post(action, req):
         ok, msg = team_call(teams.question_done, project, int(req.get("index", -1)), str(req.get("head") or ""), str(req.get("id") or ""))
     elif action == "question/answer":
         ok, msg = team_call(teams.question_answer, project, [a for a in (req.get("answers") or []) if isinstance(a, dict)][:40])
+        if ok and isinstance(msg, dict):
+            return {"ok": True, "say": msg.get("say", ""), "held": msg.get("held") or {}, "failed": msg.get("failed") or {}}
     elif action == "question/refresh":
         ok, msg = team_call(teams.question_refresh, project, [str(k) for k in req["keys"]][:200] if isinstance(req.get("keys"), list) else None, bool(req.get("auto")))
     elif action == "question/wake":

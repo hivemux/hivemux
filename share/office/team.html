@@ -1627,16 +1627,17 @@ const headCore = h => String(h).replace(/\s*\((?:답을 기다림|waiting[^)]*|�
 S.pastOf = (t, q) => (t.past || []).find(p => p && q.id && p.id === q.id) || (t.past || []).find(p => p && p.role === q.role && headCore(p.head) === headCore(q.head));
 const sendWho = (t, q) => (qRole(t, q) || {}).name || '?';
 // the one line that tells a send's state; the list row and the detail say the same words / 보내기 상태 한 줄: 목록 줄과 상세가 같은 문구
+const holdWhy = (h, ko) => h === 'dialog' ? (ko ? '대화창이 열려 있음' : 'a dialog is open') : h === 'draft' ? (ko ? '쓰던 글이 있음' : 'text in its prompt box') : (ko ? '작업 중' : 'it is working');
 function sendLine(t, q, s) {
   const who = q ? sendWho(t, q) : '';
   if (!s) return '';
   if (s.st === 'ready') return tr('보내기 5초 · 되돌리기 가능', 'Sends in 5 s · can be undone');
   if (s.st === 'sending') return tr('보내는 중', 'Sending');
   const hold = q && (qRole(t, q) || {}).hold;    // still in the mod's file: waiting, not failed / mod 파일에서 기다리는 중: 실패가 아니다
-  if (s.st === 'sent' && hold) return tr(`${who}: 기다리는 중 · ${hold === 'dialog' ? '대화창이 열려 있음' : '작업 중'}`, `${who}: waiting · ${hold === 'dialog' ? 'a dialog is open' : 'it is working'}`);
+  if (s.st === 'sent' && hold) return tr(`${who}: 기다리는 중 · ${holdWhy(hold, true)}`, `${who}: waiting · ${holdWhy(hold, false)}`);
   if (s.st === 'sent') return Date.now() - s.at > STUCK_MS ? tr('아직 처리 안 됨 · 역할이 쉬는 중일 수 있습니다', 'Not handled yet · the role may be resting') : tr(`${who}에게 전달됨 · 처리 기다림`, `Delivered to ${who} · waiting for it to be handled`);
   if (s.st === 'done') return tr('✓ 처리됨', '✓ Handled');
-  return (s.why ? s.why + ' · ' : '') + tr('못 보냄 · 다시 보내기', 'Not sent · send again');
+  return tr('못 보냄', 'Not sent') + (s.why ? ' · ' + s.why : '') + tr(' · 다시 보내기', ' · send again');
 }
 // what the role did with a refresh, in one line: checking, checked, rewritten (the same card) / 갱신 요청의 결과 한 줄
 const qChecking = q => !!q.refreshing && Date.now() / 1000 - q.refreshing < 7200 || Date.now() - (S.refreshing[qKey(q)] || 0) < 120000;
@@ -2092,8 +2093,17 @@ async function flushSends(all) {
   S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team());
   await Promise.all(Object.values(groups).map(async g => {
     let r; try { r = await post('/team/question/answer', { ...g.p, answers: g.list.map(x => x[1]) }); } catch (e) { r = { ok: false }; }
-    g.list.forEach(([k]) => { const s = S.sends[k]; if (!s) return; s.st = r.ok ? 'sent' : 'failed'; s.why = r.ok ? '' : (r.say || ''); s.at = Date.now(); if (r.ok) { delete S.picks[k]; delete S.drafts[k]; } });
-    if (!r.ok) toast(r.say || tr('보내지 못했습니다. 초안은 그대로 있습니다', 'Could not send. Your draft is still there.'));
+    // each answer by its own role: the server says which roles wait (and why) and which could not be sent
+    // 답마다 그 역할대로: 서버가 어느 역할이 기다리고 (이유), 어느 역할이 못 받았는지 말해 준다
+    const fail = r.failed || {}, tm = team();
+    let bad = !r.ok;
+    g.list.forEach(([k]) => {
+      const s = S.sends[k]; if (!s) return;
+      const rid = (qRole(tm, s.q) || {}).id, no = !r.ok || (rid in fail);
+      s.st = no ? 'failed' : 'sent'; s.why = no ? (r.ok ? fail[rid] : (r.say || '')) : ''; s.at = Date.now();
+      if (!no) { delete S.picks[k]; delete S.drafts[k]; } else bad = true;
+    });
+    if (bad) toast(r.say || tr('보내지 못했습니다. 초안은 그대로 있습니다', 'Could not send. Your draft is still there.'));
   }));
   S.bqKey = null; if (S.tab === 'turn' && $('#t-list')) turnLive(team());
   load();
@@ -2107,7 +2117,10 @@ function undoSend(k) {
 function sendSettle(t) {
   const have = new Set((t.questions || []).map(qKey)), pk = PK();
   Object.entries(S.sends).forEach(([k, s]) => {
-    if (!s.kind && s.pk === pk && !have.has(k) && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
+    // the server marks a question answered when it takes the answer, so "gone from the file" only means taken: while the role
+    // still holds it (busy, a dialog, a draft) it is not handled / 서버는 답을 받으면 답변함으로 표시하니 파일에서 사라져도 받았다는 뜻뿐: 역할이 아직 쥐고 있으면 처리된 것이 아니다
+    const held = s.q && ((qRole(t, s.q) || {}).hold);
+    if (!s.kind && s.pk === pk && !have.has(k) && !held && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
   });
 }
 // a handled question goes quietly once the person picks something else (or leaves the tab) / 처리됨은 사용자가 다른 것을 고르면 조용히 간다

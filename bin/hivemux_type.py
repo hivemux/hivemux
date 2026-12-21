@@ -155,7 +155,13 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
             return True
         if rc == 2:     # waits in the mod's file; typing it too would send it twice / 파일에서 기다린다, 치면 두 번 간다
             return False
-    if tmux("show", "-pqv", "-t", pane, "@claude_state").strip() == "wait" or (offscreen and on_screen(pane)):
+    st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
+    if st == "wait" or (offscreen and on_screen(pane)):
+        return False
+    # free = only into an idle Claude: text typed while it works goes into Claude Code's own queue (handled twice, and Esc
+    # pulls it into the prompt box). It waits in hivemux's inbox instead / free 는 쉬는 Claude 에게만: 일하는 중에 친 글은 Claude
+    # Code 의 줄에 들어간다. 그 대신 받은편지함에서 기다린다
+    if free and st in ("run", "test"):
         return False
     if free and not prompt_free(pane):
         return False

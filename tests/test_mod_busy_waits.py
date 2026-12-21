@@ -36,6 +36,30 @@ class ModBusy(unittest.TestCase):
             typed.assert_not_called()
 
 
+class SecondWhileFirstWaits(unittest.TestCase):
+    def test_an_earlier_one_still_waiting_is_a_wait_not_a_failure(self):
+        # QA 12-21: the runner's retry found the first .do still there, send failed (exit 1) and type_in typed it into Claude Code's queue
+        m = load()
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
+            box = os.path.join(d, "hivemux", "mod")
+            os.makedirs(box)
+            with open(os.path.join(box, "9.do"), "w") as f:
+                f.write("{}")
+            with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m.time, "sleep"):
+                self.assertIsNone(m.send("%9", "[m2] again"))
+
+    def test_type_in_free_never_types_into_a_working_claude(self):
+        import sys
+        sys.path.insert(0, BIN)
+        import hivemux_type as t
+        for st in ("run", "test", "wait"):
+            with mock.patch.object(t, "tmux", return_value=st), mock.patch.object(t, "mark_typed"), \
+                    mock.patch.object(t, "prompt_free", return_value=True), mock.patch.object(t, "send") as typed, \
+                    mock.patch.object(t.subprocess, "run", return_value=mock.Mock(returncode=1)):
+                self.assertFalse(t.type_in("%9", "[m1] hi", free=True))
+                typed.assert_not_called()
+
+
 class CardBadge(unittest.TestCase):
     def test_hold_reason_read_from_why_file(self):
         import importlib.machinery, importlib.util
@@ -57,7 +81,7 @@ class CardBadge(unittest.TestCase):
 
     def test_card_shows_waiting_and_unsent_reason(self):
         html = open(os.path.join(os.path.dirname(HERE), "share", "office", "team.html"), encoding="utf-8").read()
-        for n in ("기다리는 중 · ", "(qRole(t, q) || {}).hold", "s.why = r.ok ? ''"):
+        for n in ("기다리는 중 · ", "(qRole(t, q) || {}).hold", "s.why = no ? (r.ok ? fail[rid]", "const held = s.q && ((qRole(t, s.q) || {}).hold)"):
             self.assertIn(n, html)
 
 

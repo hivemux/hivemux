@@ -45,7 +45,11 @@ def send(pane, text):
             except FileExistsError:
                 time.sleep(0.1)
         else:
-            return False
+            # an earlier one still waits (the mod is busy or has a dialog open): this one is not put in. It is a wait, not a
+            # failure: failing here made the caller type it into Claude Code's queue, and it was handled twice
+            # 앞의 것이 아직 기다린다 (mod 가 바쁘거나 대화창): 이것은 넣지 않는다. 실패가 아니라 기다림. 실패로 하면 부른 쪽이
+            # Claude Code 의 줄에 쳐 넣어 두 번 처리됐다
+            return None if os.path.exists(path) else False
     finally:
         os.unlink(tmp)
 
