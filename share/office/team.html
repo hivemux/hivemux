@@ -254,7 +254,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap.closed > .orgr { display: none; } .orgwrap.closed { grid-template-columns: minmax(0, 1fr); }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
-.orgwrap .sheet3 { position: sticky; top: calc(var(--topbar, 0px) + var(--hdrh, 0px) + 8px); max-height: min(calc(100vh - var(--topbar, 0px) - var(--hdrh, 0px) - 16px), 720px); overflow: auto; }
+.orgwrap .sheet3 { position: sticky; top: calc(var(--toph, 61px) + var(--ttlh, 0px) + 8px); max-height: calc(100vh - var(--toph, 61px) - var(--ttlh, 0px) - 16px); overflow: auto; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
 .sheet3 { display: flex; flex-direction: column; }
@@ -467,6 +467,8 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .iacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bq textarea, .rp textarea { min-height: 76px; }
 @media (max-width: 899px) { .tgrid { grid-template-columns: 1fr; } }
+/* the detail stays in view while the list scrolls: sticky under the bars, its own scroll when taller / 목록이 스크롤돼도 상세는 보인다 */
+@media (min-width: 900px) { .tgrid > .tdetail { position: sticky; top: calc(var(--toph, 61px) + var(--ttlh, 0px) + 8px); max-height: calc(100vh - var(--toph, 61px) - var(--ttlh, 0px) - 16px); overflow: auto; } }
 .bturn { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-color: var(--honey); background: var(--honey-bg); box-shadow: none; }
 .bturn b { flex: 1; font-size: 14px; }
 .bcols { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
@@ -940,6 +942,8 @@ document.addEventListener('mousedown', e => { const x = $('#qprev'); if (x && !x
 // the title row sticks under the bar (as tall as it is now) and goes thinner once the page has scrolled
 // 제목 줄은 막대 (지금 높이) 아래에 붙고, 페이지가 스크롤되면 얇아진다
 new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $('.top').offsetHeight + 'px')).observe($('.top'));
+// the title row's height, so a detail panel can stick right under it / 상세 칸이 제목 줄 바로 밑에 붙도록 그 높이
+if ($('.titlerow')) new ResizeObserver(() => document.documentElement.style.setProperty('--ttlh', $('.titlerow').offsetHeight + 'px')).observe($('.titlerow'));
 // What it gives up stays below it as margin, so the page is as long as before: else a page that scrolls only a
 // little got shorter, the scroll fell back under the line and the row grew again, over and over
 // 줄어든 만큼은 아래 여백으로 남겨 페이지 길이가 그대로다: 아니면 조금만 스크롤되는 페이지가 짧아져 스크롤이 선
