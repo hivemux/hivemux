@@ -1,0 +1,100 @@
+"""Deploy records, step 2: J1 superseded, J2 close with reason, K2 base move recorded, J6 contents from git."""
+import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, unittest
+
+BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
+sys.path.insert(0, BIN)
+loader = importlib.machinery.SourceFileLoader("hivemux_team_s2", os.path.join(BIN, "hivemux-team"))
+team = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(team)
+
+
+def git(d, *a):
+    return subprocess.run(["git", "-C", d, "-c", "user.name=dev1", "-c", "user.email=d@d", *a], capture_output=True, text=True).stdout.strip()
+
+
+class Step2(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        git(self.d, "init", "-q", "-b", "main")
+        os.makedirs(os.path.join(self.d, ".hivemux"))
+        self.conf("")
+        self.c0 = self.commit("start")
+
+    def conf(self, extra):
+        open(os.path.join(self.d, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "lead"\nlead = true\n' + extra)
+
+    def commit(self, msg):
+        git(self.d, "commit", "-q", "--allow-empty", "-m", msg)
+        return git(self.d, "rev-parse", "HEAD")
+
+    def rels(self):
+        return {r["id"]: r for r in team.deploys_of(self.d)["releases"]}
+
+    def test_j1_newer_deploy_closes_older_open_one_and_multi_opts_out(self):
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=100)
+        team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)
+        r = self.rels()
+        self.assertEqual(r["r1"]["reason"], "superseded:r2")
+        self.assertTrue(r["r1"]["closed"])
+        self.assertFalse(r["r2"].get("closed"))
+        self.conf('[deploy.lanes.apps]\nmulti = true\n')
+        team.deploy_record(self.d, "apps", "a1", "deploy", "run", now=100)
+        team.deploy_record(self.d, "apps", "a2", "deploy", "run", now=200)
+        self.assertFalse(self.rels()["a1"].get("closed"))
+
+    def test_j1_leaves_a_finished_release_alone(self):
+        team.deploy_record(self.d, "dev", "r1", "verify", "done", now=100)
+        team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)
+        self.assertFalse(self.rels()["r1"].get("closed"))
+
+    def test_j2_close_with_reason_and_again_changes_it(self):
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=100)
+        team.deploy_close_in(self.d, "dev", "r1", "verified")
+        self.assertEqual(self.rels()["r1"]["reason"], "verified")
+        team.deploy_close_in(self.d, "dev", "r1", "dropped")
+        self.assertEqual(self.rels()["r1"]["reason"], "dropped")
+
+    def test_j6_contents_are_the_first_parent_range_since_the_last_deploy(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        git(self.d, "checkout", "-q", "-b", "side")
+        self.commit("Fix: one")
+        self.commit("Fix: two")
+        git(self.d, "checkout", "-q", "main")
+        git(self.d, "merge", "-q", "--no-ff", "-m", "Fix: both", "side")
+        self.commit("direct")
+        head = git(self.d, "rev-parse", "HEAD")
+        team.deploy_record(self.d, "dev", "j2", "deploy", "done", commit=head, now=200)
+        want = git(self.d, "rev-list", "--first-parent", f"{self.c0}..{head}").split()
+        got = self.rels()["j2"]["contents"]
+        self.assertEqual(len(got), len(want))
+        self.assertEqual([i["text"] for i in got], ["Fix: both", "direct"])
+
+    def test_j6_release_named_by_a_sha_takes_that_commit_not_the_branch_head(self):
+        a = self.commit("one")
+        self.commit("two")
+        team.deploy_record(self.d, "dev", a[:8], "deploy", "done", now=100)
+        self.assertEqual(self.rels()[a[:8]]["commit"], a)
+
+    def test_k2_base_move_is_recorded_without_a_deploy_call(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        self.assertEqual(team.deploy_follow_base(self.d), "")             # nothing moved
+        head = self.commit("Fix: three")
+        self.assertEqual(team.deploy_follow_base(self.d), head)
+        r = self.rels()[head[:7]]
+        self.assertEqual((r["commit"], r["stages"]["merge"]["state"]), (head, "done"))
+        self.assertEqual([i["text"] for i in r["contents"]], ["Fix: three"])
+        self.assertEqual(team.deploy_follow_base(self.d), "")             # once only
+
+    def test_no_git_and_no_team_toml_are_quiet(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(team.deploy_follow_base(d), "")
+            team.deploy_record(d, "dev", "r1", "deploy", "run")
+            self.assertEqual(team.deploys_of(d)["releases"][0].get("contents", []), [])
+
+    def test_fix_titles_stay_separate_items(self):
+        team.deploy_record(self.d, "dev", "r1", items=["Fix: a", "Fix: b"])
+        self.assertEqual(len(self.rels()["r1"]["items"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

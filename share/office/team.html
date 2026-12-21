@@ -499,6 +499,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bcols .bboard, .bcols .broles { grid-template-columns: 1fr; }
 @media (max-width: 900px) { .bcols { grid-template-columns: 1fr; } }
 .dp .dpill.closed { background: var(--soft2); color: var(--muted); }
+.dcon { margin: 4px 0 0; font-size: 12px; } .dcon summary { cursor: pointer; color: var(--muted); } .dcon ul { margin: 4px 0 0 18px; padding: 0; }
 .dp .dhb.closed { background: var(--sleep-bar); color: var(--fg2); }
 .bboard { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .bboard .card, .broles .card { padding: 14px 16px; }
@@ -1789,8 +1790,22 @@ function dpStages(lane, r) {
     return { k, st, w, sub, nof: s && s.of ? `${s.n}/${s.of}` : '' };
   });
 }
+// why a record was closed (hivemux team deploy close --reason): the three named ones in the screen's language, else the text as written
+// 닫은 이유: 이름 붙은 셋은 화면 언어로, 나머지는 쓴 대로
+function dpReason(w) {
+  w = String(w || '');
+  if (/^superseded(:|$)/.test(w)) return tr('덮여서 닫음', 'Closed · superseded') + (w.includes(':') ? ' · ' + w.split(':').slice(1).join(':') : '');
+  if (w === 'verified') return tr('확인 끝', 'Closed · verified');
+  if (w === 'dropped') return tr('버림', 'Closed · dropped');
+  return w ? tr('닫음', 'Closed') + ' · ' + w : tr('닫음', 'Closed');
+}
+function dpContents(r) {
+  const c = r.contents || [];
+  if (!c.length) return '';
+  return `<details class="dcon"><summary>${tr(`${c.length}개 들어감`, `${c.length} in it`)}</summary><ul>${c.slice().reverse().map(i => `<li>${esc(i.text)}${i.by ? ` <span class="muted small">${esc(i.by)}</span>` : ''}</li>`).join('')}</ul></details>`;
+}
 function dpState(sts, r) {
-  if (r && r.closed) return ['closed', tr('닫음', 'Closed')];
+  if (r && r.closed) return ['closed', dpReason(r.reason)];
   const bad = sts.find(x => x.st === 'fail'), cur = sts.find(x => x.st === 'run') || sts.find(x => x.st !== 'done');
   if (bad) return ['fail', tr(`${dpName(bad.k)} 실패`, `${dpName(bad.k)} failed`)];
   if (!cur) return ['done', tr('끝남', 'Done')];
@@ -1811,6 +1826,7 @@ function deployCards(dep) {
       <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
+      ${dpContents(r)}
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
       ${hist.length ? `<div class="dhrow"><span class="lbl">${tr('지난 기록', 'Earlier')}</span><div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
       <div class="dlegend"><span><i style="background:var(--done)"></i>${tr('통과', 'Passed')}</span><span><i style="background:var(--alert)"></i>${tr('실패', 'Failed')}</span><span><i style="background:var(--run-solid)"></i>${tr('진행 중', 'Running')}</span><span><i style="background:var(--sleep-bar)"></i>${tr('대기', 'Waiting')}</span></div></div>` : ''}</div>`;
