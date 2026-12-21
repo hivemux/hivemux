@@ -3179,8 +3179,8 @@ def turn_prompt_text(transcript):
                 break                 # the prompt is found; the rows before it are an older turn / 입력을 찾았다
         elif m.get("role") == "user" and seen_reply:
             txt = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
-            if txt.strip() and not txt.lstrip().startswith("<task-notification"):
-                out.append(txt)
+            if txt.strip() and not txt.lstrip().startswith(("<task-notification", "<system-reminder", "<local-command")):
+                out.append(txt)           # injected rows are skipped; the walk goes on to the real input / 주입된 행은 건너뛴다
     return "\n".join(reversed(out)) if seen_reply else None
 
 
