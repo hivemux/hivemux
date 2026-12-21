@@ -1493,7 +1493,7 @@ def status(session):
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
                      "handoffs": handoffs(folder, team), "skipped": team["skipped"],
                      "orphans": orphans(session, team),
-                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "watches": watch_brief(folder),
+                     "questions": open_questions(folder, team), "replies": open_replies(folder, team), "past": past_questions(folder, team), "board": board_of(folder), "deploys": deploys_of(folder), "stalls": stalls(folder), "watches": watch_brief(folder),
                      "worktrees": worktrees_view(folder), "today": today_view(session, folder, team),
                      "starters": (lang() != "ko" and team.get("starters_en")) or team.get("starters") or []}}
 
@@ -2952,6 +2952,14 @@ def start_note(session, folder, team, role):
              for r in ranked(team) if r["id"] != role["id"]]
     if mates:
         out += ["", tr("## 팀", "## Team")] + mates
+    if role.get("lead"):        # J4: what is still open, so a restart forgets nothing / 열린 배포 기록: 다시 시작해도 잊지 않게
+        opens = [r for r in (deploys_of(folder) or {}).get("releases") or []
+                 if not r.get("closed") and any(r["stages"].get(k, {}).get("state") != "done" for k in deploy_stages_of(folder, r["lane"]))]
+        if opens:
+            out += ["", tr("## 열린 배포 기록", "## Open deploy records")]
+            for r in sorted(opens, key=lambda x: x.get("start", 0))[-10:]:
+                cur = next((k for k in deploy_stages_of(folder, r["lane"]) if r["stages"].get(k, {}).get("state") != "done"), "")
+                out.append(f"- {r['lane']} {r['id']} · {cur} {(r['stages'].get(cur) or {}).get('state', '')} · {time.strftime('%m-%d %H:%M', time.localtime(r.get('at') or 0))}")
     hand = []
     for l in _read(os.path.join(team_dir(folder), "handoffs.log")).splitlines()[-80:]:
         t = (l.split("\t") + [""] * 4)[:4]
@@ -3126,14 +3134,106 @@ def inbox_turn_end(session, folder, rid, transcript):
         ib.close_open(rid)
 
 
-def open_after():
-    """Seconds a role rests with work still open before it is woken once; HIVEMUX_TIME_SCALE makes time pass faster (tests)
-    일이 열린 채 쉬면 몇 초 뒤 한 번 깨우나. HIVEMUX_TIME_SCALE 은 시간을 빠르게 (시험용)"""
+def time_scale():
     try:
         scale = float(os.environ.get("HIVEMUX_TIME_SCALE") or 1)
     except ValueError:
         scale = 1
-    return 600 / (scale if scale > 0 else 1)
+    return scale if scale > 0 else 1
+
+
+def open_after():
+    """Seconds a role rests with work still open before it is woken once; HIVEMUX_TIME_SCALE makes time pass faster (tests)
+    일이 열린 채 쉬면 몇 초 뒤 한 번 깨우나. HIVEMUX_TIME_SCALE 은 시간을 빠르게 (시험용)"""
+    return 600 / time_scale()
+
+
+STALL_QUEUE, STALL_DEPLOY = 300, 1800     # seconds without a sign of life before "stall suspected" (and 2x the stage's median) / 멈춤 의심 기준
+
+
+def _median(xs):
+    xs = sorted(x for x in xs if isinstance(x, (int, float)))
+    return xs[len(xs) // 2] if xs else 0
+
+
+def stalls(folder, now=None):
+    """What looks stuck, from files only (0 tokens): the queue's stage with no heartbeat for max(5 min, 2x that stage's median), an open
+    deploy record unchanged for max(30 min, 2x the lane's stage median). [{kind, key, stamp, mins, what}]; none without a [queue] / a record
+    파일만 보고 멈춘 듯한 것: 하트비트가 없는 큐 단계, 변화가 없는 열린 배포 기록"""
+    now, scale, out = now or time.time(), time_scale(), []
+    try:
+        team = load(team_dir(folder))
+    except Exception:
+        return out
+    try:
+        st = json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}") if team.get("queue") else {}
+    except ValueError:
+        st = {}
+    if st.get("stage") and st.get("beat"):
+        thr = max(STALL_QUEUE / scale, 2 * _median((st.get("stage_secs") or {}).get(st["stage"]) or []))
+        if now - st["beat"] > thr:
+            out.append({"kind": "queue", "key": "queue", "stamp": st["beat"], "mins": max(1, int((now - st["beat"]) * scale // 60)),
+                        "what": f"{st['stage']}" + (f" ({st['item']})" if st.get("item") else "")})
+    rels = (deploys_of(folder) or {}).get("releases") or []
+    for r in rels:
+        lane = r["lane"]
+        if r.get("closed") or all(r["stages"].get(k, {}).get("state") == "done" for k in deploy_stages_of(folder, lane)):
+            continue
+        gaps = []
+        for o in rels:
+            if o["lane"] == lane and all(o["stages"].get(k, {}).get("state") == "done" for k in deploy_stages_of(folder, lane)):
+                prev = o.get("start", 0)
+                for k in sorted(o["stages"], key=lambda k: o["stages"][k].get("at", 0)):
+                    gaps.append(o["stages"][k].get("at", 0) - prev)
+                    prev = o["stages"][k].get("at", 0)
+        last = r.get("at") or r.get("start") or 0
+        if now - last > max(STALL_DEPLOY / scale, 2 * _median(gaps)):
+            cur = next((k for k in deploy_stages_of(folder, lane) if r["stages"].get(k, {}).get("state") != "done"), "")
+            out.append({"kind": "deploy", "key": f"deploy:{lane}:{r['id']}", "stamp": last, "mins": max(1, int((now - last) * scale // 60)),
+                        "what": f"{lane} {r['id']} {cur}".strip()})
+    return out
+
+
+def deploy_stages_of(folder, lane):
+    return (((deploys_of(folder) or {}).get("lanes") or {}).get(lane) or {}).get("stages") or DEPLOY_STAGES
+
+
+def stall_follow(session, folder):
+    """Wake the lead once for each stall (a new beat or change makes a new one); True while something is still being watched
+    멈춘 듯한 것마다 리드를 한 번 깨운다. 아직 지켜볼 것이 있으면 True"""
+    path = os.path.join(team_dir(folder), "stall.json")
+    try:
+        marks = json.loads(_read(path) or "{}")
+    except ValueError:
+        marks = {}
+    team = load(team_dir(folder))
+    lead = next((r["id"] for r in team["role"] if r.get("lead")), team["role"][0]["id"])
+    now_stalls = stalls(folder)
+    for x in now_stalls:
+        if marks.get(x["key"]) == x["stamp"]:
+            continue
+        marks[x["key"]] = x["stamp"]
+        word = "Stalled" if x["kind"] == "queue" else "Deploy stalled"
+        try:
+            send_msg(session, lead, f"{word}: {x['what']}, no sign of life for {x['mins']} min (stall suspected). Look at it, or close the record.", "hivemux")
+        except SystemExit:
+            pass
+        with open(path + ".tmp", "w") as f:
+            json.dump(marks, f)
+        os.replace(path + ".tmp", path)
+    return bool(now_stalls) or watching_stalls(folder)
+
+
+def watching_stalls(folder):
+    """Is there a queue stage or an open deploy record the loop should keep looking at / 계속 볼 것이 있나"""
+    try:
+        team = load(team_dir(folder))
+        if team.get("queue") and json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}").get("stage"):
+            return True
+    except Exception:
+        return False
+    return any(not r.get("closed") and any(r["stages"].get(k, {}).get("state") != "done" for k in deploy_stages_of(folder, r["lane"]))
+               for r in (deploys_of(folder) or {}).get("releases") or [])
 
 
 def inbox_follow(ib, session, folder, team):
@@ -3705,6 +3805,10 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
+    try:
+        watch_runner(folder)            # an open record is watched for a stall / 열린 기록은 멈춤을 지켜본다
+    except Exception:
+        pass
     return tr(f"배포 기록 · {lane} {rel}" + (f" {stage} {st}" if stage else ""), f"Deploy recorded · {lane} {rel}" + (f" {stage} {st}" if stage else ""))
 
 
@@ -5068,6 +5172,7 @@ def queue_of(session):
     if isinstance(cfg.get("qa"), str):
         cfg["qa"] = [cfg["qa"]]
     cfg.setdefault("qa", [])
+    cfg.setdefault("lead", next((r["id"] for r in team["role"] if r.get("lead")), ""))
     tip = cfg.get("tip") or os.path.join(worktrees_root(), project_label(folder), "queue-tip")
 
     def say(role, text):
@@ -5204,7 +5309,7 @@ def watch_stop_ui(session, name):
 
 def watch_runner(folder):
     """Start the project's runner unless it runs / 프로젝트의 실행기가 없으면 띄운다"""
-    if not any(w.get("on") for w in watches(folder)):
+    if not any(w.get("on") for w in watches(folder)) and not watching_stalls(folder):
         return
     # the runner holds runner.lock while it runs (watch_loop): two started at once, one stays
     # 실행기는 도는 동안 runner.lock 을 잡는다 (watch_loop): 둘이 함께 떠도 하나만 남는다
@@ -5404,9 +5509,14 @@ def watch_loop(folder):
             if w and w.get("wake"):
                 _watch_wake(folder, path, w)
             on += bool(w and (w.get("on") or w.get("wake")))
+        try:
+            session = next((n for n, f in folders().items() if f == folder), "")
+            on += bool(stall_follow(session, folder)) if session else 0
+        except (Exception, SystemExit) as e:
+            print(time.strftime("%F %T"), "stall", repr(e), flush=True)
         if not on:
             return
-        time.sleep(20)
+        time.sleep(20 if time_scale() == 1 else 3)
 
 
 # ── the day's report / 하루 리포트 ─────────────────────────────────────────────────────────────────────

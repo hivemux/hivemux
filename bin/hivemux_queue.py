@@ -73,14 +73,55 @@ class Queue:
     # ── files ──
     def state(self):
         try:
-            return json.load(open(os.path.join(self.q, "state.json")))
+            with open(os.path.join(self.q, "state.json")) as f:
+                return json.load(f)
         except (OSError, ValueError):
             return {}
 
     def save_state(self, st):
         tmp = os.path.join(self.q, "state.json.tmp")
-        json.dump(st, open(tmp, "w"))
+        with open(tmp, "w") as f:
+            json.dump(st, f)
         os.replace(tmp, os.path.join(self.q, "state.json"))
+
+    def stage(self, name, item=""):
+        """Heartbeat: the queue is in this stage now (an empty name = idle). The time each stage took is kept (last 5) for the stall rule
+        하트비트: 이제 이 단계. 빈 이름이면 쉬는 중. 단계마다 걸린 시간 5개를 멈춤 판정에 쓴다"""
+        st, now = self.state(), int(time.time())
+        old = st.get("stage")
+        if old and st.get("since"):
+            secs = st.setdefault("stage_secs", {}).setdefault(old, [])
+            secs.append(max(0, now - int(st["since"])))
+            del secs[:-5]
+        if name:
+            st.update({"stage": name, "item": item or st.get("item", ""), "since": now, "beat": now})
+        else:
+            for k in ("stage", "item", "since", "beat"):
+                st.pop(k, None)
+        self.save_state(st)
+
+    def beat(self):
+        st = self.state()
+        if st.get("stage"):
+            st["beat"] = int(time.time())
+            self.save_state(st)
+
+    def on_main(self, sha):
+        """Is sha on the remote base branch, as the remote has it now? None when it cannot be told (no remote, off) / 원격 기준 브랜치에 있나. 모르면 None"""
+        if self.cfg.get("main_check") is False:
+            return None
+        base = self.cfg.get("base") or ""
+        if not base:
+            rc, ref = git(self.folder, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+            base = ref.split("/", 1)[1] if rc == 0 and "/" in ref else ""
+        base = base.split("/", 1)[1] if base.startswith("origin/") else base
+        if not base or git(self.folder, "fetch", "-q", "origin", base)[0]:
+            return None
+        rc, head = git(self.folder, "rev-parse", "--short", "origin/" + base)
+        if rc:
+            return None
+        ok = git(self.folder, "merge-base", "--is-ancestor", sha, "origin/" + base)[0] == 0
+        return head if ok else False
 
     def pending(self):
         """[(role, task, patch path, msg path)] ready ones, in the order the msg arrived / 준비된 것, msg 가 온 차례"""
@@ -227,11 +268,14 @@ class Queue:
     def build(self, start, entries):
         """Stack, regenerate, test; a failing piece is pulled and the rest stacked again. (applied, entries, why)"""
         for _ in range(len(entries) + 1):
+            self.stage("stack", ", ".join(f"{e[0]}:{e[1]}" for e in entries)[:200])
             applied = self.stack(start, entries)
             if not applied:
                 return None, entries, "nothing applied"
+            self.stage("regen")
             rc, out = self.regen()
             if rc == 0 and self.cfg.get("test"):
+                self.stage("test")
                 rc, out = sh(self.cfg["test"], self.tip, int(self.cfg.get("test_timeout", 3600)))
             if rc == 0:
                 return applied, entries, ""
@@ -246,6 +290,12 @@ class Queue:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return "busy"
+        try:
+            return self._run()
+        finally:
+            self.stage("")
+
+    def _run(self):
         entries = self.pending()
         if not entries:
             return "idle"
@@ -292,6 +342,7 @@ class Queue:
             os.remove(branches_out)
         env["QUEUE_BRANCHES"] = branches_out
         if self.cfg.get("ship"):
+            self.stage("ship")
             self.deploy(lane, rel, "deploy", "run")
             rc, out = sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
             if rc:
@@ -313,9 +364,23 @@ class Queue:
                     else:
                         self.result(a["e"][0], f"queue: shipping the batch with {a['e'][1]} failed (not your patch's fault unless it says so): …{out.strip()[-200:]}", notify=False)
                 return "ship failed"
+            head = self.on_main(tip)       # K3: the remote's own base branch says so, not a role's words
+            if head is False:
+                self.deploy(lane, rel, "deploy", "fail", detail="not on main")
+                st = self.state()
+                st["ship_failed"] = {"batch": batch, "tip": tip, "at": int(time.time()), "out": "the ship command ended well but the tip is not on the remote base branch"}
+                self.save_state(st)
+                for r in self.cfg.get("qa", []):
+                    self.result(r, f"queue: shipping {rel} ended well, but it is not on the remote base branch")
+                for a in applied:
+                    self.result(a["e"][0], f"queue: the batch with {a['e'][1]} was shipped, but it is not on the remote base branch", notify=False)
+                return "not on main"
+        else:
+            head = None
         self.cleanup_branches(branches_out)
         build = rel
         if self.cfg.get("ready"):
+            self.stage("ready")
             end = time.time() + int(self.cfg.get("ready_timeout", 1200))
             while True:
                 rc, out = sh(self.cfg["ready"], self.tip, 120, env)
@@ -325,9 +390,11 @@ class Queue:
                 if time.time() > end:
                     self.deploy(lane, rel, "deploy", "fail", detail="the build did not come up in time")
                     return "not ready"
+                self.beat()
                 time.sleep(int(self.cfg.get("ready_every", 15)))
         self.deploy(lane, rel, "deploy", "done")
         self.deploy(lane, rel, "verify", "run")
+        self.stage("verify")
         fails = 0
         env.update({"BUILD": build})
         for a in applied:
@@ -343,6 +410,10 @@ class Queue:
         summary = f"queue: build {build} is live: " + "; ".join(f"{a['subject']} ({a['e'][0]})" for a in applied) + (f". {fails} check(s) failed." if fails else ". Its checks passed.")
         for r in self.cfg.get("qa", []):
             self.result(r, summary)
+        if head:
+            text = f"On main: {head} has {', '.join(a['subject'] for a in applied)[:300]} (checked on the remote)"
+            for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
+                self.result(r, text)
         for a in applied:
             self.put_away(a["e"], "done")
         st = self.state()
