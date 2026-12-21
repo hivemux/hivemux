@@ -4289,6 +4289,8 @@ def deploy_follow_base(folder):
                 mine["since"] = min(fold, key=lambda x: x.get("start", 0)).get("since", old) if fold else old
             if not mine.get("contents"):
                 mine["contents"] = dg.contents(folder, mine["since"], head)
+        elif mine and not existed and not mine.get("closed"):
+            mine["closed"], mine["reason"] = int(time.time()), "superseded:" + (cur or head)[:7]     # the slower call's own card is not left open / 느린 호출의 카드는 닫는다
         _deploy_write(path, data)
     return head
 

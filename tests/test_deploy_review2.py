@@ -135,3 +135,27 @@ class NReview(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NL3(Base):
+    def test_slower_k2_call_closes_its_own_card(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        c1 = self.commit("one")
+        c2 = self.commit("two")
+        real = team.deploy_record
+
+        def faster(*a, **k):
+            r = real(*a, **k)
+            path = os.path.join(team.team_dir(self.d), "deploys.json")
+            data = team.deploys_of(self.d)
+            data.setdefault("seen", {})["dev"] = c2         # another call got to the newer head meanwhile
+            team._deploy_write(path, data)
+            return r
+        team.deploy_record = faster
+        try:
+            git(self.d, "reset", "-q", "--hard", c1)
+            team.deploy_follow_base(self.d)
+        finally:
+            team.deploy_record = real
+        mine = [r for r in team.deploys_of(self.d)["releases"] if r["id"] == c1[:7]]
+        self.assertTrue(mine and mine[0].get("closed"))

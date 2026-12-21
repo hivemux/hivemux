@@ -126,6 +126,11 @@ class Queue:
         if not ok:          # a squash or rebase merge: every change of the tip is on the base already / 스쿼시·리베이스 머지도 들어간 것으로 센다
             rc, cherry = git(self.folder, "cherry", "origin/" + base, sha)
             ok = rc == 0 and not any(x.startswith("+") for x in cherry.splitlines())
+            if not ok:      # a squash of several pieces: the files the tip changed since it left the base are the same on the base / 여러 조각을 한 번에 스쿼시한 경우
+                rc, fork = git(self.folder, "merge-base", "origin/" + base, sha)
+                rc2, files = git(self.folder, "diff", "--name-only", fork, sha) if rc == 0 else (1, "")
+                names = [x for x in files.splitlines() if x]
+                ok = rc2 == 0 and bool(names) and git(self.folder, "diff", "--quiet", "origin/" + base, sha, "--", *names)[0] == 0
         return head if ok else False
 
     def pending(self):

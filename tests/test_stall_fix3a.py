@@ -83,6 +83,36 @@ class Squash(unittest.TestCase):
         q = hivemux_queue.Queue(work, {"base": "main"}, os.path.join(t, "tip"))
         self.assertTrue(q.on_main(sha))
 
+    def make(self, pieces, squash=True):
+        t = tempfile.mkdtemp()
+        remote, work = os.path.join(t, "r.git"), os.path.join(t, "w")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote])
+        subprocess.run(["git", "clone", "-q", remote, work], capture_output=True)
+        git(work, "checkout", "-q", "-b", "main")
+        git(work, "commit", "-q", "--allow-empty", "-m", "a")
+        git(work, "push", "-q", "origin", "main")
+        git(work, "checkout", "-q", "-b", "tip")
+        for n in pieces:
+            open(os.path.join(work, n), "w").write(n + "\n")
+            git(work, "add", n)
+            git(work, "commit", "-q", "-m", "piece " + n)
+        sha = git(work, "rev-parse", "HEAD")
+        git(work, "checkout", "-q", "main")
+        if squash:
+            git(work, "merge", "-q", "--squash", "tip")
+            git(work, "commit", "-q", "-m", "squashed")
+            git(work, "push", "-q", "origin", "main")
+        os.makedirs(os.path.join(work, ".hivemux", "queue"))
+        return hivemux_queue.Queue(work, {"base": "main"}, os.path.join(t, "tip")), sha
+
+    def test_n_m3_squash_of_several_pieces_is_on_the_base(self):
+        q, sha = self.make(["f1.txt", "f2.txt", "f3.txt"])
+        self.assertTrue(q.on_main(sha))
+
+    def test_n_m3_not_merged_is_not_on_the_base(self):
+        q, sha = self.make(["f1.txt", "f2.txt"], squash=False)
+        self.assertFalse(q.on_main(sha))
+
 
 for n in list(vars(Base)):
     if n.startswith("test_"):
