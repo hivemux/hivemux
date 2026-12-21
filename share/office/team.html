@@ -254,7 +254,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .orgwrap.closed > .orgr { display: none; } .orgwrap.closed { grid-template-columns: minmax(0, 1fr); }
 .aiopen .orgwrap > .orgr { display: none; } .aiopen .orgwrap { grid-template-columns: minmax(0, 1fr); }
 .dangerz { border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; } .dangerz summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); } .dangerz .btn { margin: 0 0 14px; }
-.orgwrap .sheet3 { position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: calc(100vh - var(--stick, 120px) - 16px); overflow: auto; }
+.orgwrap .sheet3 { scroll-margin-top: calc(var(--stick, 120px) + 8px); position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
 .sheet3 { display: flex; flex-direction: column; }
@@ -468,7 +468,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .bq textarea, .rp textarea { min-height: 76px; }
 @media (max-width: 899px) { .tgrid { grid-template-columns: 1fr; } }
 /* the detail stays in view while the list scrolls: sticky under the bars, its own scroll when taller / 목록이 스크롤돼도 상세는 보인다 */
-@media (min-width: 900px) { .tgrid > .tdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: calc(100vh - var(--stick, 120px) - 16px); overflow: auto; } }
+@media (min-width: 900px) { .tgrid > .tdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; } }
 .bturn { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-color: var(--honey); background: var(--honey-bg); box-shadow: none; }
 .bturn b { flex: 1; font-size: 14px; }
 .bcols { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
@@ -949,10 +949,13 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
   // every header that sticks (the design's .hdr, the title row, the bar): the lowest bottom edge
   const stick = () => { raf = 0;
     const b = Math.ceil(Math.max(0, ...[...document.querySelectorAll('.hdr, .titlerow, .top')].filter(e => /^(sticky|fixed)$/.test(getComputedStyle(e).position)).map(e => e.getBoundingClientRect().bottom)));
-    document.documentElement.style.setProperty('--stick', b + 'px'); };
+    document.documentElement.style.setProperty('--stick', b + 'px');
+    // room the page leaves under the list+detail block: the detail is kept short enough to stay put at the page end
+    const g = document.querySelector('.tgrid, .orgwrap'), de = document.documentElement;
+    de.style.setProperty('--tail', g ? Math.max(0, Math.ceil(de.scrollHeight - (g.getBoundingClientRect().bottom + scrollY))) + 'px' : '0px'); };
   const soon = () => { if (!raf) raf = requestAnimationFrame(stick); };
   addEventListener('scroll', soon, { passive: true }); addEventListener('resize', soon);
-  for (const e of document.querySelectorAll('.hdr, .titlerow, .top')) new ResizeObserver(soon).observe(e);
+  for (const e of document.querySelectorAll('.hdr, .titlerow, .top, main')) new ResizeObserver(soon).observe(e);
   stick();
 }
 // What it gives up stays below it as margin, so the page is as long as before: else a page that scrolls only a
@@ -2019,7 +2022,9 @@ function bindAdd(t) {
 
 function drawDetail() {
   const r = role(S.sel), box = $('#detail');
-  if (!r) { box.innerHTML = ''; return; }
+  if (!r) { box.innerHTML = ''; S.shown = ''; return; }
+  // stacked layout (detail under the list): a newly picked role brings its detail into view, under the header
+  if (S.shown !== r.id) { S.shown = r.id; if (matchMedia('(max-width: 1100px)').matches) requestAnimationFrame(() => box.scrollIntoView({ block: 'start' })); }
   const pre = PRE() && PRE()[r.kind], t = team(), flow = flowOf(t), at = flow.indexOf(r);
   const prov = PROV(), unused = tr(`${prov.name} 에서는 쓰지 않습니다. 설정은 남아 있어 지원하는 서비스에서 다시 쓰입니다`, `Not used on ${prov.name}. The setting is kept for a service that supports it.`);
   if (!r.uses) r.uses = { advisor: r.advisor, subagents: r.subagents };
