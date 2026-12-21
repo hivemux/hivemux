@@ -49,6 +49,21 @@ class Step2(unittest.TestCase):
         self.assertEqual(r["r1"]["reason"], "superseded:r2")
         self.assertFalse(r["r2"].get("closed"))
 
+    def test_j1_rollback_run_again_makes_the_old_release_the_live_one(self):
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=100)
+        team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)
+        team.deploy_record(self.d, "dev", "r1", "deploy", "run", now=300)       # rollback: r1 goes out again
+        r = self.rels()
+        self.assertFalse(r["r1"].get("closed"))
+        self.assertEqual(r["r2"]["reason"], "superseded:r1")
+
+    def test_labels_with_a_digit_stay_separate_items_but_ids_replace(self):
+        team.deploy_record(self.d, "dev", "r1", "merge", "done", items=["P1: login redirect fix", "P1: signup crash fix", "2FA: code resend", "2FA: backup codes"], now=100)
+        team.deploy_record(self.d, "dev", "r1", "merge", "done", items=["#12: first", "#12: second"], now=101)
+        got = [x["text"] for x in self.rels()["r1"]["items"]]
+        self.assertEqual(len([t for t in got if t[:3] in ("P1:", "2FA")]), 4)
+        self.assertEqual([t for t in got if t.startswith("#12")], ["#12: second"])
+
     def test_j1_leaves_a_finished_release_alone(self):
         team.deploy_record(self.d, "dev", "r1", "verify", "done", now=100)
         team.deploy_record(self.d, "dev", "r2", "deploy", "run", now=200)

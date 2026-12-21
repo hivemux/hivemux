@@ -3836,7 +3836,8 @@ def deploys_of(folder):
 
 def _deploy_item(text):
     w = (text.split() or [""])[0]
-    return text if w.endswith(":") and not re.search(r"[\d#]", w) else w   # "Fix:" is a label, not an id: one title per piece; "#12:" is an id / "Fix:" 는 이름표, "#12:" 는 번호
+    isid = re.fullmatch(r"#?\d+:?|[A-Z]+-\d+:?|[A-Z]+\d{3,}:?", w)
+    return text if w.endswith(":") and not isid else w   # "Fix:", "P1:", "2FA:" are labels: one title per piece; "#12:", "T2148:" are ids / 이름표와 번호
 
 
 def deploy_lane_conf(folder, lane):
@@ -3923,7 +3924,8 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
             was = (r["stages"].get(key) or {}).get("state")
             r["stages"][key] = rec
             out = deploy_out_stage(L["stages"], conf)
-            if key == out and st in ("run", "done") and was not in ("run", "done"):
+            back = any(o is not r and o["lane"] == lane and _deploy_out_at(o) > _deploy_out_at(r) for o in rels) or bool(r.get("closed"))
+            if key == out and st in ("run", "done") and (was not in ("run", "done") or (back and not conf.get("multi"))):   # a rollback goes out again / 롤백도 다시 나간 것
                 r["out_at"] = now               # when it went out: the order of releases, not when the record began / 나간 때가 순서다
                 r.pop("closed", None)
                 r.pop("reason", None)
