@@ -41,6 +41,10 @@ class Deny(unittest.TestCase):
         self.assertEqual(self.ask("NotebookEdit", notebook_path="/p/secret.ipynb")["permissionDecision"], "deny")
         self.assertIsNone(self.ask("Bash", command='git commit -m "never git push --force"'))      # quoted text is not a command
         self.assertEqual(self.ask("Bash", command="echo hi; git push --force")["permissionDecision"], "deny")
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "no force"\n"\\\\.env( |$)" = "secrets"\n')
+        for c in ('cat ".env"', "cp '.env' x", 'eval "git push --force"', "sh -c 'git push --force'"):
+            self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
+        self.assertIsNone(self.ask("Bash", command="grep 'git push --force' notes.txt"))
 
     def test_a_bad_pattern_or_a_missing_reason_fails_in_load_with_its_line(self):
         sys.path.insert(0, BIN)

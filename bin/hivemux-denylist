@@ -79,9 +79,12 @@ def command_texts(cmd):
         return [re.sub(r"\s+", " ", cmd)]
     out = []
     for s in segs:
-        out.append(re.sub(r"\s+", " ", QUOTED.sub('""', s)).strip())
         w = kg.words(s)
+        # the words as the shell sees them (a quoted ".env" is .env); a word with spaces is a message or a pattern, not a part of the command
+        out.append(re.sub(r"\s+", " ", " ".join(x for x in w if not re.search(r"\s", x)) if w else QUOTED.sub('""', s)).strip())
         inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash") else None
+        if w and w[0] == "eval":
+            inner = " ".join(w[1:])
         if inner:
             out += command_texts(inner)
     return out

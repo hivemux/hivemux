@@ -6171,7 +6171,7 @@ def _watch_once(folder, path, now):
             upd["last"] = {"at": now, "how": "mark-error", "line": f"mark command failed ({rc}): {out.strip()[-160:]}"}
             if w.get("blocks"):      # a check that cannot tell is not a pass: the lane is held / 확인할 수 없으면 통과가 아니다
                 upd["fail_since"], upd["fail_line"] = w.get("fail_since") or now, upd["last"]["line"]
-        elif mark == w.get("last_mark"):
+        elif mark == w.get("last_mark") and (w.get("last") or {}).get("how") != "mark-error":      # after a mark error the check runs again, or the hold never clears / 마크 오류 뒤엔 다시 돌린다
             upd["checked"] = now
             mark = False
     if mark is not False and not (w.get("mark") and mark is None):

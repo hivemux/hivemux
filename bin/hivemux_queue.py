@@ -632,7 +632,7 @@ class Queue:
             first_hold = self.hold(lane, "", why, "watch", key)
             card = ["", key]
             if self.state().get("gate_card") != card:
-                rel = git(self.folder, "rev-parse", "HEAD")[1][:8]
+                rel = "held-" + key.split(",")[0].replace("@", "-")      # the failure's own id: HEAD may be a release that just went out / 실패 자기 id: HEAD 는 방금 나간 릴리스일 수 있다
                 self.deploy(lane, rel, "commit", "done")
                 self.deploy(lane, rel, "deploy", "fail", detail="gate: " + why[:150])
                 with _StateLock(self.q):
