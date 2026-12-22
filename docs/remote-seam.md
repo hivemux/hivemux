@@ -71,6 +71,9 @@ Layout: 390 px (tabs at the bottom: My turn, Board, Answers, Team; sheet for det
 - `via: "remote"` and `dev: "<device label>"` (label is cut at 40 characters). Core writes one ledger line per accepted or refused post carrying `via` to `<team>/.hivemux/remote.log`
   (`epoch TAB dev TAB action TAB project TAB ok`; moved by year like the other ledgers) and the page shows "answered from phone 14:02" from it. An unknown `via` is ignored.
 - `rid: "<string up to 64>"` (R7). The first result for a `rid` is kept 24 h in `<team>/.hivemux/remote-rid.json`; the same `rid` again returns that result and does nothing. Actions are therefore safe to retry; without `rid` they behave as today.
+- G2 (remote's review): the kept result is keyed by `(action, project, rid)` with a hash of the rest of the body. The same `rid` with another action, project or body answers `{"ok":false,"say":"rid-reused"}` and does nothing; the earlier result is never returned for it. Under `flock` held across the action, so two posts with one `rid` never both act.
+- G1: under `--remote`, `post` takes `--only` like every call. The `project` field is required (never taken from the cwd, a pane or another field); a missing, empty, unknown or not enabled project all answer `{"ok":false,"say":"No such project"}`. A refused post that carries `via` is logged too (ok 0).
+- `dev` is cut at 40 characters and stripped of control, bidi and zero-width characters in core (the connector does the same first).
 - Failure shape stays `{"ok":false,"say":"..."}`; in `--remote` mode `say` has no paths (scrubbed with the same function as §1).
 
 Both sides hold the allow-list (§4). Under `--remote`, core refuses any `post` action not on it (allow-list, not deny-list: a new verb is closed by default): `{"ok":false,"say":"..."}`, nothing changed. Without `--remote` core refuses what the page's own `team_post` refuses today, plus the project rules of §0.
@@ -124,3 +127,9 @@ g. `hivemux remote` without the add-on prints the one line; with a fake add-on g
 1. This document, reviewed by lead and remote (nothing else changes).
 2. Core seams in this order: `hmNet` + `/caps` + opaque-origin storage wrapper; 390/820 layout; `--remote`/`--only`/`rev`; `lead/message`; `post` fields; `hivemux remote` entry; `turns`.
 3. Each step merged with its check from §8 and the full suite green; the hash goes to lead first.
+
+## 10. Added after remote's review (G3..G5)
+
+- G3: `hivemux-office --team-api page` (also under `--remote`) answers `{"ok":true,"b64":"...","sha256":"..."}`: the bytes of `share/office/team.html` the local server serves for `/team`. The connector never guesses the install layout (brew or checkout).
+- G4: `file <project> <path> --max-bytes N`: a file larger than N answers `{"ok":false,"say":"too-big"}` before anything is read or encoded; the size is taken from the same opened file the bytes are read from.
+- G5: with `--remote`, `state ""` lists only the enabled names. The connector takes the other names from a plain `state ""` (kept in memory, never sent) to drop a frame where a string equals a not enabled name. Free text is not scrubbed (§1).

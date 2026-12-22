@@ -62,6 +62,10 @@ class LeadMessage(unittest.TestCase):
         team.lead_message("A", "a\x1b[31mb\rEnter\nC-c\x00\x7f")
         self.assertEqual(self.waiting("A"), ["(sent from phone) a[31mbEnter\nC-c"])
 
+    def test_bidi_and_zero_width_characters_go_too(self):
+        team.lead_message("A", "a\u202eb\u200bc\u2066d\u2069e\ufeff")
+        self.assertEqual(self.waiting("A"), ["(sent from phone) abcde"])
+
     def test_cut_at_2000_and_empty_refused(self):
         team.lead_message("A", "x" * 3000)
         self.assertEqual(len(self.waiting("A")[0]), len("(sent from phone) ") + 2000)

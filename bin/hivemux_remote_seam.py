@@ -1,9 +1,13 @@
 """The public side of the Remote seam (docs/remote-seam.md): what `hivemux-office --team-api --remote [--only a,b]` may show.
 No relay, keys or accounts here; the paid add-on gives the project list and reads the answers."""
+import fcntl
 import hashlib
 import json
 import os
 import re
+import time
+
+import hivemux_logs
 
 # What a project's detail never carries over a remote link, and the fields that change on every call (not part of `rev`)
 DROP = {"folder", "ssh", "nav", "marks"}
@@ -95,4 +99,69 @@ def clean_answer(out, folder=""):
     res = _walk(out, folder)
     if "say" in res:
         res["say"] = say_clean(out.get("say", ""))
+    return res
+
+
+RID_KEEP = 24 * 3600
+_NOISE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+
+
+def dev_label(x):
+    """A device label as text for a ledger column: no control or direction characters, at most 40"""
+    return _NOISE.sub("", str(x or "")).strip()[:40]
+
+
+def log_post(folder, dev, action, project, ok, now=None):
+    """One line of <team>/.hivemux/remote.log: epoch TAB dev TAB action TAB project TAB ok (a ledger, moved by year)"""
+    d = os.path.join(folder, ".hivemux")
+    if not os.path.isdir(d):
+        return
+    line = "\t".join([str(int(now or time.time())), dev_label(dev), _NOISE.sub("", str(action))[:40], _NOISE.sub("", str(project))[:80], "1" if ok else "0"])
+    try:
+        with open(os.path.join(d, "remote.log.lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            hivemux_logs.append(os.path.join(d, "remote.log"), line)
+    except OSError:
+        pass
+
+
+def guarded(folder, action, req, run, now=None):
+    """`post` with the phone's fields (docs/remote-seam.md §3): `via` writes a ledger line, `rid` makes a retry act once.
+    The kept result is keyed by (action, project, rid) with a hash of the rest of the body: the same rid with anything else
+    is refused (rid-reused), never answered with the earlier result. Without `via` and `rid` it is just run()"""
+    via = req.get("via") == "remote"
+    rid = str(req["rid"])[:64] if isinstance(req.get("rid"), str) and req["rid"] else ""
+    if not (via or rid) or not folder or not os.path.isdir(os.path.join(folder, ".hivemux")):
+        return run()
+    project = str(req.get("project", ""))
+    now = int(now or time.time())
+    d = os.path.join(folder, ".hivemux")
+    body = {k: v for k, v in req.items() if k not in ("via", "dev", "rid")}
+    h = hashlib.sha1(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    res = None
+    with open(os.path.join(d, "remote-rid.lock"), "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)            # held across run(): two posts with one rid never both act
+        path, kept = os.path.join(d, "remote-rid.json"), {}
+        if rid:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    kept = {k: v for k, v in json.load(f).items() if isinstance(v, dict) and now - int(v.get("at", 0)) < RID_KEEP}
+            except (OSError, ValueError, AttributeError):
+                kept = {}
+            hit = kept.get(rid)
+            if hit:
+                same = hit.get("key") == [action, project] and hit.get("h") == h
+                res = hit.get("result") if same else {"ok": False, "say": "rid-reused"}
+        if res is None:
+            res = run()
+            if rid:
+                kept[rid] = {"at": now, "key": [action, project], "h": h, "result": res}
+                try:
+                    with open(path + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(kept, f, ensure_ascii=False)
+                    os.replace(path + ".tmp", path)
+                except OSError:
+                    pass
+    if via:
+        log_post(folder, req.get("dev"), action, project, isinstance(res, dict) and res.get("ok"), now)
     return res

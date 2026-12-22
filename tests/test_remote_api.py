@@ -60,6 +60,16 @@ class RemoteApi(unittest.TestCase):
             self.assertEqual(self.call(*kind), {"ok": False, "say": "No such project"}, kind)
         self.assertEqual(self.call("state", "alpha", only=()), {"ok": False, "say": "No such project"})
 
+    def test_g3_page_gives_the_served_bytes_and_their_hash(self):
+        import base64, hashlib
+        for argv, only in ((("page",), ("alpha",)), (("page",), ())):
+            r = self.call(*argv, only=only)
+            data = base64.b64decode(r["b64"])
+            with open(os.path.join(O.SHARE, "team.html"), "rb") as f:
+                self.assertEqual(data, f.read())
+            self.assertEqual(r["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertTrue(O.team_api(["page"])["ok"])
+
     def test_e_empty_only_shows_nothing(self):
         self.assertEqual(self.call("state", "", only=())["projects"], [])
         self.assertEqual(self.call("answers", "", only=()), {"items": []})
@@ -102,6 +112,88 @@ class RemoteApi(unittest.TestCase):
         self.assertEqual(seam.parse(["--remote", "--only", "a,b", "state", "a"]), (True, ["a", "b"], ["state", "a"]))
         self.assertEqual(seam.parse(["--remote", "state", "a"]), (True, [], ["state", "a"]))
         self.assertEqual(seam.parse(["state", "a"]), (False, None, ["state", "a"]))
+
+
+    def test_g1_post_needs_a_listed_project_and_says_the_same_for_every_other_case(self):
+        same = {"ok": False, "say": "No such project"}
+        for req in ({}, {"project": ""}, {"project": "nosuch"}, {"project": "beta"}, {"text": "x"}):
+            for action in ("lead/message", "question/done"):
+                self.assertEqual(self.call("post", action, json.dumps(req)), same, (action, req))
+        self.assertEqual(self.posted, [])
+
+
+class PostFields(unittest.TestCase):
+    """docs/remote-seam.md §3, check 8f: via / dev / rid"""
+    def setUp(self):
+        self.f = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.f, True)
+        os.makedirs(os.path.join(self.f, ".hivemux"))
+        self.runs = 0
+
+    def run_(self):
+        self.runs += 1
+        return {"ok": True, "n": self.runs}
+
+    def post(self, action="question/done", **kw):
+        req = {"project": "p", **kw}
+        return seam.guarded(self.f, action, req, self.run_)
+
+    def log(self):
+        with open(os.path.join(self.f, ".hivemux", "remote.log")) as fh:
+            return [l.rstrip("\n").split("\t") for l in fh]
+
+    def test_same_rid_acts_once_and_returns_the_first_result(self):
+        a = self.post(rid="r1", index=2)
+        b = self.post(rid="r1", index=2)
+        self.assertEqual((a, b, self.runs), ({"ok": True, "n": 1}, {"ok": True, "n": 1}, 1))
+
+    def test_g2_a_reused_rid_with_another_action_project_or_body_is_refused_not_answered(self):
+        self.post(rid="r1", index=2)
+        refused = {"ok": False, "say": "rid-reused"}
+        self.assertEqual(self.post(rid="r1", index=3), refused)
+        self.assertEqual(self.post("reply/done", rid="r1", index=2), refused)
+        self.assertEqual(seam.guarded(self.f, "question/done", {"project": "q", "rid": "r1", "index": 2}, self.run_), refused)
+        self.assertEqual(self.runs, 1)
+
+    def test_a_rid_older_than_24h_is_forgotten(self):
+        seam.guarded(self.f, "a", {"project": "p", "rid": "r"}, self.run_, now=1000)
+        seam.guarded(self.f, "a", {"project": "p", "rid": "r"}, self.run_, now=1000 + 24 * 3600 + 1)
+        self.assertEqual(self.runs, 2)
+
+    def test_no_rid_acts_every_time_and_a_long_rid_is_cut(self):
+        self.post(index=1); self.post(index=1)
+        self.assertEqual(self.runs, 2)
+        self.post(rid="x" * 100); self.post(rid="x" * 64)
+        self.assertEqual(self.runs, 3)
+
+    def test_via_writes_one_line_per_post_with_a_clean_label(self):
+        self.post(via="remote", dev="<img src=x onerror=1>\tph\x1b\u202eone" + "z" * 60)
+        self.post(via="elsewhere", dev="x")                      # unknown via: ignored
+        rows = self.log()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]), 5)
+        self.assertLessEqual(len(rows[0][1]), 40)
+        self.assertEqual(rows[0][2:], ["question/done", "p", "1"])
+        self.assertNotIn("\u202e", rows[0][1])
+
+    def test_team_post_routes_via_and_rid_through_the_guard_and_nothing_else(self):
+        calls = []
+        saved = O._team_post, O.teams.folders
+        O._team_post = lambda action, req: calls.append(action) or {"ok": True}
+        O.teams.folders = lambda: {"p": self.f}
+        try:
+            O.team_post("question/done", {"project": "p", "rid": "r"}); O.team_post("question/done", {"project": "p", "rid": "r"})
+            O.team_post("question/done", {"project": "p"}); O.team_post("question/done", {"project": "p"})
+        finally:
+            O._team_post, O.teams.folders = saved
+        self.assertEqual(len(calls), 3)
+
+    def test_a_refused_post_is_logged_too(self):
+        d = {"post": 1}
+        O.teams.folders = lambda: {"alpha": self.f}
+        r = O.remote_api(["post", "disband", json.dumps({"project": "alpha", "via": "remote", "dev": "ph"})], ["alpha"])
+        self.assertFalse(r["ok"])
+        self.assertEqual(self.log()[0][2:], ["disband", "alpha", "0"])
 
 
 if __name__ == "__main__":

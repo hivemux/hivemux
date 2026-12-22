@@ -42,7 +42,7 @@ $XDG_DATA_HOME/hivemux/hive/; without swiftc the page opens in the browser.
 창은 작은 네이티브 앱 (share/office/OfficeWindow.swift)으로, swiftc 로 한 번 빌드해
 $XDG_DATA_HOME/hivemux/hive/ 에 둔다. swiftc 가 없으면 브라우저로 연다.
 """
-import functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.parse, urllib.request
+import base64, functools, glob, hashlib, hmac, http.cookies, http.server, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.parse, urllib.request
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_ext           # pages installed extensions give for a project (the team page's extra tabs)
 from hivemux_type import send   # the one way keys go into a pane
@@ -1646,6 +1646,10 @@ def team_api(argv):
     argv = ["", *argv]
     if kind == "state":
         return local_team_state(argv[2] if len(argv) > 2 else "")
+    if kind == "page":            # the bytes the local server serves for /team, with their hash: the connector never guesses the install layout
+        with open(os.path.join(SHARE, "team.html"), "rb") as f:
+            data = f.read()
+        return {"ok": True, "b64": base64.b64encode(data).decode(), "sha256": hashlib.sha256(data).hexdigest()}
     if kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
         name = argv[2] if len(argv) > 2 else ""
         return {"items": answers(name, None, "one" if name else "all", len(argv) > 3 and argv[3] == "1", remotes=False)}
@@ -1656,7 +1660,8 @@ def team_api(argv):
         ok, text = team_call(teams.final_prompt, argv[2], argv[3])
         return {"ok": ok, "text": text if ok else ""}
     if kind == "file" and len(argv) > 3:
-        ok, got = team_call(teams.project_file, argv[2], argv[3])
+        cap = int(argv[5]) if len(argv) > 5 and argv[4] == "--max-bytes" and argv[5].isdigit() else 0
+        ok, got = team_call(teams.project_file, argv[2], argv[3], cap)
         return {"ok": ok, **(got if ok else {"say": got})}
     if kind == "post" and len(argv) > 3:
         try:
@@ -1682,13 +1687,17 @@ def remote_api(argv, only):
             return seam.refuse("?")
         name = str(req.get("project", ""))
         if name not in only or req.get("ssh") or argv[1] not in seam.POST_ALLOW:
+            if name in only and req.get("via") == "remote":
+                seam.log_post(teams.folders().get(name, ""), req.get("dev"), argv[1], name, False)
             return seam.refuse() if name not in only else seam.refuse("Not available from a phone")
     elif kind in ("report", "prompt", "file") or (kind == "state" and name) or (kind == "answers" and name):
         if name not in only:
             return seam.refuse()
-    elif kind not in ("state", "answers"):
+    elif kind not in ("state", "answers", "page"):
         return seam.refuse("?")
     out = team_api(argv)
+    if kind == "page":
+        return out
     folder = teams.folders().get(name, "") if name else ""
     if kind == "state":
         out = seam.scrub_state(out, only)
@@ -1733,6 +1742,13 @@ def open_in_browser(req):
 
 
 def team_post(action, req):
+    """A post as the page or the phone sends it: `via` / `rid` ride on it (docs/remote-seam.md §3), the edit itself is _team_post / 폰의 via, rid"""
+    if req.get("ssh") or action == "file/open" or not (req.get("via") or req.get("rid")):
+        return _team_post(action, req)
+    return hivemux_remote_seam.guarded(teams.folders().get(str(req.get("project", "")), ""), action, req, lambda: _team_post(action, req))
+
+
+def _team_post(action, req):
     """The team page's edits; every one goes through bin/hivemux-team / 팀 화면의 편집. 모두 bin/hivemux-team 을 거친다"""
     project = str(req.get("project", ""))
     if action == "file/open":           # this computer's browser, not the project's / 프로젝트가 있는 컴퓨터가 아니라 이 컴퓨터의 브라우저
@@ -2391,7 +2407,7 @@ def main(argv):
         print(r.stdout.strip()); sys.exit(r.returncode)
     elif argv[:1] == ["serve"]:
         serve()
-    elif argv[:1] == ["--team-api"] and len(argv) >= 3:
+    elif argv[:1] == ["--team-api"] and len(argv) >= 2:
         # another computer's team page asks (see remote_team): the answer as JSON / 다른 컴퓨터의 팀 화면이 묻는다 (remote_team 참고)
         remote, only, rest = hivemux_remote_seam.parse(argv[1:])
         out = remote_api(rest, only) if remote else team_api(rest)

@@ -1,6 +1,7 @@
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import shutil
 import base64, importlib.machinery, importlib.util, os, sys, tempfile, unittest
+from unittest import mock
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
 l = importlib.machinery.SourceFileLoader("hmteam_f", os.path.join(BIN, "hivemux-team"))
@@ -33,6 +34,18 @@ class ProjectFile(unittest.TestCase):
         for p in ("../secret.txt", os.path.join(self.d, "secret.txt"), "docs/link.txt", "docs/run.sh", "docs/none.html", "/etc/hosts"):
             with self.assertRaises(SystemExit, msg=p):
                 T.project_file("p", p)
+
+    def test_max_bytes_refuses_too_big_before_any_encoding(self):
+        import contextlib, io
+        with open(os.path.join(self.folder, "docs", "big.html"), "w") as f:
+            f.write("x" * 100)
+        with mock.patch("base64.b64encode", side_effect=AssertionError("encoded")):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                T.project_file("p", "docs/big.html", 99)
+        self.assertIn("too-big", err.getvalue())
+        self.assertEqual(len(base64.b64decode(T.project_file("p", "docs/big.html", 100)["b64"])), 100)
+        self.assertEqual(len(base64.b64decode(T.project_file("p", "docs/big.html")["b64"])), 100)       # no cap: as before
 
 
 if __name__ == "__main__":
