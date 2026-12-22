@@ -646,6 +646,7 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
   .top, .tabs, .aipanel, .modal, #toast, .noprint { display: none !important; }
   body, .lanes .names { background: #fff; } .titlerow { border: 0; } .card, .rrow { break-inside: avoid; }
 }
+body.hm-caps #tab-setup, body.hm-caps #tab-report, body.hm-caps [data-ext-tab], body.hm-caps [data-act="qopen"], body.hm-caps .dangerz { display: none !important; }
 </style>
 <link rel="stylesheet" href="/design.css">
 <link rel="stylesheet" href="/skins.css">
@@ -683,14 +684,59 @@ td { padding: 8px 12px; border-bottom: 1px solid var(--line2); }
 <script src="/i18n.js"></script>
 <script src="/ext.js"></script>
 <script>
-// every request says which page it is, so the server knows which pages are open; a closing page says so
-// 요청마다 어느 페이지인지 알려, 서버가 어느 페이지가 열려 있는지 안다. 닫히는 페이지는 그렇다고 알린다
+/*hmNet-begin*/
+// The one place this page touches the network (a test greps for it). In the app shell the same calls travel by postMessage.
+// 이 페이지가 네트워크에 닿는 단 한 곳 (시험이 찾아본다). 앱 셸 안에서는 같은 호출이 postMessage 로 간다
 const HM_PAGE = Math.random().toString(36).slice(2);
-{ const f = window.fetch.bind(window); window.fetch = (u, o = {}) => f(u, { ...o, headers: { ...(o.headers || {}), 'X-Hivemux-Page': HM_PAGE } }); }
-addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
-// a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
-// 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
-setInterval(async () => { try { const d = await (await fetch('/heartbeat', { cache: 'no-store' })).json(); hmProject.follow(d); } catch (e) {} }, 5000);
+const HM_SHELL = new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell';
+let HM_CAPS = null;                 // shell only: the actions the shell allows / 셸만: 셸이 허용하는 동작
+const hmWait = {};
+let hmSeq = 0;
+function hmNet(method, path, body, opts = {}) {
+  if (!HM_SHELL) {
+    const h = { 'X-Hivemux-Page': HM_PAGE };
+    if (body !== undefined) h['Content-Type'] = 'application/json';
+    return fetch(path, { method, headers: h, cache: 'no-store', keepalive: !!opts.keepalive, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+  return new Promise((ok, no) => {
+    const id = 'r' + (++hmSeq) + '-' + HM_PAGE;
+    const t = setTimeout(() => { delete hmWait[id]; no(new Error('timeout')); }, 30000);
+    hmWait[id] = m => { clearTimeout(t); ok({ ok: !!m.ok, status: m.status || 0, json: async () => m.json, text: async () => (m.text == null ? '' : String(m.text)) }); };
+    parent.postMessage({ t: 'hm-req', id, method, path, body }, '*');
+  });
+}
+if (HM_SHELL) {
+  addEventListener('message', e => {
+    if (e.source !== window.parent) return;                      // only the shell above us / 위의 셸만
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hm-res' && typeof m.id === 'string' && hmWait[m.id]) { const f = hmWait[m.id]; delete hmWait[m.id]; f(m); }
+    else if (m.t === 'hm-init') { window.HM_INIT = m; document.body.classList.toggle('hm-touch', !!m.touch); dispatchEvent(new Event('hm-init')); }
+  });
+  document.addEventListener('click', e => {                      // a link: the shell decides / 링크는 셸이 정한다
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    e.preventDefault();
+    parent.postMessage({ t: 'hm-open', url: a.href }, '*');
+  }, true);
+} else {
+  addEventListener('pagehide', () => { try { navigator.sendBeacon('/bye', JSON.stringify({ p: HM_PAGE })); } catch (e) {} });
+  // a page covered by other windows stops its own polling; this keeps saying it is open (and takes a page it was sent to)
+  // 다른 창에 가린 페이지는 스스로 묻기를 멈춘다. 이것은 열려 있다고 계속 알리고 (보내진 페이지가 있으면 가져간다)
+  setInterval(async () => { try { const d = await (await hmNet('GET', '/heartbeat')).json(); hmProject.follow(d); } catch (e) {} }, 5000);
+}
+// storage that never throws: memory when the origin is opaque / 저장소: 원점이 불투명하면 메모리로
+const hmStore = (kind => {
+  const mem = {};
+  return {
+    get(k) { try { const v = window[kind].getItem(k); return v === null && k in mem ? mem[k] : v; } catch (e) { return k in mem ? mem[k] : null; } },
+    set(k, v) { mem[k] = String(v); try { window[kind].setItem(k, v); } catch (e) { /* opaque origin / private window */ } },
+  };
+});
+const hmAllowed = path => !HM_CAPS || !path.startsWith('/team/') || HM_CAPS.includes(path.slice(6).split('?')[0]);
+const hmLocal = hmStore('localStorage'), hmSession = hmStore('sessionStorage');
+if (HM_SHELL) hmNet('GET', '/caps').then(r => r.json()).then(c => { if (c && Array.isArray(c.actions)) { HM_CAPS = c.actions; document.body.classList.add('hm-caps'); dispatchEvent(new Event('hm-caps')); } }).catch(() => {});
+/*hmNet-end*/
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -701,7 +747,7 @@ const tr = (ko, en) => hmTr(L, ko, en);   // other languages: share/office/i18n.
 
 // the screen's language as last seen, so the tabs never show up blank while the data loads
 // 지난번 화면 언어. 자료를 받는 동안 탭 글자가 비지 않게
-try { L = localStorage.getItem('hivemux-lang') || L; } catch (e) { /* private window / 사생활 보호 창 */ }
+L = hmLocal.get('hivemux-lang') || L;
 const words = () => document.querySelectorAll('[data-t]').forEach(el => { const [ko, en] = el.dataset.t.split('|'); el.textContent = tr(ko, en); });
 words();
 addEventListener('hm-lang', () => { if (D) render(); else words(); });   // a language's table came in / 언어 표가 왔다
@@ -712,7 +758,7 @@ const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
 // 프로젝트 없는 /team (본부의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
 let last = {};
-try { last = (!q0.get('project') && JSON.parse(localStorage.getItem('hivemux-team-last') || '{}')) || {}; } catch (e) { /* private window / 사생활 보호 창 */ }
+try { last = (!q0.get('project') && JSON.parse(hmLocal.get('hivemux-team-last') || '{}')) || {}; } catch (e) { /* bad JSON */ }
 // the tab: from the hash (#setup), and /report (old links) opens the report / 탭: 해시에서 (#setup). /report (예전 링크) 는 리포트
 const picked = hmProject.get();   // the project picked on any office page / 어느 본부 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
@@ -721,7 +767,7 @@ const S = { project: q0.get('project') || picked.name || last.project || '', ssh
   sel: '', dtab: 'basic', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
 try {
-  const cached = JSON.parse(localStorage.getItem('hm-projects') || '[]'), sel0 = document.getElementById('project');
+  const cached = JSON.parse(hmLocal.get('hm-projects') || '[]'), sel0 = document.getElementById('project');
   if (cached.length && sel0) sel0.innerHTML = cached.map((p, i) => `<option value="${i}"${hmProject.optAttrs(p)}${p.name === S.project && (p.ssh || '') === S.ssh ? ' selected' : ''}>${p.mac ? '\u21c4 ' + esc(p.mac) + ' \u00b7 ' : ''}${esc(p.name)}${p.team ? ' \u00b7 ' + tr('팀', 'team') : ''}${esc(hmProject.mark(p))}</option>`).join('');
 } catch (e) { /* none yet / 아직 없다 */ }
 // a project of a connected computer (hivemux connect) carries it as ssh: every request goes there
@@ -739,7 +785,7 @@ function url() {
   // the picker follows at once, not when the new project's data arrives (attributes too: the enhanced button watches them)
   const sel = document.getElementById('project'), i = D && D.projects ? D.projects.findIndex(same) : -1;
   if (sel && i >= 0 && sel.options[i]) { sel.value = String(i); [...sel.options].forEach((o, k) => o.toggleAttribute('selected', k === i)); }
-  if (S.project) try { localStorage.setItem('hivemux-team-last', JSON.stringify({ project: S.project, ssh: S.ssh, tab: S.tab })); } catch (e) { /* private window / 사생활 보호 창 */ }
+  if (S.project) hmLocal.set('hivemux-team-last', JSON.stringify({ project: S.project, ssh: S.ssh, tab: S.tab }));
 }
 url();
 
@@ -806,7 +852,8 @@ function toast(msg) {
 }
 async function post(path, body) {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!hmAllowed(path)) return { ok: false, say: tr('이 기기에서는 할 수 없는 동작입니다', 'This action is not available here.') };
+    const r = await hmNet('POST', path, body);
     return await r.json();
   } catch (e) { return { ok: false, say: tr('hivemux 에 연결할 수 없습니다', 'Could not connect to hivemux.') }; }
 }
@@ -821,10 +868,10 @@ function put(sel, html) { const el = typeof sel === 'string' ? $(sel) : sel; if 
 // ── data / 자료 ─────────────────────────────────────────────────────────────────────────────
 async function load() {
   let d;
-  try { d = await (await fetch('/team/state?' + QS(), { cache: 'no-store' })).json(); } catch (e) { return; }
+  try { d = await (await hmNet('GET', '/team/state?' + QS())).json(); } catch (e) { return; }
   if (hmProject.follow(d)) return;
   D = d; L = d.lang || 'ko'; document.documentElement.lang = L;
-  try { localStorage.setItem('hivemux-lang', L); } catch (e) { /* private window / 사생활 보호 창 */ }
+  hmLocal.set('hivemux-lang', L);
   if (!S.project || !d.projects.some(same)) {
     if (S.ssh && d.say) toast(d.say);      // the remote project is gone: say why before switching / 원격 프로젝트가 없다: 옮기기 전에 이유를 말한다
     const p = d.projects.find(p => p.team) || d.projects[0] || {};
@@ -855,10 +902,10 @@ async function honey() {
   try {
     // another computer's team (ssh) has no light count: its day's report / 다른 컴퓨터 팀 (ssh) 은 가벼운 셈이 없다: 그날 리포트
     if (S.ssh) {
-      const r = await (await fetch('/team/report?' + QS(), { cache: 'no-store' })).json();
+      const r = await (await hmNet('GET', '/team/report?' + QS())).json();
       if (r.ok && r.report && HONEY.key === KEY()) { HONEY.n = r.report.roles.reduce((a, x) => a + x.honey, 0); drawTitle(); }
     } else {
-      const r = await (await fetch('/team/honey?' + QS(), { cache: 'no-store' })).json();
+      const r = await (await hmNet('GET', '/team/honey?' + QS())).json();
       if (r.ok && HONEY.key === KEY()) { HONEY.n = r.honey; drawTitle(); }
     }
   } catch (e) { /* no report: no honey shown / 리포트 없음: 꿀을 보이지 않는다 */ }
@@ -884,7 +931,7 @@ function render() {
   $('#toteam').href = '/team?' + QS();
   const sel = $('#project');
   sel.setAttribute('aria-label', tr('프로젝트', 'Project'));
-  try { localStorage.setItem('hm-projects', JSON.stringify(D.projects)); dispatchEvent(new Event('hm-projects')); } catch (e) { /* private window / 사생활 보호 창 */ }
+  hmLocal.set('hm-projects', JSON.stringify(D.projects)); dispatchEvent(new Event('hm-projects'));
   sel.innerHTML = D.projects.map((p, i) => `<option value="${i}"${hmProject.optAttrs(p)}${same(p) ? ' selected' : ''}>${p.mac ? '⇄ ' + esc(p.mac) + ' · ' : ''}${esc(p.name)}${p.team ? ' · ' + tr('팀', 'team') : ''}${esc(hmProject.mark(p))}</option>`).join('');
   aiDraw();
   const m = $('#main'), t = team();
@@ -1510,8 +1557,8 @@ const qDom = k => 'qa' + [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0,
 S.sends = {};
 // sent answers the role still holds survive a page reload (the question already left the file) / 역할이 아직 쥔 보낸 답은 새로고침 뒤에도 남는다
 const SENDS_KEY = 'hivemux-sends';
-try { Object.entries(JSON.parse(sessionStorage.getItem(SENDS_KEY) || '{}')).forEach(([k, s]) => { if (s && s.st === 'sent' && s.q) S.sends[k] = s; }); } catch (e) { /* private window */ }
-const sendsSave = () => { try { sessionStorage.setItem(SENDS_KEY, JSON.stringify(Object.fromEntries(Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'sent')))); } catch (e) { /* private window */ } };
+try { Object.entries(JSON.parse(hmSession.get(SENDS_KEY) || '{}')).forEach(([k, s]) => { if (s && s.st === 'sent' && s.q) S.sends[k] = s; }); } catch (e) { /* private window */ }
+const sendsSave = () => hmSession.set(SENDS_KEY, JSON.stringify(Object.fromEntries(Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'sent'))));
 S.seenQ = {};      // the last open question seen under each key / 키마다 마지막으로 본 열린 질문
 S.refreshing = {}; // keys just asked to refresh, until the file says so / 방금 갱신을 부탁한 키
 const sendOf = q => S.sends[qKey(q)];
@@ -1541,10 +1588,10 @@ const qpwMax = () => Math.round(innerWidth * .95 / qpK());
 const qpwSet = (w, save) => {
   w = Math.max(QPW_MIN, Math.min(qpwMax(), Math.round(w)));
   document.documentElement.style.setProperty('--qpw', w + 'px');
-  if (save) try { localStorage.setItem(QPW_KEY, String(w)); } catch (e) { /* private window / 사생활 보호 창 */ }
+  if (save) hmLocal.set(QPW_KEY, String(w));
   return w;
 };
-(() => { let v = 0; try { v = +localStorage.getItem(QPW_KEY) || 0; } catch (e) { /* private window */ } if (v) qpwSet(v); })();
+(() => { const v = +hmLocal.get(QPW_KEY) || 0; if (v) qpwSet(v); })();
 function qpwBind(box) {
   const g = box.querySelector('.qpg'), qp = box.querySelector('.qp'); if (!g || !qp) return;
   g.addEventListener('pointerdown', e => {
@@ -1574,7 +1621,7 @@ function qPreview(path) {
     <button class="btn" type="button" data-act="qopen" data-p="${esc(path)}">${tr('브라우저에서 열기', 'Open in the browser')}</button><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
   qpwBind(box);
   const t = $('#qprevtxt');
-  if (t) fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
+  if (t) hmNet('GET', url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
 const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
@@ -1738,8 +1785,8 @@ function turnLive(t) {
   // 아침에 한 번, 하루 넘게 기다린 질문을 역할이 다시 확인 (어느 것인지, 하루 한 번인지는 서버가 정한다)
   if (!S.autoRef && (t.questions || []).length) {
     S.autoRef = 1; const day = new Date().toLocaleDateString('sv'), lk = 'hivemux-qrefresh-' + (S.project || '');
-    let seen = ''; try { seen = localStorage.getItem(lk); } catch (e) { /* private window / 사생활 보호 창 */ }
-    if (new Date().getHours() >= 8 && seen !== day) { try { localStorage.setItem(lk, day); } catch (e) { /* private window */ } post('/team/question/refresh', { ...P(), auto: true }); }
+    const seen = hmLocal.get(lk);
+    if (new Date().getHours() >= 8 && seen !== day) { hmLocal.set(lk, day); post('/team/question/refresh', { ...P(), auto: true }); }
   }
   if (scope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? pastItems(t).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
@@ -1897,8 +1944,8 @@ async function ansFetch(force) {
   if (!due && !pdue) return;
   ANS.busy = true;
   try {
-    if (due) { const r = await (await fetch('/team/answers?scope=all', { cache: 'no-store' })).json(); ANS.all = r.items || []; ANS.allAt = Date.now(); }
-    if (pdue) { const r = await (await fetch('/team/answers?' + QS() + '&past=1&scope=' + (S.ascope === 'all' ? 'all' : 'one'), { cache: 'no-store' })).json(); ANS.past = r.items || []; ANS.pastKey = pk; }
+    if (due) { const r = await (await hmNet('GET', '/team/answers?scope=all')).json(); ANS.all = r.items || []; ANS.allAt = Date.now(); }
+    if (pdue) { const r = await (await hmNet('GET', '/team/answers?' + QS() + '&past=1&scope=' + (S.ascope === 'all' ? 'all' : 'one'))).json(); ANS.past = r.items || []; ANS.pastKey = pk; }
   } catch (e) { /* the next poll asks again / 다음 폴링에서 다시 묻는다 */ }
   ANS.busy = false;
   if (S.tab === 'answers' && team()) ansLive(team());
@@ -2158,7 +2205,7 @@ const qNext = () => {
   S.tsel = nx.id; sendPurge(); S.bqKey = null; turnLive(t); sdReveal($('#t-detail'));
 };
 window.addEventListener('pagehide', () => {
-  Object.values(S.sends).filter(s => !s.kind && s.st === 'ready').forEach(s => { s.st = 'sending'; fetch('/team/question/answer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s.p, answers: [{ index: s.q.i, head: s.q.head, id: s.q.id || '', text: s.text }] }) }); });
+  Object.values(S.sends).filter(s => !s.kind && s.st === 'ready').forEach(s => { s.st = 'sending'; hmNet('POST', '/team/question/answer', { ...s.p, answers: [{ index: s.q.i, head: s.q.head, id: s.q.id || '', text: s.text }] }, { keepalive: true }); });
 });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
@@ -2343,7 +2390,7 @@ function drawDetail() {
   // the final preview: fetched on every draw of that tab, shown from the last one meanwhile, so it neither sticks on
   // "Loading…" nor goes stale after an edit
   // 최종 미리보기: 그 탭을 그릴 때마다 가져온다. 그동안은 마지막 것을 보여 줘서 "불러오는 중…" 에 머물지도, 고친 뒤 낡지도 않는다
-  if (S.ptab === 'full') fetch(`/team/prompt?${QS()}&role=${encodeURIComponent(r.id)}`, { cache: 'no-store' })
+  if (S.ptab === 'full') hmNet('GET', `/team/prompt?${QS()}&role=${encodeURIComponent(r.id)}`)
     .then(x => x.json()).then(res => { FULL[r.id] = res.ok ? res.text || '' : (res.say || tr('미리보기를 불러오지 못했습니다', 'Could not load the preview.')); if ($('#ffull')) $('#ffull').textContent = FULL[r.id]; })
     .catch(() => { if ($('#ffull')) $('#ffull').textContent = tr('미리보기를 불러오지 못했습니다', 'Could not load the preview.'); });
   if ($('#rgo')) $('#rgo').onclick = () => post('/goto', S.ssh ? { pane: r.pane, ssh: S.ssh } : { pane: r.pane });
@@ -2405,7 +2452,7 @@ function renderReport(m) {
 async function loadReport() {
   const key = KEY(), n = loadReport.n = (loadReport.n || 0) + 1;   // only the last asked counts / 마지막 요청만 쓴다
   let r;
-  try { r = await (await fetch(`/team/report?${QS()}${S.date ? '&date=' + S.date : ''}`, { cache: 'no-store' })).json(); } catch (e) { r = { ok: false }; }
+  try { r = await (await hmNet('GET', `/team/report?${QS()}${S.date ? '&date=' + S.date : ''}`)).json(); } catch (e) { r = { ok: false }; }
   if (n !== loadReport.n || key !== KEY() || S.tab !== 'report') return;
   if (!r.ok || !r.report) {
     $('#main').innerHTML = `<div class="rrow one"><section class="col">${sec('h-day', tr('하루 요약', 'The day'))}<div class="card pad">${esc(r.say || tr('리포트를 생성하지 못했습니다', 'The report could not be generated.'))}</div></section></div>`;
