@@ -48,7 +48,7 @@ Cost (R5): each call starts Python (not measured yet; remote's guess is 0.1 to 0
 The shell serves the page bytes the connector reads from `share/office/team.html` (hash sent with them) in `<iframe sandbox="allow-scripts">`, no `allow-same-origin`, CSP `default-src 'none'`.
 
 **One network function.** Every `fetch`/`EventSource` in the page goes through `hmNet(method, path, body)` (default: `fetch` to the same origin, as now). The page has no other network call; a test greps for it (check §8-a).
-When the page runs in the shell (`?shell=1` or `window.name === "hm-shell"`), `hmNet` posts instead and the page does not call `/heartbeat` or `/projects`:
+When the page runs in the shell (`?shell=1` or `window.name === "hm-shell"`), `hmNet` posts instead and the page does not call `/heartbeat` or `/projects`. In shell mode the page takes `hm-res` and `hm-init` only when `event.source === window.parent`; a message from any other window is ignored. (The local page keeps `frame-ancestors 'none'`.)
 
 ```
 page  -> shell : {t:"hm-req", id, method, path, body}          id: page-unique string
@@ -73,14 +73,16 @@ Layout: 390 px (tabs at the bottom: My turn, Board, Answers, Team; sheet for det
 - `rid: "<string up to 64>"` (R7). The first result for a `rid` is kept 24 h in `<team>/.hivemux/remote-rid.json`; the same `rid` again returns that result and does nothing. Actions are therefore safe to retry; without `rid` they behave as today.
 - Failure shape stays `{"ok":false,"say":"..."}`; in `--remote` mode `say` has no paths (scrubbed with the same function as §1).
 
-Core does **not** hold the allow-list for acting: the connector does (§4). Core only refuses what the page's own `team_post` refuses today, plus the project rules of §0.
+Both sides hold the allow-list (§4). Under `--remote`, core refuses any `post` action not on it (allow-list, not deny-list: a new verb is closed by default): `{"ok":false,"say":"..."}`, nothing changed. Without `--remote` core refuses what the page's own `team_post` refuses today, plus the project rules of §0.
+
+In the page, `dev` and `via` (and every field of `remote.log`) are rendered as text, never as markup. `remote-rid.json` and `remote.log` are written under `flock`.
 
 ## 4. Verbs
 
 Stage 2 allow-list (connector side; written here so both sides agree): `question/answer`, `question/done`, `reply/ask`, `reply/done`, `reply/reopen`, `watch/stop`, `deploy/close`, `notify`, `lead/message`.
 Never in the first version: `disband`, `role/delete`, `role/add`, `role`, `mode`, `goal`, `trust`, `diet`, `assist*`, `use`, `rename`, `order`, `up`, `down`, `pages`, `orphans/close`, `summary`, `save`, `file/open`, `question/wake`, `question/refresh`.
 
-`lead/message` is built by core: `post lead/message '{"project":"p","text":"..."}'`, text 1..2000 characters.
+`lead/message` is built by core: `post lead/message '{"project":"p","text":"..."}'`, text 1..2000 characters. Control characters are stripped (newline kept) and the text cut at 2000 before it is sent or typed; ESC, `\r` and tmux key names arrive literally.
 - It is `hivemux team send lead "<text>"` with the sender `user/phone`, kind action, marked "sent from phone" in the lead's view and in the board's handoffs.
 - Delivery is the inbox's: it is typed only when the lead is resting; a working lead gets it when it rests. It never types into a working or drafting input. Result: `{"ok":true,"id":"m...","queued":true|false}` (`queued` = it waits for the lead to rest).
 - It goes to the lead of the named project only (M4 rules, no pane fallback). A project with no lead role: `{"ok":false,"say":"..."}`.
@@ -110,11 +112,11 @@ so an add-on called `hivemux-remote` would never be reached by `hivemux remote`.
 ## 8. What ends stage 0 (checks, scripted)
 
 a. Network calls in `team.html` outside `hmNet`: 0 (grep test, also `EventSource`, `sendBeacon`, `XMLHttpRequest`, `/heartbeat` reached only when not in the shell).
-b. `shell=1` run (headless, fake shell answering `hm-req`) loads `state`, switches tabs, answers a question; with no `localStorage` and a sandboxed origin: 0 console errors.
+b. `shell=1` run (a message from another window is ignored; `hm-res`/`hm-init` only from `window.parent`) (headless, fake shell answering `hm-req`) loads `state`, switches tabs, answers a question; with no `localStorage` and a sandboxed origin: 0 console errors.
 c. 390 px: horizontal scroll 0 on every tab; 820 px: two columns; touch targets >= 44 px on the 390 page.
-d. `lead/message`: working lead -> `queued:true`, nothing typed; resting lead -> delivered once; project A named from a pane of team B -> goes to A only; unknown or empty project -> error, nothing sent.
-e. `--team-api --remote`: no `folder`, `ssh`, `nav`, other project name or absolute path anywhere in `state`, `answers`, `report`, `file`, `say` for a team with a second project and a path in a note title; two `state` calls on a quiet team are equal.
-f. `post` with `via`/`dev`/`rid`: record line written; same `rid` twice acts once; unknown `via` ignored.
+d. `lead/message`: text with ESC, `\r` and tmux key names arrives literally; working lead -> `queued:true`, nothing typed; resting lead -> delivered once; project A named from a pane of team B -> goes to A only; unknown or empty project -> error, nothing sent.
+e. `--team-api --remote`: no `folder`, `ssh`, `nav`, other project name or absolute path in the scrubbed fields and in `say` of `state`, `answers`, `report`, `file` for a team with a second project (free text such as a note title is not rewritten, §1); two `state` calls on a quiet team are equal. `file '../x'` and a link out of the project -> `ok:false`.
+f. `post` with `via`/`dev`/`rid`: record line written; same `rid` twice acts once; unknown `via` ignored; `--remote post disband|role/delete` -> `ok:false`, nothing changed; `dev='<img src=x onerror=...>'` shows as text in the page.
 g. `hivemux remote` without the add-on prints the one line; with a fake add-on gets the three env variables. All earlier tests stay green.
 
 ## 9. Order
