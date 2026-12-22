@@ -3157,7 +3157,7 @@ INJECTED = ("<task-notification", "<system-reminder", "<local-command", "<comman
 def turn_prompt_text(transcript):
     """What the last reply answered: the user text rows between the last assistant text row and the one before it, so a message that
     arrived right after the reply is not taken for it. Reads a tail of the file; when the walk reaches its start before finding the prompt
-    (big tool output in between) the window doubles, up to 8 MB, then None"""
+    (big tool output in between) the window doubles to about 10 MB, then what was collected, else None"""
     size = 300_000
     while True:
         try:
@@ -3193,7 +3193,7 @@ def turn_prompt_text(transcript):
         if found or start == 0:
             return "\n".join(reversed(out)) if seen_reply else None
         if size >= 8_000_000:
-            return None
+            return "\n".join(reversed(out)) if seen_reply and out else None
         size *= 2
 
 
@@ -5638,6 +5638,10 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
         except subprocess.TimeoutExpired as e:
             if p.poll() is not None and p.stdout:      # the command ended but a detached child holds the pipe: take what is readable, close it
                 try:
+                    os.killpg(p.pid, 9)         # leftovers of its own group; a setsid child is not in it
+                except OSError:
+                    pass
+                try:
                     o, _ = p.communicate(timeout=2)
                 except subprocess.TimeoutExpired as e2:
                     o = e2.output or e.output
@@ -5809,6 +5813,8 @@ def waits_loop(session, folder):
                 hivemux_logs.log(log, f"{time.strftime('%F %T')} told {pane}: {text[:160]}")
             with open(told_path, "w") as f:
                 json.dump(told, f)
+            if not hivemux_waits.waits(notes, now) and all(told.get(f"bad|{r}|{l}", [0])[0] for r, l in bad):
+                break                   # only unreadable lines, all told: nothing left to watch
         except Exception as e:          # logged; the next minute tries again
             hivemux_logs.log(log, f"{time.strftime('%F %T')} {e!r}")
         time.sleep(60)
@@ -5950,7 +5956,7 @@ def runner_replace(lock_path, kind, folder, lock_free, start):
 def _watch_lane(box, folder, path, now):
     try:
         box["w"] = _watch_once(folder, path, now)
-    except Exception as e:
+    except BaseException as e:      # SystemExit too: it is logged, not silent
         box["err"] = e
 
 
@@ -5972,6 +5978,7 @@ def watch_loop(folder):
         runner_stamp(os.path.join(d, "runner.lock"))
         now = int(time.time())
         on = 0
+        started = False
         for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if not n.endswith(".json"):
                 continue
@@ -5984,12 +5991,16 @@ def watch_loop(folder):
             try:
                 if lane:                # its run ended since the last tick
                     del lanes[path]
-                    if isinstance(lane[1].get("err"), Exception):
+                    if isinstance(lane[1].get("err"), BaseException):
                         raise lane[1]["err"]
                     w = lane[1].get("w")
                 else:
                     cur = _watch_read(path)
                     if cur and cur.get("on") and now >= cur.get("due", 0) and not (isinstance(cur.get("until"), int) and now > cur["until"]):
+                        if started:     # watches overdue together start one a tick, not all at once
+                            on += 1
+                            continue
+                        started = True
                         box = {}
                         t = threading.Thread(target=_watch_lane, args=(box, folder, path, now), daemon=True)
                         lanes[path] = [t, box]
@@ -5997,7 +6008,7 @@ def watch_loop(folder):
                         on += 1
                         continue
                     w = _watch_once(folder, path, now)
-            except Exception as e:      # one bad watch does not stop the others / 감시 하나가 잘못돼도 나머지는 돈다
+            except (Exception, SystemExit) as e:      # one bad watch does not stop the others / 감시 하나가 잘못돼도 나머지는 돈다
                 print(time.strftime("%F %T"), n, repr(e), flush=True)
                 continue
             if w and w.get("wake"):

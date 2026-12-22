@@ -319,6 +319,9 @@ class Queue:
             return
         done = []
         for rel, u in left.items():
+            if not isinstance(u, dict) or "tip" not in u:     # an old shape: dropped, never an error
+                done.append(rel)
+                continue
             head = self.on_main(u["tip"])
             if head is None:
                 continue

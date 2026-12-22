@@ -12,6 +12,13 @@ RESTING = 10 * 60       # the other role rests this long first
 UNREAD = 60 * 60        # or this long with an answer not read yet (a word scrolls it away)
 AGAIN = 60 * 60         # between two words about the same wait
 TIMES = 3               # words at most about one wait
+NOBODY_RE = re.compile(r"^(?:none|nobody|no one|n/a|nothing|-+|없음|사용자|유저|user|the user|<.*>|\(.*\))$", re.I)   # a wait on nobody, or on the person
+EMPTY_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(?:Waiting|기다림)\s*:\**\s*[\s(*]*(?:none|nobody|없음|n/a|-*)[\s).*]*$", re.I)
+
+
+def unready(p, now):
+    """The pane [(pane, state, state_at, busy)] may not be typed to yet: not resting long enough, or busy"""
+    return not p or p[1] not in ("idle", "done") or p[3] or now - p[2] < (RESTING if p[1] == "idle" else UNREAD)
 
 
 def since_epoch(h, m, now):
@@ -23,7 +30,8 @@ def since_epoch(h, m, now):
 
 def waits(notes_dir, now, seen=None, bad=None):
     """[(waiter role id, who, what, since)] from every role's notes. A line without a (since HH:MM) or with a bad one counts from when it was
-    first seen (kept in seen); a line that cannot be read at all is added to bad as (role id, line)"""
+    first seen (kept in seen; rewording the text restarts it); a line that cannot be read at all is added to bad as (role id, line).
+    "Waiting: none" and a wait on the user are no wait: the user is asked through the questions file"""
     out = []
     for path in sorted(glob.glob(os.path.join(notes_dir, "*.md"))):
         rid = os.path.basename(path)[:-3]
@@ -36,10 +44,12 @@ def waits(notes_dir, now, seen=None, bad=None):
         for line in text.splitlines():
             mt = WAIT_RE.match(line)
             if not mt:
-                if bad is not None and HEAD_RE.match(line):
+                if bad is not None and HEAD_RE.match(line) and not EMPTY_RE.match(line):
                     bad.append((rid, line.strip()[:120]))
                 continue
             who, what = mt["who"].strip(" `*"), mt["what"].strip()
+            if NOBODY_RE.match(who):
+                continue
             if mt["h"] and 0 <= int(mt["h"]) < 24 and 0 <= int(mt["m"]) < 60:
                 out.append((rid, who, what, since_epoch(mt["h"], mt["m"], now)))
             else:
@@ -50,12 +60,12 @@ def waits(notes_dir, now, seen=None, bad=None):
 
 
 def target(who, roles, session):
-    """The role a wait names: by id, by "<project>-<id>" or by its name; else the lead"""
+    """The role a wait names: by id, by "<project>-<id>" or by its name; None when it names none (the lead is not a guess)"""
     w = who.lower().lstrip("@")
     for r in roles:
         if w in (r["id"].lower(), f"{session}-{r['id']}".lower(), r["label"].lower().lstrip("⭐ ")):
             return r
-    return next((r for r in roles if r["lead"]), None)
+    return None
 
 
 def fyi_due(found, roles, session, panes):
@@ -82,7 +92,7 @@ def due(notes_dir, roles, session, panes, told, now):
         key = f"bad|{rid}|{line}"
         keep[key] = told.get(key, [0, 0])
         p = panes.get(rid)
-        if keep[key][0] or not p or p[1] not in ("idle", "done") or p[3]:
+        if keep[key][0] or unready(p, now):
             continue
         out.append((p[0], f"(hivemux) Your note has a Waiting line I cannot read: {line!r}. Write it as: Waiting: <role> — <what> (since HH:MM)"))
         keep[key] = [1, now]
@@ -91,17 +101,22 @@ def due(notes_dir, roles, session, panes, told, now):
         times, last = told.get(key, [0, 0])
         keep[key] = [times, last]
         r = target(who, roles, session)
-        if not r or r["id"] == rid or now - since < WAITED or times >= TIMES or now - last < AGAIN:
+        if not r:                       # names nobody on the team: the writer hears once, not the lead
+            p = panes.get(rid)
+            if times or now - since < WAITED or unready(p, now):
+                continue
+            out.append((p[0], f"(hivemux) Your Waiting line names '{who}', who is not on the team: {what!r}. Name a role, or ask the person through the questions file."))
+            keep[key] = [1, now]
+            continue
+        if r["id"] == rid or now - since < WAITED or times >= TIMES or now - last < AGAIN:
             continue
         p = panes.get(r["id"])
-        if not p or p[1] not in ("idle", "done") or p[3] or now - p[2] < (RESTING if p[1] == "idle" else UNREAD):
+        if unready(p, now):
             continue
         hm = time.strftime("%H:%M", time.localtime(since))
-        named = r["id"] if who.lower().lstrip("@") in (r["id"].lower(), f"{session}-{r['id']}".lower(), r["label"].lower().lstrip("⭐ ")) else ""
         to = f"{session}-{rid}"
         text = (f"(hivemux) {names.get(rid, rid)} ({to}) has been waiting since {hm} for: {what}. " +
-                ("If it is yours, do it or answer them with SendMessage; if it is not, tell them who it is for."
-                 if named else f"It names '{who}', who is not on the team: as the lead, answer them or pass it on."))
+                "If it is yours, do it or answer them with SendMessage; if it is not, tell them who it is for.")
         out.append((p[0], text))
         keep[key] = [times + 1, now]
     merged = {}                         # one message a pane: each typed prompt wakes it once

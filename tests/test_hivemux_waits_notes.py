@@ -49,6 +49,40 @@ class WaitsLenient(unittest.TestCase):
         self.assertEqual(out, [])
 
 
+class WaitsNoGuess(unittest.TestCase):
+    ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
+
+    def notes(self, text):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "dev.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+        return d
+
+    def test_m1_wait_on_the_user_or_nobody_wakes_nobody(self):
+        for line in ("기다림: 사용자 — 봇 설치 (상황판 질문)", "Waiting: user — x", "Waiting: none", "- Waiting: (none)",
+                     "Waiting: nobody — all clear", "Waiting: <role> — <what> (since HH:MM)", "**Waiting:** none"):
+            d, bad = self.notes(line + "\n"), []
+            self.assertEqual(hw.waits(d, 1000, {}, bad), [], line)
+            self.assertEqual(bad, [], line)
+            panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
+            self.assertEqual(hw.due(d, self.ROLES, "s", panes, {}, 100000)[0], [], line)
+            self.assertEqual(hw.fyi_due(hw.waits(d, 1000, {}), self.ROLES, "s", panes), [], line)
+
+    def test_unknown_name_tells_the_writer_once_not_the_lead(self):
+        d = self.notes("Waiting: ghost — a thing (since 01:00)\n")
+        panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
+        out, told = hw.due(d, self.ROLES, "s", panes, {}, time.time())
+        self.assertEqual([p for p, _ in out], ["%2"])
+        out, _ = hw.due(d, self.ROLES, "s", panes, told, time.time() + 4000)
+        self.assertEqual(out, [])
+
+    def test_m2_unreadable_line_waits_for_the_writer_to_rest(self):
+        d = self.notes("Waiting: lead\n")
+        now = 100000
+        self.assertEqual(hw.due(d, self.ROLES, "s", {"dev": ("%2", "done", now - 5, "")}, {}, now)[0], [])
+        self.assertEqual(len(hw.due(d, self.ROLES, "s", {"dev": ("%2", "idle", now - 700, "")}, {}, now)[0]), 1)
+
+
 class FyiDelivered(unittest.TestCase):
     ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
 

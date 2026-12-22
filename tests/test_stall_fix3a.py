@@ -148,6 +148,12 @@ class Squash(unittest.TestCase):
         self.assertIn("is on main now", got[0][1])
         self.assertFalse(left)
 
+    def test_m4_old_shape_unseen_does_not_stop_the_queue(self):
+        q, sha = self.make(["f1.txt", "f2.txt"])
+        q.save_state({"unseen": {"tip": sha, "rel": "r1", "at": 1}})
+        q.recheck_unseen()
+        self.assertFalse(q.state().get("unseen"))
+
     def test_m1_two_unseen_ships_are_both_kept_and_told(self):
         q, sha = self.make(["f1.txt", "f2.txt"])
         q.cfg["lead"] = "lead"

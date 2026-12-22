@@ -35,6 +35,11 @@ class Tick(unittest.TestCase):
             raise RuntimeError("x")
         self.assertEqual(team._sh("sleep 4", tempfile.gettempdir(), 30, tick=bad)[0], 0)
 
+    def test_l9_same_group_background_child_does_not_outlive_a_piped_run(self):
+        self.assertEqual(team._sh("sleep 31 & echo m", tempfile.gettempdir(), 60), (0, "m\n"))
+        time.sleep(0.3)
+        self.assertNotIn("sleep 31", os.popen("ps -axo command").read())
+
     def test_no_tick_is_as_before(self):
         self.assertEqual(team._sh("echo a; exit 3", tempfile.gettempdir(), 5), (3, "a\n"))
 
@@ -89,17 +94,18 @@ class NoSession(unittest.TestCase):
         folder = tempfile.mkdtemp()
         wd = team.watch_dir(folder)
         os.makedirs(wd)
-        for name, run in (("a-slow", "sleep 6"), ("b-fast", "echo ok")):
+        for name, run in (("a-slow", "sleep 12"), ("b-fast", "echo ok")):
             team._watch_write(os.path.join(wd, name + ".json"), {"name": name, "role": "dev", "cwd": folder, "run": run, "every": 9999,
                                                                  "on": True, "due": 0, "until": "pass"})
-        saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls")}
+        saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls", "time_scale", "runner_reload")}
         team.folders, team.deploy_follow_safe = lambda: {}, lambda f: None
         team.stall_follow, team.watching_stalls = lambda s, f: False, lambda f: False
+        team.time_scale, team.runner_reload = lambda: 50, lambda sig, *a, **k: sig     # 3 s ticks; never exec over the test
         import threading
         th = threading.Thread(target=team.watch_loop, args=(folder,), daemon=True)
         th.start()
         try:
-            end = time.time() + 5
+            end = time.time() + 9
             fast = slow = None
             while time.time() < end:
                 fast, slow = (team._watch_read(os.path.join(wd, n + ".json")) for n in ("b-fast", "a-slow"))
@@ -108,6 +114,32 @@ class NoSession(unittest.TestCase):
                 time.sleep(0.2)
             self.assertTrue(fast.get("ended"), "the quick watch ran while the slow one was still going")
             self.assertTrue(slow.get("on") and not slow.get("ended"))
+        finally:
+            th.join(20)
+            for k, v in saved.items():
+                setattr(team, k, v)
+
+    def test_m3_watches_due_together_start_one_a_tick_and_do_not_overlap(self):
+        folder = tempfile.mkdtemp()
+        wd = team.watch_dir(folder)
+        os.makedirs(wd)
+        for name in ("a", "b"):
+            run = f"date +%s > {folder}/{name}.s; sleep 2; date +%s > {folder}/{name}.e"
+            team._watch_write(os.path.join(wd, name + ".json"), {"name": name, "role": "dev", "cwd": folder, "run": run, "every": 9999,
+                                                                 "on": True, "due": 0, "until": "pass"})
+        saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls", "time_scale", "runner_reload")}
+        team.folders, team.deploy_follow_safe = lambda: {}, lambda f: None
+        team.stall_follow, team.watching_stalls = lambda s, f: False, lambda f: False
+        team.time_scale, team.runner_reload = lambda: 50, lambda sig, *a, **k: sig
+        import threading
+        th = threading.Thread(target=team.watch_loop, args=(folder,), daemon=True)
+        th.start()
+        try:
+            end = time.time() + 12
+            while time.time() < end and not all(os.path.exists(f"{folder}/{n}.e") for n in "ab"):
+                time.sleep(0.2)
+            t = {k: int(open(f"{folder}/{k}").read()) for k in ("a.s", "a.e", "b.s", "b.e")}
+            self.assertGreaterEqual(t["b.s"], t["a.e"])
         finally:
             th.join(20)
             for k, v in saved.items():
