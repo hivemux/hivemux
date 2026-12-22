@@ -1814,6 +1814,9 @@ def team_post(action, req):
         ok, msg = team_call(teams.reply_ask, project, str(req.get("id") or ""), str(req.get("text") or ""))
     elif action == "save":
         ok, msg = team_call(teams.save, str(req.get("id", "")), project)
+    elif action == "lead/message":
+        ok, msg = team_call(teams.lead_message, project, req.get("text"))
+        return {"ok": True, **msg} if ok else {"ok": False, "say": msg}
     else:
         return {"ok": False, "say": "?"}
     return {"ok": ok, "say": msg if isinstance(msg, str) else "", "id": msg if action in ("role/add", "assist/role") and ok else None}

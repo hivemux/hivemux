@@ -5500,6 +5500,25 @@ def send_msg(session, to, text, frm="", kind="action", at=0):
     return mid, False
 
 
+PHONE_MAX = 2000
+_CTRL = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+
+def lead_message(session, text):
+    """The phone's `lead/message` (docs/remote-seam.md §4): `team send lead` from user/phone. The project's own lead only, no pane
+    fallback. Control characters go (newline stays), the text is cut at 2000; {"id", "queued"} (queued = the lead is not resting)
+    폰의 리드에게 보내기: 그 프로젝트의 리드에게만. 제어 문자는 빼고 2000자까지"""
+    text = _CTRL.sub("", str(text or "")).strip()[:PHONE_MAX].strip()
+    if not text:
+        die(tr("보낼 글을 적으십시오", "Write a message"))
+    session, folder = project(session)
+    lead = next((r["id"] for r in load(team_dir(folder))["role"] if r.get("lead")), "")
+    if not lead:
+        die(tr("이 프로젝트에는 리드 역할이 없습니다", "This project has no lead role"))
+    mid, got = send_msg(session, lead, "(sent from phone) " + text, "user/phone", "action")
+    return {"id": f"m{mid}", "queued": not got}
+
+
 def hold_time(hhmm):
     """The next HH:MM as an epoch (today if still ahead, else tomorrow) / 다음 HH:MM (오늘 남았으면 오늘, 아니면 내일)"""
     m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", hhmm.strip())

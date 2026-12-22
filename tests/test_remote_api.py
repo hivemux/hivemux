@@ -47,6 +47,14 @@ class RemoteApi(unittest.TestCase):
         self.assertEqual(q["file"], "note.md")                                  # a path inside the project is relative now
         self.assertEqual(out["project"]["team"]["watches"][0]["result"], "out.txt")
 
+    def test_e_a_home_path_is_scrubbed_like_an_absolute_one(self):
+        self.state["project"]["team"]["watches"][0]["result"] = "~/secret/out.txt"
+        self.state["project"]["team"]["watches"][0]["other"] = "~"
+        t = json.dumps(self.call("state", "alpha"))
+        self.assertNotIn("~", t)
+        for word in ("~/notes", "~/y"):
+            self.assertNotIn(word, seam.say_clean(f"see {word} here"))
+
     def test_e_a_project_not_enabled_is_not_confirmed(self):
         for kind in (("state", "beta"), ("state", "nosuch"), ("report", "beta"), ("file", "beta", "x.md"), ("prompt", "beta", "dev"), ("answers", "beta")):
             self.assertEqual(self.call(*kind), {"ok": False, "say": "No such project"}, kind)

@@ -13,7 +13,7 @@ FREE = {"body", "full", "text", "head", "title", "summary", "note", "say", "desc
         "label", "reason", "why", "name", "question", "answer", "reply", "detail", "last", "status", "role", "id", "kind", "model"}
 # Allow-list of `post` actions under --remote: a new verb stays closed until it is listed here
 POST_ALLOW = {"question/answer", "question/done", "reply/ask", "reply/done", "reply/reopen", "watch/stop", "deploy/close", "notify", "lead/message"}
-_ABS = re.compile(r"(?<![\w.])/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr)/[^\s'\"`)\]>,;]*")
+_ABS = re.compile(r"(?<![\w.])(?:/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr)|~)/[^\s'\"`)\]>,;]*")
 
 
 def parse(argv):
@@ -35,8 +35,9 @@ def refuse(say="No such project"):
 
 def _rel(value, folder):
     """An absolute path inside the project folder as a relative one; any other absolute path is removed"""
-    if not (isinstance(value, str) and value.startswith("/")):
+    if not (isinstance(value, str) and (value.startswith("/") or value == "~" or value.startswith("~/"))):
         return value
+    value = os.path.expanduser(value)
     if folder:
         root = os.path.realpath(folder)
         real = os.path.realpath(value)
