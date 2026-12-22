@@ -3371,7 +3371,34 @@ def inbox_turn_end(session, folder, rid, transcript):
     if not named:
         live = [m for m in items if not ib.spent(rid, m["id"])] or items
         named = [max(live, key=lambda m: (m["acked_at"], m["id"]))]
-    ib.close_open(rid, only={m["id"] for m in named})
+    # behind [queue]: "Queued: <task>" is a claim, so a queue notice stays open until the role has submitted something (S-M5)
+    # [queue] 가 켜진 팀: "Queued:" 는 주장이다. 낸 것이 없으면 줄이 보낸 알림은 열어 둔다
+    claims_only = not any(re.match(r"\s*[*_`#-]*\s*(Done|Blocked)\b", l) for l in said.splitlines())
+    if claims_only and any(m["from"] == "queue" for m in named) and queue_on(folder):
+        named = [m for m in named if m["from"] != "queue" or queue_submitted(folder, rid, m["acked_at"])]
+    if named:
+        ib.close_open(rid, only={m["id"] for m in named})
+
+
+def queue_on(folder):
+    """Does this team use the queue ([queue] in team.toml)? / 팀이 줄을 쓰나"""
+    try:
+        return load(team_dir(folder)).get("queue") is not None
+    except (OSError, SystemExit):
+        return False
+
+
+def queue_submitted(folder, rid, since):
+    """Has the role put a piece in the queue (waiting, or already taken) since `since`? / 역할이 줄에 낸 것이 있나"""
+    q = os.path.join(folder, ".hivemux", "queue")
+    for d in (q, os.path.join(q, "done")):
+        try:
+            for n in os.listdir(d):
+                if n.startswith(rid + "__") and n.endswith(".msg") and os.path.getmtime(os.path.join(d, n)) >= since - 5:
+                    return True
+        except OSError:
+            pass
+    return False
 
 
 def time_scale():
@@ -3593,7 +3620,8 @@ def inbox_follow(ib, session, folder, team):
         if time.time() - max(since, max(m["acked_at"] for m in items)) < after:
             later = True
             continue
-        what = "; ".join(f"[m{m['id']}] from {m['from']}: {m['body'].splitlines()[0][:120]}" for m in items[:5])
+        unsent = lambda m: " (no submission seen in the queue)" if m["from"] == "queue" and queue_on(folder) and not queue_submitted(folder, r, m["acked_at"]) else ""
+        what = "; ".join(f"[m{m['id']}] from {m['from']}: {m['body'].splitlines()[0][:120]}{unsent(m)}" for m in items[:5])
         if len(items) > 5:
             what += "; and " + " ".join(f"[m{m['id']}]" for m in items[5:])      # every one marked is named / 표시한 것은 모두 이름이 나온다
         for m in items:

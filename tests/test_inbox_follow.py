@@ -1,6 +1,7 @@
 """D: what a role's turn ends with decides whether the work it was sent is still open (read from the transcript's tail)."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, json, os, sys, tempfile, unittest
+from unittest import mock
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 sys.path.insert(0, BIN)
@@ -252,6 +253,22 @@ class S3(unittest.TestCase):
             folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
             team.inbox_turn_end("s", folder, "dev", transcript(said))
             self.assertEqual([m["id"] for m in ib.open_items("dev")], [a], said)
+
+    def test_s_m5_queued_line_closes_a_queue_notice_only_after_a_submission_when_queue_is_on(self):
+        folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
+        on = mock.patch.object(team, "load", return_value={"queue": {}, "role": []})
+        with on, mock.patch.object(team, "team_dir", return_value=folder):
+            team.inbox_turn_end("s", folder, "dev", transcript("Queued: fix-7"))
+            self.assertIn(b, [m["id"] for m in ib.open_items("dev")])            # nothing submitted: stays open
+            q = os.path.join(folder, ".hivemux", "queue")
+            os.makedirs(q, exist_ok=True)
+            open(os.path.join(q, "dev__fix-7.msg"), "w").write("x")
+            team.inbox_turn_end("s", folder, "dev", transcript("Queued: fix-7"))
+            self.assertNotIn(b, [m["id"] for m in ib.open_items("dev")])
+        folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
+        with mock.patch.object(team, "load", return_value={"role": []}), mock.patch.object(team, "team_dir", return_value=folder):
+            team.inbox_turn_end("s", folder, "dev", transcript("Queued: fix-7"))   # [queue] off: as before
+        self.assertNotIn(b, [m["id"] for m in ib.open_items("dev")])
 
     def test_s_l1_reject_notice_is_anchored_and_may_carry_a_for_prefix(self):
         for body, want in (("queue: fix-7 could not be committed: x", True), ("(for dev9: no such role) queue: fix-7 was rejected, x", True),
