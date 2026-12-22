@@ -121,13 +121,14 @@ def named_in_args(add, me):
         f = l.split(None, 1)
         if len(f) == 2 and f[0].isdigit() and int(f[0]) not in me:
             for w in f[1].split():
-                if w.startswith("/") and len(w) > 1 and os.path.isdir(w):
+                w = w.split("=", 1)[1] if w.startswith("-") and "=" in w else w      # --config=/wt/x
+                if w.startswith("/") and len(w) > 1 and os.path.exists(w):
                     add(w, int(f[0]))
 
 
 def own_idle(d, busy):
-    """Holders of folder d that the caller may stop: tops of trees that are in the caller's own ledger (its subagent started them) or were
-    started in the caller's own pane, are not kept, and have nothing connected. [pid] / 부른 쪽의 것이고 쉬는 홀더"""
+    """Holders of folder d that the caller may stop: every holder pid must be in the caller's own ledger (its subagent ended) or started in
+    the caller's own pane, not kept, nothing connected, and resting (no cpu use). One that is not: [] (nothing stopped). [pid] / 부른 쪽의 것이고 쉬는 홀더"""
     pids = {w for b, who in (busy or {}).items() if (os.path.realpath(b) + os.sep).startswith(os.path.realpath(d) + os.sep)
             for w in who if not isinstance(w, str)}
     if not pids:
@@ -144,12 +145,31 @@ def own_idle(d, busy):
         own = bool(row and row["claude"] in me) or bool(mine and env_of(pid).get("TMUX_PANE") == mine)
         if not own:
             return []                       # one holder that is not the caller's: nothing is stopped, the list is shown
+        if row and not hivemux_ledger.agent_ended(row["agent"], row["transcript"]):
+            return []                       # its subagent still runs
         ports = ports_of([pid])
         for port in ports.get(pid, ()):
             c = run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:ESTABLISHED", "-Fp"], cwd="/")
             if c and any(l.startswith("p") and int(l[1:] or 0) != pid for l in c.stdout.splitlines()):
                 return []
         out.append(pid)
+    before = cpu_of(out)
+    time.sleep(1)
+    after = cpu_of(out)
+    if any(after.get(x, 0) - before.get(x, 0) > 0.3 or x not in after for x in out):
+        return []                           # busy (a build, a test): listed, not stopped
+    return out
+
+
+def cpu_of(pids):
+    """{pid: cpu seconds}"""
+    out = {}
+    for x in pids:
+        r = run(["ps", "-o", "time=", "-p", str(x)])
+        t = (r.stdout if r and r.returncode == 0 else "").strip()
+        if t:
+            d, _, rest = t.rpartition("-")
+            out[x] = int(d or 0) * 86400 + sum(float(v) * 60 ** i for i, v in enumerate(reversed(rest.split(":"))))
     return out
 
 

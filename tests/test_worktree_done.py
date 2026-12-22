@@ -100,6 +100,16 @@ class WorktreeDone(unittest.TestCase):
         finally:
             p.kill()
 
+    def test_a_file_or_an_option_value_inside_it_holds_it(self):
+        for arg in (os.path.join(self.wt, "a"), "--config=" + os.path.join(self.wt, "a")):
+            p = subprocess.Popen(["sh", "-c", "sleep 30; true", "arg", arg], cwd="/")
+            try:
+                r = done(self.wt)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn(f"pid {p.pid}", r.stdout)
+            finally:
+                p.kill()
+
     def test_the_callers_own_idle_leftover_is_stopped_but_another_ones_is_not(self):
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data, True)
@@ -111,7 +121,13 @@ class WorktreeDone(unittest.TestCase):
             self.assertIsNone(other.poll())
             start = " ".join(subprocess.run(["ps", "-o", "lstart=", "-p", str(other.pid)], capture_output=True, text=True).stdout.split())
             os.makedirs(os.path.join(data, "hivemux"))
-            open(os.path.join(data, "hivemux", "agent-procs.tsv"), "w").write(f"{other.pid}\t{start}\t0\tag1\tt.jsonl\t{os.getpid()}\t1\n")
+            tr = os.path.join(data, "t.jsonl")
+            open(os.path.join(data, "hivemux", "agent-procs.tsv"), "w").write(f"{other.pid}\t{start}\t0\tag1\t{tr}\t{os.getpid()}\t1\n")
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)               # its subagent still runs: listed, not stopped
+            self.assertIsNone(other.poll())
+            os.makedirs(os.path.join(data, "t", "subagents"))
+            open(os.path.join(data, "t", "subagents", "agent-ag1.meta.json"), "w").write('{"finished": true}')
             r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn(str(other.pid), r.stdout)

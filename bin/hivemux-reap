@@ -650,14 +650,23 @@ def tree_blocked(t, tree, root, server, cpu, listen, inbound):
     return ""
 
 
+def pane_sessions():
+    """{pane: tmux session name} (a team = one session)"""
+    r = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}"], capture_output=True, text=True)
+    return {f[0]: f[1] for f in (l.split("\t") for l in r.stdout.splitlines()) if len(f) == 2}
+
+
 def ps_rows():
     """Who owns what, read only: every server a Claude started (by its pane's environment) and every process of the subagent ledger.
-    [{pid, ports, role, pane, starter_alive, claude_there, agent, agent_ended, kept, idle_age, connections, cwd}] / 누가 무엇을 가졌나 (읽기만)"""
+    Left out for now: agent description, idle time (age is the process age), worktree state; the ledger keeps no description and the
+    owner's worktree state is `hivemux worktree` territory.
+    [{pid, team, ports, role, pane, starter_alive, claude_there, agent, agent_ended, kept, idle_age, connections, cwd}] / 누가 무엇을 가졌나 (읽기만)"""
     st = tmux_state()
     server = st[0] if st else ""
     t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
     led = {(r["pid"], r["start"]): r for r in hivemux_ledger.ledger()}
     rows, skip = [], protected(t)
+    sess = pane_sessions()
     for pid, p in sorted(t.items()):
         st_ = cpu.get(pid, (0, ""))[1]
         r = led.get((pid, st_))
@@ -665,7 +674,7 @@ def ps_rows():
         if not (started or r) or pid in skip or kind_of(p["cmd"]) in ("claude", "sdk", "shell") or any(os.path.basename(w).startswith("hivemux") for w in p["cmd"].split()[:2]):
             continue
         ports = sorted(listen.get(pid, ()))
-        rows.append({"pid": pid, "ports": ports, "role": panes.get(p["pane"], ("", ""))[0], "pane": p["pane"],
+        rows.append({"pid": pid, "team": sess.get(p["pane"], ""), "ports": ports, "role": panes.get(p["pane"], ("", ""))[0], "pane": p["pane"],
                      "starter_alive": p["claude"] in t and kind_of(t[p["claude"]]["cmd"]) in ("claude", "sdk"),
                      "claude_there": claude_there(p, t, server, panes) if server else False,
                      "agent": r["agent"] if r else "", "agent_ended": bool(r and hivemux_ledger.agent_ended(r["agent"], r["transcript"])),
@@ -680,12 +689,15 @@ def ps_cmd(a):
     if "--mine" in a:
         import hivemux_ident
         me = hivemux_ident.my_pane()
-        rows = [r for r in rows if me and r["pane"] == me]
+        if not me:
+            print(tr("내 칸을 알 수 없습니다 (tmux 칸 안이 아님)", "pane unknown: not inside a tmux pane"), file=sys.stderr)
+            return 1
+        rows = [r for r in rows if r["pane"] == me]
     if "--json" in a:
         print(json.dumps(rows, ensure_ascii=False))
         return 0
     for r in rows:
-        who = (r["role"] or r["pane"] or "?") + (f" agent {r['agent'][:8]}{' ended' if r['agent_ended'] else ''}" if r["agent"] else "")
+        who = ((r["team"] + "/" if r["team"] else "") + (r["role"] or r["pane"] or "?")) + (f" agent {r['agent'][:8]}{' ended' if r['agent_ended'] else ''}" if r["agent"] else "")
         flags = " ".join(x for x, on in (("kept", r["kept"]), ("in use", r["connections"]), ("starter gone", not r["starter_alive"])) if on)
         print(f"{r['pid']:>7} {(':' + ','.join(r['ports'])) if r['ports'] else '-':8} {who:28} {r['age'] // 60:>5}m  {flags:20} {r['cwd']}  {r['cmd'][:50]}")
     return 0

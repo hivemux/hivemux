@@ -141,6 +141,10 @@ class Live(unittest.TestCase):
         self.assertEqual((rows[there.pid]["role"], rows[there.pid]["ports"], rows[there.pid]["claude_there"]), ("dev", [str(port)], True), r.stderr)
         self.assertEqual((rows[left.pid]["role"], rows[left.pid]["claude_there"], rows[left.pid]["starter_alive"]), ("qa", False, False))
         self.assertFalse(rows[left.pid]["kept"])
+        self.assertIn("team", rows[left.pid])
+        r = subprocess.run([sys.executable, REAP, "ps", "--mine"], env=dict(env, TMUX_PANE=""), capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0)                # pane unknown: loud, not an empty list
+        self.assertIn("pane unknown", r.stderr)
         r = subprocess.run([sys.executable, REAP, "ps"], env=env, capture_output=True, text=True, timeout=60)
         self.assertIn(str(left.pid), r.stdout)
         self.assertIsNone(left.poll())
