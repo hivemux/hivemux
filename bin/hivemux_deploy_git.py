@@ -51,10 +51,22 @@ def _title(subj, body, side=""):
     return f"{line} (#{m.group(1)})" if m and f"#{m.group(1)}" not in line else line
 
 
+BACK_MERGE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'(?: of \S+)? into ")
+
+
+def _base_names(folder):
+    names = {"main", "master"}
+    rc, ref = git(folder, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    if rc == 0 and ref:
+        names.add(ref.split("/", 1)[1] if "/" in ref else ref)
+    return names
+
+
 def contents(folder, prev, this, limit=200):
     """The pieces between two commits: first-parent log, one entry per commit: {sha, text (title), by}. A merge commit is titled by its
-    body and owned by the author of the merged branch. Without a start: none
-    두 커밋 사이: first-parent 로그, 커밋마다 하나. 머지 커밋은 본문으로 제목, 합친 가지의 작성자가 주인. 시작이 없으면 없음"""
+    body and owned by the author of the merged branch; a back-merge of the base branch is replaced by the commits it brought in.
+    Git work: one log, one lookup for all merged branches (after the limit), one list per back-merge. Without a start: none
+    두 커밋 사이: first-parent 로그, 커밋마다 하나. 머지 커밋은 본문으로 제목, 합친 가지의 작성자가 주인. 기반 가지를 되가져온 머지는 그 커밋들로. 시작이 없으면 없음"""
     this = commit_of(folder, this)
     prev = commit_of(folder, prev)
     if not this or not prev:
@@ -62,17 +74,36 @@ def contents(folder, prev, this, limit=200):
     rc, out = git(folder, "log", "--first-parent", "--reverse", "--format=%H%x01%P%x01%an%x01%s%x01%b%x02", f"{prev}..{this}", t=30)
     if rc:
         return []
-    items = []
+    recs = []
     for rec in out.split("\x02"):
         p = rec.strip("\n").split("\x01", 4)
-        if len(p) < 5:
-            continue
-        sha, parents, by, subj, body = p
+        if len(p) == 5:
+            recs.append(p)
+    recs = recs[-limit:]
+    seconds = list(dict.fromkeys(r[1].split()[1] for r in recs if len(r[1].split()) >= 2))
+    side = {}
+    if seconds:
+        rc2, o2 = git(folder, "log", "--no-walk=unsorted", "--format=%H%x01%an%x01%s", *seconds, t=30)
+        for line in o2.splitlines() if rc2 == 0 else []:
+            h, who, subj = (line.split("\x01", 2) + ["", ""])[:3]
+            side[h] = (who, subj)
+    base = None
+    items = []
+    for sha, parents, by, subj, body in recs:
         ps = parents.split()
         if len(ps) >= 2:
-            rc2, who = git(folder, "log", "-1", "--format=%an%x01%s", ps[1])
-            who, _, side = who.partition("\x01")
-            subj = _title(subj, body, side if rc2 == 0 else "")
-            by = who if rc2 == 0 and who else by
+            who, ssub = side.get(ps[1], ("", ""))
+            m = BACK_MERGE.match(subj)
+            if m and not any(x.strip() and not x.strip().startswith("#") and not TRAILER.match(x.strip()) for x in body.splitlines()):
+                base = base or _base_names(folder)
+                if m.group(1) in base:
+                    rc3, brought = git(folder, "log", "--no-merges", "--reverse", "--format=%H%x01%an%x01%s", f"{ps[0]}..{ps[1]}", t=30)
+                    rows = [l.split("\x01", 2) for l in brought.splitlines()] if rc3 == 0 else []
+                    rows = [r for r in rows if len(r) == 3]
+                    if rows:
+                        items += [{"sha": h[:10], "text": t.strip()[:160], "by": a} for h, a, t in rows[:50]]
+                        continue
+            subj = _title(subj, body, ssub)
+            by = who or by
         items.append({"sha": sha[:10], "text": subj.strip()[:160], "by": by})
     return items[-limit:]
