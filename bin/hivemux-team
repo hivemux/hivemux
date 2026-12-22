@@ -3594,6 +3594,42 @@ def watching_stalls(folder):
         return False
 
 
+def lead_digest(ib, session, folder, team):
+    """The lead's one summary channel: open work per role and pieces sent back and still open, as a fyi, only when it changed and at most once
+    in 30 min; nothing open sends nothing / 리드에게 한 줄 요약: 열린 일과 돌려보낸 채 열린 조각. 바뀌었을 때만, 30분에 한 번"""
+    import hivemux_inbox
+    lead = next((r["id"] for r in team["role"] if r.get("lead")), "")
+    if not lead or not stall_conf(team)["wake"]:
+        return
+    parts = []
+    for r in ib.roles():
+        if r != lead:
+            n = len([m for m in ib.open_items(r) if hivemux_inbox.followable(m)])
+            if n:
+                parts.append(f"{r} {n}")
+    text = ("Open work: " + ", ".join(parts) + ". ") if parts else ""
+    rej = hivemux_queue.Queue(folder, team.get("queue"), None).open_rejects() if queue_on(folder) else []
+    if rej:
+        text += f"Sent back and still open: {len(rej)} (" + ", ".join(f"{a}/{b}" for a, b in rej[:5]) + (", ..." if len(rej) > 5 else "") + ")."
+    path = os.path.join(team_dir(folder), "digest.json")
+    try:
+        last = json.loads(_read(path) or "{}")
+    except ValueError:
+        last = {}
+    last = last if isinstance(last, dict) else {}
+    key, now = hashlib.sha1(text.encode()).hexdigest()[:12], time.time()
+    if key == last.get("key") or (text and now - last.get("at", 0) < 1800 / time_scale()):
+        return
+    with open(path + ".tmp", "w") as f:             # marked before the send, as the stall note
+        json.dump({"key": key, "at": int(now) if text else last.get("at", 0)}, f)
+    os.replace(path + ".tmp", path)
+    if text:
+        try:
+            send_msg(session, lead, text.strip(), "hivemux", "fyi")
+        except (Exception, SystemExit):
+            pass
+
+
 def inbox_follow(ib, session, folder, team):
     """Open work (taken as a turn, no Done:/Blocked:/Queued:) of a role that has rested long enough: the role is woken once with it,
     its sender gets a fyi. True while some is still waiting for its time / 열린 일: 쉰 지 오래된 역할을 한 번 깨우고 보낸 쪽에 알린다"""
@@ -5537,6 +5573,7 @@ def inbox_run(session, most=900):
             busy |= ib.deliver(r, typer, resting=resting) in ("busy", "waiting", "typed")
         busy |= inbox_sweep(ib, session, folder)
         timers = inbox_follow(ib, session, folder, load(team_dir(folder))) or any(ib.held(r) for r in ib.roles())
+        lead_digest(ib, session, folder, load(team_dir(folder)))
         more = busy or timers
         if not more:
             break

@@ -225,6 +225,27 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", transcript(f'Done: [m{a}] in; "[m{b}] also do y" not started'))
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_lead_digest_names_open_work_and_sent_back_pieces_once_per_change(self):
+        folder, ib, _ = self.two()
+        os.makedirs(os.path.join(folder, ".hivemux", "queue", "rejected"))
+        got = []
+        cfg = {"role": [{"id": "lead", "lead": True}, {"id": "dev"}], "queue": {}}
+        with mock.patch.object(team, "team_dir", return_value=os.path.join(folder, ".hivemux")), mock.patch.object(team, "queue_on", return_value=True), \
+                mock.patch.object(team, "send_msg", lambda s, to, text, frm="", kind="action", at=0: got.append((to, kind, text))):
+            team.lead_digest(ib, "s", folder, cfg)
+            team.lead_digest(ib, "s", folder, cfg)                     # unchanged: silent
+            self.assertEqual(len(got), 1)
+            self.assertEqual(got[0][:2], ("lead", "fyi"))
+            self.assertIn("dev 2", got[0][2])
+            open(os.path.join(folder, ".hivemux", "queue", "rejected", "dev__fix-7.patch"), "w").write("x")
+            team.lead_digest(ib, "s", folder, cfg)                     # changed but within 30 min: waits
+            self.assertEqual(len(got), 1)
+            dj = os.path.join(folder, ".hivemux", "digest.json")
+            d = json.load(open(dj)); d["at"] = 0; json.dump(d, open(dj, "w"))
+            team.lead_digest(ib, "s", folder, cfg)
+            self.assertEqual(len(got), 2)
+            self.assertIn("Sent back and still open: 1 (dev/fix-7)", got[1][2])
+
     def test_follow_never_wakes_the_lead_and_names_every_item_it_marks(self):
         folder = tempfile.mkdtemp()
         ib = hi.Inbox(folder)
