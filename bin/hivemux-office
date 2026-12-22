@@ -1678,6 +1678,13 @@ def remote_api(argv, only):
     seam = hivemux_remote_seam
     kind = argv[0] if argv else ""
     name = argv[1] if len(argv) > 1 else ""
+    if kind == "turns":       # file reads only: how many questions and answers wait, per enabled project
+        out = {}
+        for n in sorted(only):
+            f = teams.folders().get(n)
+            if f:
+                out[n] = {"turn": len(teams.open_questions(f)), "ans": len(teams.open_replies(f))}
+        return out
     if kind == "post":
         try:
             req = json.loads(argv[2]) if len(argv) > 2 else None

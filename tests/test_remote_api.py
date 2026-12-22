@@ -71,6 +71,15 @@ class RemoteApi(unittest.TestCase):
             self.assertEqual(r["sha256"], hashlib.sha256(data).hexdigest())
         self.assertTrue(O.team_api(["page"])["ok"])
 
+    def test_turns_counts_only_enabled_projects_from_files_without_tmux(self):
+        saved = O.teams.open_questions, O.teams.open_replies
+        self.addCleanup(lambda: [setattr(O.teams, n, v) for n, v in zip(("open_questions", "open_replies"), saved)])
+        O.teams.open_questions = lambda f: [1, 2] if f == self.a else [1]
+        O.teams.open_replies = lambda f: [1] if f == self.a else []
+        self.assertEqual(self.call("turns"), {"alpha": {"turn": 2, "ans": 1}})
+        self.assertEqual(self.call("turns", only=()), {})
+        self.assertEqual(self.call("turns", only=("beta", "ghost")), {"beta": {"turn": 1, "ans": 0}})
+
     def test_e_empty_only_shows_nothing(self):
         self.assertEqual(self.call("state", "", only=())["projects"], [])
         self.assertEqual(self.call("answers", "", only=()), {"items": []})

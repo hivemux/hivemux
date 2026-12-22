@@ -110,7 +110,7 @@ so an add-on called `hivemux-remote` would never be reached by `hivemux remote`.
 
 ## 7. Push (stage 2/3, planning)
 
-`--team-api --remote turns` prints `{"<name>":{"turn":n,"ans":n}}` for the `--only` projects: only file reads (`open_questions`, `open_replies`), no tmux writes, no log lines, no server needed. Cheap to poll every 30 s. Built with stage 2.
+`--team-api --remote turns` prints `{"<name>":{"turn":n,"ans":n}}` for the `--only` projects: only file reads (`open_questions`, `open_replies`), no tmux writes, no log lines, no server needed. Cheap to poll every 30 s. Built (`remote_api`, kind `turns`).
 
 ## 8. What ends stage 0 (checks, scripted)
 
