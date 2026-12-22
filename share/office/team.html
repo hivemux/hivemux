@@ -149,8 +149,16 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 @media (max-width: 640px) {
   .top { padding: 10px 16px; gap: 10px; } .titlerow { padding: 16px 16px 0; } main { padding: 18px 16px 72px; }
   .picker > span { display: none; } select.project { max-width: calc(100vw - 32px); }
-  .tabs { width: 100%; } .tab { flex: 1; padding: 0 8px; }
+  /* phone: the tabs sit at the bottom of the screen, every target is 44 px, nothing waits for a hover */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; width: 100%; gap: 0; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  .tab { flex: 1; padding: 0 4px; min-height: 48px; border-bottom: 0; border-top: 3px solid transparent; font-size: 13px; }
+  .tab[aria-selected="true"] { border-top-color: var(--honey); }
+  .titlerow { border-bottom: 0; clip-path: none; box-shadow: none; }   /* the clip would cut the fixed tabs */
+  .btn.small { min-height: 44px; } .btn.sq { width: 44px; min-width: 44px; }
+  #toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
+/* wide tables scroll inside their own box, never the page */
+.card:has(> table), .rrow:has(> table) { overflow-x: auto; }
 
 /* ── progress: role cards / 진행: 역할 카드 ── */
 .role { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 14px; text-align: left; color: var(--fg); }

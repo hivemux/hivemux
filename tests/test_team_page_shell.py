@@ -82,3 +82,23 @@ class TeamPageShellTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeamPageLayoutTest(unittest.TestCase):
+    """Check 8c, the parts a file can show: on a phone the tabs are a bottom bar and every target is 44 px"""
+
+    def phone_css(self):
+        i = SRC.index("@media (max-width: 640px) {\n  .top")
+        return SRC[i:SRC.index("/* ── progress", i)]
+
+    def test_phone_tabs_at_the_bottom_with_44px_targets(self):
+        css = self.phone_css()
+        self.assertIn("position: fixed", css)
+        self.assertIn("bottom: 0", css)
+        self.assertIn("clip-path: none", css)                     # the title row's clip would cut the fixed bar
+        self.assertIn(".btn.small { min-height: 44px; }", css)
+        self.assertIn("min-height: 48px", css)
+        self.assertIn("min-height: 44px", SRC[SRC.index(".btn {"):SRC.index(".btn {") + 200])
+
+    def test_no_hover_only_action(self):
+        self.assertNotRegex(SRC, r":hover\s*\{[^}]*display:\s*(?!none)")
