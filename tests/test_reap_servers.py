@@ -101,20 +101,23 @@ class Live(unittest.TestCase):
         there, _ = self.serve("%3")                    # a Claude runs in its pane
         lead, _ = self.serve("%4")                     # the lead's: others use it
         noted, port = self.serve("%9")
+        portonly, port2 = self.serve("%3")             # its port is written in a note, not its pid: no shield
         os.makedirs(os.path.join(self.data, "hivemux", "handoff"))
-        open(os.path.join(self.data, "hivemux", "handoff", "s.notes.md"), "w").write(f"- vite kept on :{port}\n")
+        open(os.path.join(self.data, "hivemux", "handoff", "s.notes.md"), "w").write(f"- vite kept, pid {noted.pid}; also :{port2}\n")
         r = self.reap()
         self.assertIn(str(left.pid), r.stdout, r.stderr)
         self.assertIsNone(left.poll())                  # a list ends nothing
         self.reap("--apply")
         left.wait(timeout=15)
-        for p in (there, lead, noted):
+        for p in (there, lead, noted, portonly):
             self.assertIsNone(p.poll())
         told = open(self.tell_log).read()
         self.assertIn(f"%3\t[hivemux] A server you started has been idle 0 min: pid {there.pid}", told)
-        self.assertEqual(told.count("\n"), 1)           # not the lead's, not the noted one
+        self.assertIn(f"%3\t[hivemux] A server you started has been idle 0 min: pid {portonly.pid}", told)
+        self.assertIn(f"hivemux keep {there.pid}", told)
+        self.assertEqual(told.count("\n"), 2)           # not the lead's, not the one whose pid is noted
         self.reap("--apply")
-        self.assertEqual(open(self.tell_log).read().count("\n"), 1)   # once
+        self.assertEqual(open(self.tell_log).read().count("\n"), 2)   # once
 
     def test_nothing_is_done_when_tmux_does_not_answer(self):
         left, _ = self.serve("%9")
@@ -124,34 +127,23 @@ class Live(unittest.TestCase):
         self.assertIsNone(left.poll())
 
 
-class NotedScope(unittest.TestCase):
-    """A port written in another project's notes shields nothing; the dry-run says why a server is kept"""
+class Noted(unittest.TestCase):
+    """Only a pid in a note keeps a server; a port in a note shields nothing"""
 
     def setUp(self):
         self.m = load()
         self.tmp = tempfile.mkdtemp()
         self.m.DATA = os.path.join(self.tmp, "data")
-        self.a, self.b = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
-        for d in (self.a, self.b):
-            os.makedirs(os.path.join(d, ".hivemux", "notes"))
-        open(os.path.join(self.b, ".hivemux", "notes", "dev.md"), "w").write("dev server on :3000\n")
+        self.a = os.path.join(self.tmp, "a")
+        os.makedirs(os.path.join(self.a, ".hivemux", "notes"))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_a_port_in_another_projects_notes_does_not_count(self):
-        self.assertEqual(self.m.noted(111, ["3000"], {self.a, self.b}, self.a), "")
-        self.assertEqual(self.m.noted(111, ["3000"], {self.a, self.b}, self.b), "dev.md")
-
-    def test_a_pid_counts_in_any_notes_and_an_unknown_project_keeps_the_old_reach(self):
-        open(os.path.join(self.b, ".hivemux", "notes", "dev.md"), "w").write("pid 222 kept :3000\n")
-        self.assertEqual(self.m.noted(222, ["9"], {self.a, self.b}, self.a), "dev.md")
-        self.assertEqual(self.m.noted(111, ["3000"], {self.a, self.b}, "/nowhere"), "dev.md")
-
-    def test_worktree_of_the_project_counts_as_the_project(self):
-        wt = os.path.join(self.m.DATA, "worktrees", "b", "x")
-        os.makedirs(wt)
-        self.assertEqual(self.m.noted(111, ["3000"], {self.a, self.b}, wt), "dev.md")
+    def test_a_port_in_a_note_does_not_count_a_pid_does(self):
+        open(os.path.join(self.a, ".hivemux", "notes", "dev.md"), "w").write("dev server on :3000, pid 222 kept\n")
+        self.assertEqual(self.m.noted(111, {self.a}), "")
+        self.assertEqual(self.m.noted(222, {self.a}), "dev.md")
 
 
 if __name__ == "__main__":

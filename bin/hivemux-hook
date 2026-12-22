@@ -200,6 +200,21 @@ working() {
   state run
 }
 
+# A subagent's Bash that leaves something running (nohup, &, setsid, run_in_background): Pre notes the start time, Post asks
+# hivemux-reap to write what is now running into the ledger (DATA/agent-procs.tsv). A main session never (no agent_id)
+# 서브에이전트가 백그라운드로 남기는 명령: Pre 가 시작 시각을 적고, Post 가 남은 프로세스를 장부에 쓰게 한다. 본 세션은 쓰지 않는다
+agent_bg() {
+  [ -n "$(field agent_id)" ] || return 0
+  case "$input" in *nohup*|*setsid*|*'&'*|*'"run_in_background":true'*|*'"run_in_background": true'*) ;; *) return 0 ;; esac
+  local d="${TMPDIR:-/tmp}/hivemux-$UID-agentproc" id; id="$(field tool_use_id)"; [ -n "$id" ] || return 0
+  mkdir -p "$d" 2>/dev/null
+  if [ "$1" = pre ]; then date +%s > "$d/$id" 2>/dev/null; else
+    [ -f "$d/$id" ] || return 0
+    local since cmd; since="$(cat "$d/$id")"; rm -f "$d/$id"
+    cmd="$(printf '%s' "$input" | "$JQ" -r '.tool_input.command // empty' 2>/dev/null)"
+    ( sleep 2; "$(dirname "$0")/hivemux-reap" stamp "${CLAUDE_PID:-$PPID}" "$(field agent_id)" "$(field transcript_path)" "$since" "$cmd" >/dev/null 2>&1 & ) >/dev/null 2>&1 &
+  fi
+}
 # Why it waits: kind, tool and one line, from the tool call (PermissionRequest, PreToolUse) or as given
 # 기다리는 이유: 종류, 도구, 한 줄. 도구 호출에서 (PermissionRequest, PreToolUse) 또는 주어진 대로
 RS=$'\t'   # not \x1e: Python's splitlines() breaks lines there / \x1e 은 안 된다: Python splitlines() 가 거기서 줄을 나눈다
@@ -416,7 +431,7 @@ case "$event" in
     working
     ;;
   PostToolUse|PostToolUseFailure)
-    case "$(field tool_name)" in Agent|Task) agents -1 ;; Bash) pwd_ ;; Edit|Write|MultiEdit|NotebookEdit) [ "$event" = PostToolUse ] && touched ;; esac
+    case "$(field tool_name)" in Agent|Task) agents -1 ;; Bash) pwd_; [ "$event" = PostToolUse ] && agent_bg post ;; Edit|Write|MultiEdit|NotebookEdit) [ "$event" = PostToolUse ] && touched ;; esac
     # the context size during a long turn too, once a minute (bin/hivemux-team ctx); Stop sets it at the end
     # 긴 턴 동안에도 컨텍스트 크기를 1분에 한 번 (bin/hivemux-team ctx). 끝나면 Stop 이 적는다
     now=$(date +%s); at="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @claude_ctx_at 2>/dev/null)"
@@ -467,6 +482,7 @@ case "$event" in
     case "$(field tool_name)" in
       AskUserQuestion|ExitPlanMode) why; state wait ;;
       Agent|Task) agents +1; working ;;
+      Bash) agent_bg pre; working ;;
       *) working ;;
     esac
     # a team role writing a file: a read-only one may write only its notes, questions and reports; the decision

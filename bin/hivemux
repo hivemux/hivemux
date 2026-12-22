@@ -63,6 +63,7 @@ Usage:
                        busy ones once they are done)
   hivemux team templates | use <template> | up | down | status   a team of Claudes with roles in this project
   hivemux notice <extension> <folder> [--ask] [--text T] | --clear   an extension tells a project's mark to the sidebar
+  hivemux keep <pid|port> [why]   leave a server alone for good (a port named in a note no longer does)
   hivemux reap sweep|worktrees [--apply] | status   end what a closed pane left running (dev servers, browsers, old sessions), and the worktrees nobody uses
   hivemux worktree add|status|adopt|done|sweep|scratch   worktrees in one place, one view of them and the /tmp work folders, zombies tidied
                        (planner, dev, QA...), each in its own window, handing work to each other by name
@@ -695,6 +696,7 @@ case "${1:-help}" in
   team) shift; exec "$HM_BIN/hivemux-team" "$@" ;;
   notice) shift; exec "$HM_BIN/hivemux-notice" "$@" ;;
   reap) shift; exec "$HM_BIN/hivemux-reap" "$@" ;;
+  keep) exec "$HM_BIN/hivemux-reap" "$@" ;;
   sessions) shift; exec "$HM_BIN/hivemux-sessions" "$@" ;;
   worktree) shift; exec "$HM_BIN/hivemux-worktree" "$@" ;;
   diag) shift; exec "$HM_BIN/hivemux-diag" "$@" ;;
