@@ -5686,7 +5686,7 @@ def queue_cmd(session, args):
     sub = args[0] if args else "status"
     if sub == "submit":
         o, rest, i = {"check": []}, [], 1
-        names = {"-m": "message", "--message": "message", "--check": "check", "--dir": "dir", "--role": "role"}
+        names = {"-m": "message", "--message": "message", "--check": "check", "--dir": "dir", "--role": "role", "--resends": "resends"}
         while i < len(args):
             if args[i] in names and i + 1 < len(args):
                 if names[args[i]] == "check":
@@ -5699,7 +5699,7 @@ def queue_cmd(session, args):
                 i += 1
         msg = o.get("message")
         if len(rest) != 1 or not msg:
-            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R]")
+            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>]")
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
@@ -5707,10 +5707,32 @@ def queue_cmd(session, args):
         if not role:
             die(tr("역할 이름이 필요합니다 (--role)", "Name the role (--role)"))
         try:
-            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"])
+            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"], o.get("resends", ""))
         except ValueError as e:
             die(str(e))
         print(tr("줄에 넣었습니다: ", "Queued: ") + os.path.basename(stem))
+    elif sub == "drop":
+        o, rest, i = {}, [], 1
+        while i < len(args):
+            if args[i] in ("--reason", "--role") and i + 1 < len(args):
+                o[args[i][2:]] = args[i + 1]
+                i += 2
+            else:
+                rest.append(args[i])
+                i += 1
+        if len(rest) != 1:
+            die("hivemux-team queue drop <name> --reason superseded:<name>|'<text>' [--role R]")
+        q, sess, folder = queue_of(session)
+        pane = _my_pane()
+        found = role_of(pane) if pane else None
+        role = o.get("role") or (found[3]["id"] if found else "")
+        if not role:
+            die(tr("역할 이름이 필요합니다 (--role)", "Name the role (--role)"))
+        try:
+            q.drop(role, rest[0], o.get("reason", ""))
+        except ValueError as e:
+            die(str(e))
+        print(tr("돌려보낸 조각을 버렸습니다: ", "Dropped: ") + rest[0])
     elif sub == "run":
         q, sess, folder = queue_of(session)
         print(q.run())

@@ -275,8 +275,42 @@ class Queue:
         if why:
             open(os.path.join(self.q, where, f"{role}__{task}.why"), "w").write(why)
 
+    def reject_hint(self, task):
+        """What a rejected piece's role is told it can do: both ways out, exact commands / 돌려보낸 조각의 두 가지 길"""
+        return (f" It stays open until you submit again under the same name ({task}) or name it: queue submit <new> --resends {task}; "
+                f"or drop it: queue drop {task} --reason superseded:<name> (or a text).")
+
+    def open_rejects(self):
+        """[(role, task)] sent back and not yet re-sent by name or dropped / 돌려보낸 채 열린 것"""
+        d = os.path.join(self.q, "rejected")
+        return sorted(tuple(n[:-6].partition("__")[::2]) for n in os.listdir(d) if n.endswith(".patch") and "__" in n)
+
+    def close_reject(self, role, task, how, reason=""):
+        """Move a rejected piece out of the open ones (kept in rejected/closed/) and record how; False if there is none / 닫는다"""
+        d = os.path.join(self.q, "rejected")
+        stem = f"{role}__{task}"
+        if not os.path.exists(os.path.join(d, stem + ".patch")):
+            return False
+        done = os.path.join(d, "closed")
+        os.makedirs(done, exist_ok=True)
+        stamp = str(int(time.time()))
+        for ext in (".patch", ".msg", ".why"):
+            p = os.path.join(d, stem + ext)
+            if os.path.exists(p):
+                shutil.move(p, os.path.join(done, f"{stem}.{stamp}{ext}"))
+        with open(os.path.join(done, "closed.log"), "a") as f:
+            f.write(f"{stamp}\t{role}\t{task}\t{how}\t{' '.join(str(reason).split())}\n")
+        return True
+
+    def drop(self, role, task, reason):
+        """The role gives up a rejected piece: a reason is required and recorded / 이유를 적어 버린다"""
+        if not str(reason or "").strip():
+            raise ValueError("drop needs --reason superseded:<name> or a text")
+        if not self.close_reject(role, task, "dropped", reason):
+            raise ValueError(f"no rejected piece of {role} named {task}")
+
     # ── submit (a role) ──
-    def submit(self, role, task, work_dir, message, checks=()):
+    def submit(self, role, task, work_dir, message, checks=(), resends=""):
         """Write the role's finished commits as a diff, then the msg (last: it marks the piece ready) / 역할이 끝낸 커밋을 diff 로"""
         if not re.fullmatch(r"[A-Za-z0-9._-]+", task) or not re.fullmatch(r"[A-Za-z0-9._-]+", role):
             raise ValueError("task and role: letters, digits, . _ -")
@@ -288,10 +322,16 @@ class Queue:
         d = subprocess.run(["git", "-C", work_dir, "diff", "--binary", mb, "HEAD"], capture_output=True).stdout
         if not d.strip():
             raise ValueError("nothing to send: no commits since " + mb[:8])
+        if resends and (not re.fullmatch(r"[A-Za-z0-9._-]+", resends)
+                        or not os.path.exists(os.path.join(self.q, "rejected", f"{role}__{resends}.patch"))):
+            raise ValueError(f"no rejected piece of {role} named {resends}")      # loud: a wrong name closes nothing
         stem = os.path.join(self.q, f"{role}__{task}")
         open(stem + ".patch", "wb").write(d)
         text = message.strip() + "".join(f"\nCheck: {c}" for c in checks) + "\n"
         open(stem + ".msg", "w").write(text)
+        if resends:
+            self.close_reject(role, resends, "resent", task)
+        self.close_reject(role, task, "resent", task)          # the same name again / 같은 이름으로 다시
         return stem
 
     def tip_base(self):
@@ -326,7 +366,7 @@ class Queue:
             if rc:
                 git(self.tip, "reset", "--hard", "-q")
                 self.put_away(e, "rejected", out)
-                self.result(role, f"queue: {task} was rejected, it does not apply on top of what is already queued ({out.splitlines()[0][:160] if out else 'conflict'}). Rebase on the latest, then submit again.")
+                self.result(role, f"queue: {task} was rejected, it does not apply on top of what is already queued ({out.splitlines()[0][:160] if out else 'conflict'}). Rebase on the latest, then submit again." + self.reject_hint(task))
                 continue
             files = git(self.tip, "diff", "--cached", "--name-only", "-z")[1].split("\0")
             rc, out = git(self.tip, "-c", f"user.name={role}", "-c", f"user.email={role}@hivemux.local", "commit", "-q", "--allow-empty", "-m",
@@ -390,7 +430,7 @@ class Queue:
         """Take a piece out of the batch and tell its role; returns the entries left"""
         tail = out.strip()[-400:]
         self.put_away(bad["e"], "rejected", tail)
-        self.result(bad["e"][0], f"queue: {bad['e'][1]} was pulled from the batch, {why}: …{tail}")
+        self.result(bad["e"][0], f"queue: {bad['e'][1]} was pulled from the batch, {why}: …{tail}" + self.reject_hint(bad["e"][1]))
         return [e for e in entries if e is not bad["e"] and os.path.exists(e[2])]
 
     def build(self, start, entries):
@@ -681,7 +721,7 @@ class Queue:
     def status_line(self):
         st = self.state()
         n = len(self.pending())
-        rej = len([x for x in os.listdir(os.path.join(self.q, "rejected")) if x.endswith(".patch")])
+        rej = len(self.open_rejects())
         line = f"queued {n}, rejected {rej}, last build {st.get('build', '-')}" + (", last ship FAILED" if st.get("ship_failed") else "")
         b = self.batch_cfg()
         if b:
