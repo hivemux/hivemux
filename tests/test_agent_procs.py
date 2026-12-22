@@ -21,7 +21,7 @@ class Ledger(unittest.TestCase):
         self.data, self.procs = tempfile.mkdtemp(), []
         self.addCleanup(shutil.rmtree, self.data, True)
         self.addCleanup(lambda: [p.kill() for p in self.procs])
-        self.env = dict(os.environ, XDG_DATA_HOME=self.data, HIVEMUX_REAP_FAKE="100 %9", HIVEMUX_AGENT_IDLE="0",
+        self.env = dict(os.environ, XDG_DATA_HOME=self.data, HIVEMUX_REAP_FAKE="100 %9", HIVEMUX_AGENT_IDLE="0", HIVEMUX_AGENT_STOP="1",
                         HIVEMUX_REAP_TELL_LOG=os.path.join(self.data, "told"), HIVEMUX_REAP_FAKE_PANES=json.dumps({"%9": ["dev", "claude"]}))
         open(self.env["HIVEMUX_REAP_TELL_LOG"], "w").close()
         os.environ["XDG_DATA_HOME"] = self.data
@@ -79,6 +79,16 @@ class Ledger(unittest.TestCase):
         p.wait(timeout=15)
         with open(os.path.join(self.data, "hivemux", "reap.log")) as f:
             self.assertIn(f"agent processes stopped: {p.pid}", f.read(), r.stderr)
+
+    def test_off_by_default_nothing_is_stopped_or_told(self):
+        p, port = self.serve()
+        self.stamp("A1", f"nohup python3 -m http.server {port} &")
+        self.finish("A1")
+        self.env.pop("HIVEMUX_AGENT_STOP")
+        self.run_step()
+        self.assertIsNone(p.poll())
+        self.assertEqual(open(self.env["HIVEMUX_REAP_TELL_LOG"]).read(), "")
+        self.assertEqual(len(hivemux_ledger.ledger()), 1)          # the ledger still records
 
     def test_a_connected_one_is_told_not_stopped_and_a_kept_one_is_left(self):
         p, port = self.serve()

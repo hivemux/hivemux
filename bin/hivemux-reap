@@ -493,6 +493,9 @@ def servers(apply=False):
 
 AGENT_STATE = os.path.join(DATA, "reap-agent-procs.json")
 AGENT_IDLE = int(os.environ.get("HIVEMUX_AGENT_IDLE") or 600)
+# Off until a process is known to be the subagent's own (its Bash shell's tree, start time checked). The ledger still records; nothing
+# is stopped or told because of it / 하위 에이전트 자신의 것으로 정확히 알 때까지 끈다. 기록은 하되 끄거나 알리지 않는다
+AGENT_STOP = os.environ.get("HIVEMUX_AGENT_STOP") == "1"
 
 
 def stamp(claude, agent, transcript, since, command):
@@ -526,7 +529,8 @@ def agent_procs(apply=False):
     if st is None:
         return 1
     server, _ = st
-    rows = hivemux_ledger.ledger()
+    apply = apply and AGENT_STOP
+    rows = hivemux_ledger.ledger() if AGENT_STOP else []
     if not rows:
         return 0
     t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
