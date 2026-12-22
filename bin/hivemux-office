@@ -1194,6 +1194,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = query(self.path)
             ok, n = team_call(teams.honey_today, q.get("project", ""))
             return self.send(200, json.dumps({"ok": ok, "honey": n if ok else None}))
+        if path == "/team/deadlines":       # open deadlines for the countdown line / 카운트다운 줄의 열린 마감
+            q = query(self.path)
+            ok, items = team_call(teams.deadlines_of, q.get("project", ""))
+            return self.send(200, json.dumps({"ok": ok, "items": items if ok else []}))
         if path == "/team/report":
             q = query(self.path)
             if q.get("ssh"):             # that computer's team / 그 컴퓨터의 팀

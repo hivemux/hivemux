@@ -140,7 +140,31 @@
     // 헤더 (프로젝트 이름, 페이지 제목과 탭) 는 스크롤해도 위에 남고, 스크롤하면 작아진다. 뒤의 빈 칸이 헤더가 잃는 만큼 같은 시간 동안 늘어나서 페이지가 뛰지 않는다
     const hdr = document.createElement('div'); hdr.className = 'hdr';
     const pad = document.createElement('div'); pad.className = 'hdrpad';
-    hdr.append(top); const tl = content.querySelector('.titlerow'); if (tl) hdr.append(tl);
+    hdr.append(top);
+    // deadlines of this project, soonest first, counted down here: nothing shown when there are none (local team only)
+    // 이 프로젝트의 마감, 가까운 순. 카운트다운은 여기서 센다. 없으면 보이지 않는다 (이 컴퓨터의 팀만)
+    const dl = document.createElement('div'); dl.className = 'dlrow'; dl.hidden = true; hdr.append(dl);
+    const tl = content.querySelector('.titlerow'); if (tl) hdr.append(tl);
+    let dlItems = [];
+    const dlDraw = () => {
+      const now = Date.now() / 1000, show = dlItems.filter(x => x.at + 3600 > now).slice(0, 3);
+      dl.textContent = ''; dl.hidden = !show.length;
+      for (const x of show) {
+        const s = Math.round(x.at - now), a = Math.abs(s), m = Math.floor(a / 60), left = s < 0 ? tr('지남', 'past') : tr('남음', 'left');
+        const t = m >= 1440 ? Math.floor(m / 1440) + tr('일', 'd') + ' ' + Math.floor(m % 1440 / 60) + tr('시간', 'h') : m >= 60 ? Math.floor(m / 60) + tr('시간', 'h') + ' ' + (m % 60) + tr('분', 'm') : m + tr('분', 'm');
+        const d = new Date(x.at * 1000), p2 = n => String(n).padStart(2, '0'), td = new Date();
+        const clock = (d.toDateString() === td.toDateString() ? '' : p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ') + p2(d.getHours()) + ':' + p2(d.getMinutes());
+        const c = document.createElement('span'); c.className = 'dl' + (s < 0 ? ' over' : s < 3600 ? ' soon' : '');
+        c.textContent = clock + ' ' + x.what + ' \u00b7 ' + t + ' ' + left; dl.append(c);
+      }
+    };
+    const dlLoad = async () => {
+      const cur = hmProject.get(), shellMode = new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell';
+      if (shellMode || !cur.name || cur.ssh || location.pathname.startsWith('/x/')) { dlItems = []; return dlDraw(); }
+      try { const r = await (await fetch('/team/deadlines?project=' + encodeURIComponent(cur.name), { cache: 'no-store' })).json(); dlItems = r.ok ? r.items : []; } catch (e) { return; }
+      dlDraw();
+    };
+    dlLoad(); setInterval(dlLoad, 30000); setInterval(dlDraw, 15000); hmProject.onchange(dlLoad);
     content.insertBefore(pad, content.firstChild); content.insertBefore(hdr, pad);
     let small = false, fullH = 0, settle = 0;
     // the spacer is what the header lost against its full height, followed on every size change (the header's change is animated)

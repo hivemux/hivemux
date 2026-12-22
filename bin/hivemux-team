@@ -6777,6 +6777,81 @@ def honey_today(session):
     return sum(_honey(session, load(team_dir(folder)), start, end).values())
 
 
+# ── deadlines: a shown countdown only; code drops what is done or over an hour past, no model / 마감: 보이기만, 코드가 지운다 ──
+DEADLINE_GRACE = 3600
+
+
+def _deadline_path(folder):
+    return os.path.join(team_dir(folder), "deadlines.json")
+
+
+def _deadlines_read(folder):
+    try:
+        with open(_deadline_path(folder), encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, ValueError):
+        return []
+    now = time.time()
+    return [x for x in items if isinstance(x, dict) and not x.get("done") and isinstance(x.get("at"), (int, float))
+            and x["at"] + DEADLINE_GRACE > now]
+
+
+def deadline_parse(text, now=None):
+    """'HH:MM what' (today, else tomorrow if past), 'MM-DD HH:MM what', 'YYYY-MM-DD HH:MM what' -> (epoch, what), local time
+    '시각 할 일' 을 (epoch, 할 일) 로. 현지 시각"""
+    import datetime
+    m = re.match(r"^\s*(?:(?:(\d{4})-)?(\d{1,2})-(\d{1,2})\s+)?(\d{1,2}):(\d{2})\s+(\S.*)$", text or "")
+    if not m:
+        return None
+    y, mo, d, hh, mm, what = m.groups()
+    now = now or time.time()
+    today = datetime.datetime.fromtimestamp(now)
+    try:
+        if mo:
+            when = datetime.datetime(int(y or today.year), int(mo), int(d), int(hh), int(mm))
+            if not y and when.timestamp() + DEADLINE_GRACE < now:
+                when = when.replace(year=when.year + 1)
+        else:
+            when = today.replace(hour=int(hh), minute=int(mm), second=0, microsecond=0)
+            if when.timestamp() + DEADLINE_GRACE < now:
+                when += datetime.timedelta(days=1)
+    except ValueError:
+        return None
+    return int(when.timestamp()), what.strip()
+
+
+def deadlines_of(session):
+    """The open deadlines of the team, soonest first, for the screen's countdown line / 열린 마감, 가까운 순"""
+    session, folder = project(session)
+    return sorted(_deadlines_read(folder), key=lambda x: x["at"])
+
+
+def deadline_cmd(session, args):
+    session, folder = project(session)
+    sub_ = args[0] if args else "list"
+    if sub_ == "add" and len(args) > 1:
+        got = deadline_parse(" ".join(args[1:]))
+        if not got:
+            die(tr("마감: '<HH:MM|MM-DD HH:MM|YYYY-MM-DD HH:MM> <할 일>' 형식", "deadline: '<HH:MM|MM-DD HH:MM|YYYY-MM-DD HH:MM> <what>'"))
+        items = _deadlines_read(folder)
+        nid = str(max([int(x["id"]) for x in items if str(x.get("id", "")).isdigit()] or [0]) + 1)
+        items.append({"id": nid, "at": got[0], "what": got[1], "done": False})
+        _put(_deadline_path(folder), json.dumps(items, ensure_ascii=False))
+        print(tr(f"마감 {nid} 추가", f"deadline {nid} added"))
+    elif sub_ == "done" and len(args) > 1:
+        items = _deadlines_read(folder)
+        if not any(str(x["id"]) == args[1] for x in items):
+            die(tr(f"마감 {args[1]} 없음", f"no deadline {args[1]}"))
+        _put(_deadline_path(folder), json.dumps([x for x in items if str(x["id"]) != args[1]], ensure_ascii=False))
+        print(tr(f"마감 {args[1]} 완료", f"deadline {args[1]} done"))
+    elif sub_ == "list":
+        import datetime
+        for x in sorted(_deadlines_read(folder), key=lambda x: x["at"]):
+            print(x["id"], datetime.datetime.fromtimestamp(x["at"]).strftime("%m-%d %H:%M"), x["what"])
+    else:
+        die(tr("사용: deadline add '<시각> <할 일>' | done <id> | list", "usage: deadline add '<time> <what>' | done <id> | list"))
+
+
 def report(session, date=None):
     """One day of the team, as data for the report page / 팀의 하루, 리포트 화면용 자료"""
     import datetime
@@ -7059,6 +7134,8 @@ def main(argv):
         inbox_cmd(session, args)
     elif cmd == "queue":
         queue_cmd(session, args)
+    elif cmd == "deadline":
+        deadline_cmd(session, args)
     elif cmd == "watch":
         watch_cmd(session, _my_pane(), args, only or "")
     elif cmd == "waits-loop" and len(args) == 2:

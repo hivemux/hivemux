@@ -870,3 +870,9 @@ html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hi
   .rows .row input[type="checkbox"] { width: 24px; height: 44px; }
   .plot .tseg { z-index: 1; }
 }
+
+/* deadline countdown line in the header / 헤더의 마감 카운트다운 줄 */
+.hdr .dlrow { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 0 4px; font-size: 12px; color: var(--muted); }
+.hdr .dlrow .dl.soon { color: var(--warn, #b7791f); font-weight: 600; }
+.hdr .dlrow .dl.over { color: var(--bad, #c0392b); font-weight: 600; }
+.hdr .dlrow[hidden] { display: none; }
