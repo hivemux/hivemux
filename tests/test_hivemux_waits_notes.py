@@ -86,6 +86,24 @@ class WaitsNoGuess(unittest.TestCase):
         out, _ = hw.due(d, self.ROLES, "s", panes, told, time.time() + 4000)
         self.assertEqual(out, [])
 
+    def test_l7_loop_is_settled_when_nothing_more_will_ever_be_said(self):
+        panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
+        now = time.time()
+        for line, rounds in (("Waiting: ghost — a thing (since 01:00)", 1), ("Waiting: dev — me (since 01:00)", 0),
+                             ("Waiting: lead — a thing (since 01:00)", hw.TIMES)):
+            d, told = self.notes(line + "\n"), {}
+            if rounds:
+                self.assertFalse(hw.settled(hw.waits(d, now, dict(told.get("_seen") or {})), [], self.ROLES, "s", told), line)
+            for i in range(rounds):
+                now += 4000
+                _, told = hw.due(d, self.ROLES, "s", panes, told, now)
+                told.pop("_undo", None)
+            found = hw.waits(d, now, dict(told.get("_seen") or {}))
+            self.assertTrue(hw.settled(found, [], self.ROLES, "s", told), line)
+        d, told = self.notes("Waiting: lead — a thing (since 01:00)\n"), {}      # told once of three: not settled
+        _, told = hw.due(d, self.ROLES, "s", panes, told, now)
+        self.assertFalse(hw.settled(hw.waits(d, now), [], self.ROLES, "s", told))
+
     def test_m2_unreadable_line_waits_for_the_writer_to_rest(self):
         d = self.notes("Waiting: lead\n")
         now = 100000

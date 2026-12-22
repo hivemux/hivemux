@@ -538,11 +538,11 @@ def stamp(claude, agent, transcript, since, command):
         f = l.split()
         if len(f) == 2 and f[0].isdigit():
             pg[int(f[0])] = int(f[1])
-    n = 0
+    n, have = 0, hivemux_ledger.ledger()
     for pid, p in t.items():
         if pid in skip or pid in shells or pid not in cpu or not under(t, pid, shells):
             continue
-        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux" in p["cmd"] or hivemux_ledger.ledgered(pid, cpu[pid][1]):
+        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux" in p["cmd"] or hivemux_ledger.ledgered(pid, cpu[pid][1], have):
             continue
         hivemux_ledger.ledger_add(pid, cpu[pid][1], pg.get(pid, 0), agent, transcript, claude)
         n += 1
@@ -562,6 +562,8 @@ def agent_procs(apply=False):
         return 0
     t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
     now, jrows, info = time.time(), [], {}
+    if apply and len(cpu) > 20:                 # a short process list is a failed ps, not a machine with nothing running
+        hivemux_ledger.prune({(str(p), v[1]) for p, v in cpu.items()})
     for r in rows:
         pid = r["pid"]
         if pid not in t or pid not in cpu or cpu[pid][1] != r["start"] or (ONLY and pid not in ONLY):

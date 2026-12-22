@@ -80,6 +80,21 @@ def fyi_due(found, roles, session, panes):
     return out
 
 
+def settled(found, bad, roles, session, told):
+    """True when nothing more will ever be said for these waits: every unreadable line and every wait on nobody was told once, every
+    self-wait is ignored, every other wait was told TIMES times. Then the loop has nothing left to watch"""
+    if not all(told.get(f"bad|{r}|{l}", [0])[0] for r, l in bad):
+        return False
+    for rid, who, what, since in found:
+        times = told.get(f"{rid}|{who}|{what}|{int(since)}", [0, 0])[0]
+        r = target(who, roles, session)
+        if r and r["id"] == rid:
+            continue
+        if not (times >= TIMES if r else times):
+            return False
+    return True
+
+
 def due(notes_dir, roles, session, panes, told, now):
     """What to say now: ([(pane, text)], told). panes: {role id: (pane, state, state_at, dieting)};
     told: {key: [times, last]}, kept only for waits still written"""

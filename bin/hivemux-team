@@ -843,11 +843,11 @@ def project(session):
     if explicit:
         own = _caller_team()
         if (own[0] or own[1]) and session not in own:     # an explicit -s to another team is allowed, and logged
-            try:
-                with open(os.path.join(team_dir(folder), "cross-team.log"), "a") as f:
-                    f.write(f"{time.strftime('%F %T')} {' '.join(own)!r} -> {session} {' '.join(sys.argv[1:4])}\n")
-            except OSError:
-                pass
+            line = f"{time.strftime('%F %T')} {' '.join(own)!r} -> {session} {' '.join(sys.argv[1:])[:300]}"
+            hivemux_logs.log(os.path.join(team_dir(folder), "cross-team.log"), line)        # the target's side, turned over past a size
+            mine = folder_of(own[0] or own[1])
+            if mine and os.path.realpath(mine) != os.path.realpath(folder):
+                hivemux_logs.log(os.path.join(team_dir(mine), "cross-team.log"), line)     # and the caller's own
     return session, folder
 
 
@@ -5952,8 +5952,8 @@ def waits_loop(session, folder):
                     hivemux_logs.log(log, f"{time.strftime('%F %T')} not typed to {pane}, will retry")
             with open(told_path, "w") as f:
                 json.dump(told, f)
-            if not hivemux_waits.waits(notes, now) and all(told.get(f"bad|{r}|{l}", [0])[0] for r, l in bad):
-                break                   # only unreadable lines, all told: nothing left to watch
+            if hivemux_waits.settled(hivemux_waits.waits(notes, now, dict(told.get("_seen") or {})), bad, roles, session, told):
+                break                   # every line told for good, or ignored: nothing left to watch
         except Exception as e:          # logged; the next minute tries again
             hivemux_logs.log(log, f"{time.strftime('%F %T')} {e!r}")
         time.sleep(60)

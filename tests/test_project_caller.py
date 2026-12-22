@@ -90,8 +90,15 @@ class Caller(unittest.TestCase):
 
     def test_no_pane_and_no_team_folder_is_an_error(self):
         os.chdir(self.none)
-        with self.assertRaises(SystemExit):
-            team.project(None)
+        os.environ.update(TMUX_PANE="", TMUX="/tmp/s,111,0")
+        import io, contextlib
+        err = io.StringIO()
+        try:
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(err), contextlib.redirect_stdout(err):
+                team.project(None)
+        finally:
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+        self.assertRegex(err.getvalue(), "Name the project|프로젝트를 정하세요")      # this refusal, not another SystemExit
 
     def test_pane_and_folder_of_two_teams_is_refused_with_both_names(self):
         os.chdir(self.b)
@@ -107,7 +114,8 @@ class Caller(unittest.TestCase):
         self.assertEqual(team.project("B"), ("B", self.b))
         self.assertIn("-> B", open(os.path.join(self.b, ".hivemux", "cross-team.log")).read())
         self.assertEqual(team.project("A"), ("A", self.a))
-        self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "cross-team.log")))
+        self.assertIn("-> B", open(os.path.join(self.a, ".hivemux", "cross-team.log")).read())      # the caller's side too
+        self.assertEqual(open(os.path.join(self.b, ".hivemux", "cross-team.log")).read().count("-> B"), 1)   # own team: no line
 
 
     def test_watch_from_a_pane_of_one_team_in_the_folder_of_another_writes_neither(self):
@@ -238,18 +246,21 @@ class Lint(unittest.TestCase):
     def test_no_tmux_display_or_show_without_a_target_for_identity(self):
         """display/show of #{session_name}, #{@hivemux-...} or the pane without -t asks the client, not the caller"""
         import glob, re
-        allowed = ("client session:", "#{pid}", "#{client_name}", "@hivemux-lang", "-gqv", "show -g")      # display-only uses
+        # display-only uses that need no target, and the one place that asks the client on purpose: (file, text on the line) -> reason
+        allowed = {("hivemux-new-claude", "display -p '#{session_name}'"): "prefix-key handler: the client's session is the one pressed in"}
+        target = re.compile(r"""(?:\s|["'])-[tc]\b""")      # a real -t / -c argument, not the text "-c" inside a word
         bad = []
         for f in glob.glob(os.path.join(BIN, "hivemux*")):
             if f.endswith((".pyc", ".md")) or os.path.isdir(f):
                 continue
             try:
-                lines = open(f, encoding="utf-8").read().splitlines()
+                with open(f, encoding="utf-8") as fh:
+                    lines = fh.read().splitlines()
             except (UnicodeDecodeError, OSError):
                 continue
             for i, l in enumerate(lines):
                 if re.search(r"""(?:tmux|\bt|TMUX_BIN\"?)\(?\"?\s*[\"',]*\s*(display|display-message|show|show-options)\b""", l) or re.search(r'tmux\("(display|show)"', l):
-                    if " -t" in l or '"-t"' in l or "-c" in l or any(a in l for a in allowed) or "-p -t" in l:
+                    if target.search(l) or any(n == os.path.basename(f) and t in l for (n, t) in allowed):
                         continue
                     if re.search(r"session_name|@hivemux-(role|folder|teamdir)|pane_id|window_id", l):
                         bad.append(f"{os.path.basename(f)}:{i + 1}")

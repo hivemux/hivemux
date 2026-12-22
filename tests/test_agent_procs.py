@@ -147,6 +147,47 @@ class Ledger(unittest.TestCase):
         self.assertIsNone(k.poll())
         self.assertIn(f"pid {p.pid}", open(self.env["HIVEMUX_REAP_TELL_LOG"]).read())
 
+    def test_l10_a_tree_with_a_kept_or_connected_child_is_not_ended(self):
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("reap_tb", REAP)
+        reap = importlib.util.module_from_spec(importlib.util.spec_from_loader("reap_tb", ld))
+        ld.exec_module(reap)
+        t = {1: {"cmd": "pnpm dev", "server": "s"}, 2: {"cmd": "node vite --port 5173", "server": "s"}}
+        cpu = {1: (0, "st1"), 2: (0, "st2")}
+        self.assertEqual(reap.tree_blocked(t, {1, 2}, 1, "s", cpu, {2: {"5173"}}, {"5173": 0}), "")            # control: idle, not kept
+        self.assertIn("connected", reap.tree_blocked(t, {1, 2}, 1, "s", cpu, {2: {"5173"}}, {"5173": 1}))
+        hivemux_ledger.keep_add(2, "st2", "test")
+        self.assertIn("kept", reap.tree_blocked(t, {1, 2}, 1, "s", cpu, {}, {}))
+        t[2]["cmd"] = "python3 runner.py"
+        self.assertIn("no dev server", reap.tree_blocked(t, {1, 2}, 1, "s", {1: (0, "st1"), 2: (0, "other")}, {}, {}))
+
+    def test_l6_prune_drops_rows_of_gone_processes_only(self):
+        hivemux_ledger.ledger_add(11, "Mon Jan  1 00:00:01 2026", 11, "A1", self.transcript, 1)
+        hivemux_ledger.ledger_add(12, "Mon Jan  1 00:00:02 2026", 12, "A1", self.transcript, 1)
+        hivemux_ledger.keep_add(11, "Mon Jan  1 00:00:01 2026", "x")
+        hivemux_ledger.keep_add(13, "Mon Jan  1 00:00:03 2026", "y")
+        self.assertEqual(hivemux_ledger.prune({("12", "Mon Jan  1 00:00:02 2026"), ("11", "Mon Jan  1 00:00:99 2026")}), 3)
+        self.assertEqual([r["pid"] for r in hivemux_ledger.ledger()], [12])        # a reused pid with another start is another process
+        self.assertFalse(hivemux_ledger.kept(11, "Mon Jan  1 00:00:01 2026"))
+        self.assertEqual(hivemux_ledger.prune({("12", "Mon Jan  1 00:00:02 2026")}), 0)
+
+    def test_l6_the_transcript_is_read_again_only_when_it_changed(self):
+        with open(self.transcript, "w") as f:
+            f.write("nothing\n")
+        self.assertFalse(hivemux_ledger.agent_ended("A9", self.transcript))
+        real, reads = open, []
+        import builtins
+        builtins.open = lambda path, *a, **k: reads.append(path) or real(path, *a, **k)
+        try:
+            self.assertFalse(hivemux_ledger.agent_ended("A9", self.transcript))
+        finally:
+            builtins.open = real
+        self.assertNotIn(self.transcript, reads)
+        time.sleep(0.01)
+        with open(self.transcript, "w") as f:
+            f.write("A9 <status>killed</status>\n")
+        self.assertTrue(hivemux_ledger.agent_ended("A9", self.transcript))
+
     def test_keep_record_is_pid_plus_start(self):
         hivemux_ledger.keep_add(4242, "Mon Jan  1 00:00:00 2026", "why")
         self.assertTrue(hivemux_ledger.kept(4242, "Mon Jan  1 00:00:00 2026"))

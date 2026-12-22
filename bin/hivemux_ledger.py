@@ -3,7 +3,7 @@
 DATA/keep.tsv         pid, start, why, at     kept on purpose (`hivemux keep`); pid + start is one process, a reused pid is not kept
 DATA/agent-procs.tsv  pid, start, pgid, agent_id, parent transcript, CLAUDE_PID, at     what a subagent's Bash started in the background
 """
-import json, os, time
+import fcntl, json, os, time
 
 
 def _data():
@@ -21,7 +21,30 @@ def _read(name):
 def _append(name, row):
     os.makedirs(_data(), exist_ok=True)
     with open(os.path.join(_data(), name), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)           # the same lock the pruning takes: no row is lost between its read and its write
         f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in row) + "\n")
+
+
+def prune(live):
+    """Drop the rows whose process is gone (live: set of (pid, start)). Both files only ever grew; a row of a dead process
+    cannot match anything again, since pid + start is one process. Returns how many rows went"""
+    gone = 0
+    for name in ("keep.tsv", "agent-procs.tsv"):
+        path = os.path.join(_data(), name)
+        try:
+            with open(path, "r+") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                rows = [l for l in f.read().splitlines() if l.strip()]
+                alive = [l for l in rows if tuple(l.split("\t")[:2]) in live]
+                if len(alive) == len(rows):
+                    continue
+                gone += len(rows) - len(alive)
+                f.seek(0)
+                f.truncate()
+                f.write("".join(l + "\n" for l in alive))
+        except OSError:
+            pass
+    return gone
 
 
 def keep_add(pid, start, why=""):
@@ -42,8 +65,9 @@ def ledger():
             for r in _read("agent-procs.tsv") if len(r) >= 6 and r[0].isdigit()]
 
 
-def ledgered(pid, start):
-    return any(r["pid"] == pid and r["start"] == start for r in ledger())
+def ledgered(pid, start, rows=None):
+    """rows: the ledger already read, when asked for many processes in a row"""
+    return any(r["pid"] == pid and r["start"] == start for r in (ledger() if rows is None else rows))
 
 
 def agent_ended(agent, transcript):
@@ -56,7 +80,19 @@ def agent_ended(agent, transcript):
     except (OSError, ValueError):
         pass
     try:
-        with open(transcript, errors="replace") as f:
-            return any(agent in l and "<status>killed</status>" in l for l in f)
+        stamp = (agent, transcript, os.stat(transcript).st_mtime_ns)
     except OSError:
         return False
+    if stamp not in _KILLED:                    # the transcript is read again only when it has changed
+        try:
+            with open(transcript, errors="replace") as f:
+                found = any(agent in l and "<status>killed</status>" in l for l in f)
+        except OSError:
+            return False
+        if len(_KILLED) > 500:
+            _KILLED.clear()
+        _KILLED[stamp] = found
+    return _KILLED[stamp]
+
+
+_KILLED = {}

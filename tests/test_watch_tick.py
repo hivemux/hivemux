@@ -126,7 +126,7 @@ class NoSession(unittest.TestCase):
         wd = team.watch_dir(folder)
         os.makedirs(wd)
         for name in ("a", "b"):
-            run = f"date +%s > {folder}/{name}.s; sleep 5; date +%s > {folder}/{name}.e"
+            run = f"date +%s > {folder}/{name}.s; sleep 7; date +%s > {folder}/{name}.e"
             team._watch_write(os.path.join(wd, name + ".json"), {"name": name, "role": "dev", "cwd": folder, "run": run, "every": 9999,
                                                                  "on": True, "due": 0, "until": "pass"})
         saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls", "time_scale", "runner_reload")}
@@ -137,11 +137,19 @@ class NoSession(unittest.TestCase):
         th = threading.Thread(target=team.watch_loop, args=(folder,), daemon=True)
         th.start()
         try:
-            end = time.time() + 30
-            while time.time() < end and not all(os.path.exists(f"{folder}/{n}.e") for n in "ab"):
+            def val(k):
+                try:
+                    with open(f"{folder}/{k}") as f:
+                        return int(f.read().strip())
+                except (OSError, ValueError):       # not there yet, or written half way
+                    return None
+            end = time.time() + 90                  # a run (7 s) is longer than two ticks (3 s); room for a loaded machine
+            while time.time() < end and any(val(f"{n}.e") is None for n in "ab"):
                 time.sleep(0.2)
-            t = {k: int(open(f"{folder}/{k}").read()) for k in ("a.s", "a.e", "b.s", "b.e")}
-            self.assertGreaterEqual(t["b.s"], t["a.e"])
+            t = {k: val(k) for k in ("a.s", "a.e", "b.s", "b.e")}
+            self.assertNotIn(None, t.values(), t)
+            self.assertGreaterEqual(t["a.e"] - t["a.s"], 6)       # each run really lasted past a tick
+            self.assertTrue(t["b.s"] >= t["a.e"] or t["a.s"] >= t["b.e"], t)      # one after the other, whichever went first
         finally:
             th.join(20)
             for k, v in saved.items():
