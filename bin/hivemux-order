@@ -20,6 +20,7 @@ projects not listed come after, by name.
 목록에 없는 프로젝트는 그 뒤에 이름 순으로 온다.
 """
 import contextlib, fcntl, os, shutil, signal, subprocess, sys
+import hivemux_ident
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
@@ -175,7 +176,7 @@ def main(argv):
     elif len(argv) >= 3 and argv[0] == "rename":
         ok = rename(argv[1], argv[2])
     elif len(argv) >= 2 and argv[0] == "step" and argv[1] in ("up", "down"):
-        pane = argv[2] if len(argv) > 2 else os.environ.get("TMUX_PANE", "")
+        pane = argv[2] if len(argv) > 2 else hivemux_ident.my_pane()
         ok = step(argv[1], pane)
     elif argv and argv[0] == "sessions":
         print("\n".join(sort_sessions({r[1] for r in tasks()})))

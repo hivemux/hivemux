@@ -17,7 +17,7 @@ class Ask(unittest.TestCase):
         self.addCleanup(lambda: setattr(T, "project", self.saved[0]) or setattr(T, "load", self.saved[1]) or setattr(T, "tmux", self.saved[2]) or setattr(T, "lang", self.saved[3]))
         T.project = lambda s: ("p", self.d)
         T.load = lambda d: {"role": [{"id": "planner", "name": "기획"}, {"id": "dev", "name": "개발"}]}
-        T.tmux = lambda *a: "planner\n"
+        T.tmux = lambda *a: "1\n" if a[-1] == "#{pid}" else "planner\n"
         T.lang = lambda: "ko"
 
     def run_ask(self, *args):
@@ -27,7 +27,7 @@ class Ask(unittest.TestCase):
         return open(os.path.join(self.d, ".hivemux", "questions.md"), encoding="utf-8").read()
 
     def test_choices_and_links_in_the_form_the_board_reads(self):
-        os.environ["TMUX_PANE"] = "%1"
+        os.environ.update(TMUX_PANE="%1", TMUX="/x,1,0")
         txt = self.run_ask("지금 올릴까요?", "--option", "올림 — 바로", "--option", "보류 — 나중에", "--recommend", "a", "--link", "시안|/a/b.html")
         self.assertIn("## 기획 · ", txt)
         self.assertIn("(waiting for an answer)", txt)

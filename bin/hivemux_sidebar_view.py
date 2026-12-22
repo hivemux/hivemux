@@ -14,6 +14,7 @@ import errno, functools, zlib, os, queue, re, shlex, socket, select, shutil, sig
 import hivemux_ext          # pages installed extensions give for a project (also the team page's tabs) / 확장이 프로젝트에 주는 페이지
 import hivemux_notice       # what extensions tell about a project, when it happens / 확장이 일이 생길 때 프로젝트에 대해 알려 주는 것
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
+import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 
 # Ignore the redraw signal (SIGUSR1) first, so it cannot kill us before the handler is installed
 # 바로 다시 그리기 신호(SIGUSR1)를 처리기 등록 전에 받아도 종료되지 않게 먼저 무시한다
@@ -34,7 +35,7 @@ LANG = _lang()
 
 def tr(ko, en):
     return hivemux_i18n.tr(ko, en, LANG)
-ME = os.environ.get("TMUX_PANE", "")
+ME = hivemux_ident.my_pane()
 FRAME_LOG = os.environ.get("HIVEMUX_DEBUG_FRAMES", "")
 # A frame is tens of KB, which tmux reads in pieces and shows piece by piece (a flicker, worse over a slow link).
 # Between these marks (synchronized output, tmux 3.4+) it holds the pane's screen and shows the frame at once;
@@ -2223,7 +2224,7 @@ def notify_changes(items, seen, sent, now, emit):
         # person is looking at, not the task's). Set the title to the task's for the moment, then back.
         # 터미널은 알림에 자기 창 제목을 붙인다 (보고 있는 창의 것이지 작업의 것이 아니다): 잠깐 작업의 제목으로 바꿨다가 되돌린다
         title = lambda pane: clean(tmux("display", "-p", "-t", pane, "#{T:set-titles-string}"))
-        mine = os.environ.get("TMUX_PANE", "")
+        mine = hivemux_ident.my_pane()
         back = None
         if mine and tmux("show", "-gv", "set-titles").strip() == "on":
             osc = "\x1b]2;%s\x07%s" % (title(pid), osc)

@@ -85,7 +85,7 @@ class RemoteStillTest(unittest.TestCase):
         log = os.path.join(d, "log")
         open(log, "w").close()
         env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], FAKE_LOG=log,
-                   FAKE_REMOTE="1" if remote else "0", TMUX_PANE="%1", HOME=d, TMPDIR=d,
+                   FAKE_REMOTE="1" if remote else "0", TMUX_PANE="%1", TMUX="/x,1,0", HOME=d, TMPDIR=d,
                    XDG_DATA_HOME=d, HIVEMUX_LANG="en", TERM="xterm-256color")
         runner = os.path.join(d, "runner.py")
         with open(runner, "w") as f:

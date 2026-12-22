@@ -1,7 +1,26 @@
 """Which checkout a worktree belongs to. A project's worktrees, queue tip and pool sit under <root>/<label>/, and the label
 is a session name or a folder's name: two folders can share it. A label already used by another repo gets a suffix
 (from the folder's path), and a reused directory is checked to be this repo's / 워크트리 자리 이름이 겹칠 때 구별한다"""
-import hashlib, os, subprocess
+import hashlib, os, shutil, subprocess
+
+_TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
+
+
+def my_pane(tmux=None):
+    """The caller's own pane id, "" when it has none or the id is stale. The ONE place bin/ reads TMUX_PANE (a lint test
+    checks); `tmux` is the caller's own runner (tests fake it): after a tmux restart an inherited %N is another pane. TMUX field 2 (server pid) must be the live server's /
+    부른 쪽의 칸 번호. 낡은 번호(다른 서버의 것)면 ''. bin/ 에서 TMUX_PANE 을 읽는 유일한 곳"""
+    pane = os.environ.get("TMUX_PANE", "")
+    parts = os.environ.get("TMUX", "").split(",")
+    if not pane or len(parts) < 2:
+        return ""
+    try:
+        out = tmux("display", "-p", "#{pid}") if tmux else subprocess.run(
+            [_TMUX, "display", "-p", "#{pid}"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    live = out.strip()
+    return pane if parts[1] == live else ""
 
 
 def common_dir(path):

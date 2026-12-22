@@ -20,12 +20,12 @@ class Answers(unittest.TestCase):
         self.typed = []
         T.project = lambda s: ("p", self.d)
         T.load = lambda d: {"role": [{"id": "lead", "name": "리더", "lead": True}, {"id": "dev", "name": "개발"}]}
-        T.tmux = lambda *a: "dev\n"
+        T.tmux = lambda *a: "1\n" if a[-1] == "#{pid}" else "dev\n"
         T.lang = lambda: "ko"
         T.panes = lambda s: [{"role": "dev", "pane": "%2", "cmd": "claude"}]
         T.prompt_free = lambda p: True
         T.type_in = lambda p, m: self.typed.append((p, m))
-        os.environ["TMUX_PANE"] = "%2"
+        os.environ.update(TMUX_PANE="%2", TMUX="/x,1,0")
 
     def say(self, fn, *a):
         with redirect_stdout(io.StringIO()):

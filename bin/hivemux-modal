@@ -21,6 +21,7 @@ tmux 3.8 은 더 이상 그러지 않는다 (팝업 가장자리에 걸쳐 한�
 창 위에 바로 팝업을 띄운다: 사본 창은 화면 전체를 두 번 더 보냈고, 느린 연결의 원격 화면에서 그게 느껴졌다.
 """
 import os, re, shutil, signal, subprocess, sys, time
+import hivemux_ident
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 US = "\x1f"
@@ -64,7 +65,7 @@ def backdrop(win):
     sys.stdout.write("".join(out) + "\x1b[0m")
     sys.stdout.flush()
     # say "drawn" to the opener, then just wait to be closed / 다 그렸다고 알리고 닫힐 때까지 기다린다
-    tmux("set", "-w", "-t", os.environ.get("TMUX_PANE", ""), "@hivemux-modal-ready", "1")
+    tmux("set", "-w", "-t", hivemux_ident.my_pane(), "@hivemux-modal-ready", "1")
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     while True:
         signal.pause()

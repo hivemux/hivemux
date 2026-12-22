@@ -30,6 +30,7 @@ done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이�
 """
 import json, os, shutil, subprocess, sys, time
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
+import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 
 HOME = os.path.expanduser("~")
 
@@ -82,7 +83,7 @@ def ancestors():
 def busy_paths():
     """{folder: holders} of what else runs in a folder: tmux panes' paths ("pane:%id", not this pane) and every process's
     cwd (pid, not ours). None when the processes cannot be listed (no lsof, nor /proc): then "in use" cannot be told"""
-    paths, mine, me = {}, os.environ.get("TMUX_PANE", ""), ancestors()
+    paths, mine, me = {}, hivemux_ident.my_pane(), ancestors()
     add = lambda path, who: paths.setdefault(path, set()).add(who)
     r = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}\t#{@claude_cwd}"])
     for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
@@ -655,7 +656,7 @@ def default_base(main):
 def role_of_pane():
     """The team role of the pane this runs in, or "" / 이 명령을 부른 칸의 팀 역할"""
     r = os.environ.get("HIVEMUX_ROLE", "")
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = hivemux_ident.my_pane()
     if r or not pane:
         return r
     try:
@@ -700,7 +701,7 @@ def cmd_add(args):
             return 1
     os.makedirs(DATA, exist_ok=True)
     with open(REGISTRY, "a") as f:
-        f.write(f"{os.path.realpath(dest)}\t{os.environ.get('TMUX_PANE', '')}\t{role_of_pane()}\t{int(time.time())}\n")
+        f.write(f"{os.path.realpath(dest)}\t{hivemux_ident.my_pane()}\t{role_of_pane()}\t{int(time.time())}\n")
     nm = os.path.join(dest, "node_modules")
     if reused and os.path.islink(nm):
         os.remove(nm)                                    # the new base may have another lockfile: decide again / 새 기준은 잠금 파일이 다를 수 있다

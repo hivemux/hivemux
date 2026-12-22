@@ -30,6 +30,7 @@ Environment (from bin/hivemux-claude) / 환경 (bin/hivemux-claude 가 준다):
   HIVEMUX_SDK_PROJECT   the project (tmux session) / 프로젝트 (tmux 세션)
 """
 import base64, glob, json, os, re, shutil, subprocess, sys, time
+import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 import hivemux_credit         # an API key's ledger: spent, ran out, recharged / API 키 장부: 쓴 돈, 소진, 충전
@@ -547,9 +548,9 @@ def go_back(sid, argv, carry=None):
     # 여기로 보내 끝없이 돈다
     if sid:
         os.environ["HIVEMUX_BACK"] = sid
-    if os.environ.get("TMUX_PANE"):
+    if hivemux_ident.my_pane():
         # the key's no longer: early() and the status line find the account again (the mod sets it at start)
-        tmux("set", "-pu", "-t", os.environ["TMUX_PANE"], "@hivemux-mod-account")
+        tmux("set", "-pu", "-t", hivemux_ident.my_pane(), "@hivemux-mod-account")
     hc = os.path.join(HERE, "hivemux-claude")
     os.execv(hc, [hc, *args])
 
@@ -1459,14 +1460,14 @@ class Pinned:
             # pane went up and the prompt with it, while Claude Code (full screen) scrolls above its prompt
             # 이 칸 위의 마우스 휠은 tmux 복사 모드가 아니라 여기로 온다 (share/hivemux.tmux): 거기서는 칸 전체가
             # 올라가 입력창도 사라졌다. Claude Code (전체 화면) 는 입력창 위만 스크롤한다
-            if os.environ.get("TMUX_PANE"):
-                tmux("set", "-p", "-t", os.environ["TMUX_PANE"], "@hivemux-sdk-wheel", "1")
+            if hivemux_ident.my_pane():
+                tmux("set", "-p", "-t", hivemux_ident.my_pane(), "@hivemux-sdk-wheel", "1")
         return self
 
     def __exit__(self, *exc):
         if self.on:
-            if os.environ.get("TMUX_PANE"):
-                tmux("set", "-pu", "-t", os.environ["TMUX_PANE"], "@hivemux-sdk-wheel")
+            if hivemux_ident.my_pane():
+                tmux("set", "-pu", "-t", hivemux_ident.my_pane(), "@hivemux-sdk-wheel")
             self.on = False
             sys.__stdout__.write(f"\x1b[>4m\x1b[r\x1b[{self.lines()};1H\r\n")
             sys.__stdout__.flush()
@@ -1641,7 +1642,7 @@ async def run(argv):
 
     vals, bools, prompt = parse(argv)
     sid = vals.get("--resume") or vals.get("-r") or ""
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = hivemux_ident.my_pane()
     if not sid:
         sid = left_conversation(pane, vals, bools)
         if sid:

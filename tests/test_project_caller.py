@@ -110,6 +110,15 @@ class Caller(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "cross-team.log")))
 
 
+    def test_my_pane_is_empty_when_the_pane_id_is_from_another_server(self):
+        os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,999,0")      # live server is 111
+        try:
+            self.assertEqual(team._my_pane(), "")
+            os.environ["TMUX"] = "/tmp/s,111,0"
+            self.assertEqual(team._my_pane(), "%a")
+        finally:
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+
     def two_on_one_folder(self, marked):
         """a plain session "0" sorting first and team session "proj", both at folder a; marked = sessions whose panes carry the team dir"""
         tdir = team.team_dir(self.a)
@@ -167,3 +176,22 @@ class Lint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnePaneReaderTest(unittest.TestCase):
+    def test_only_hivemux_ident_reads_tmux_pane(self):
+        """Every read of TMUX_PANE in bin/ goes through hivemux_ident.my_pane() (live server check); the shell hooks excepted"""
+        import re
+        bin_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
+        read = re.compile(r"""environ(\.get\(|\[)\s*["']TMUX_PANE["']|getenv\(\s*["']TMUX_PANE["']""")
+        bad = []
+        for name in sorted(os.listdir(bin_dir)):
+            path = os.path.join(bin_dir, name)
+            if name == "hivemux_ident.py" or not os.path.isfile(path):
+                continue
+            try:
+                lines = open(path, encoding="utf-8").read().splitlines()
+            except (UnicodeDecodeError, OSError):
+                continue
+            bad += [f"{name}:{i}" for i, l in enumerate(lines, 1) if read.search(l)]
+        self.assertEqual(bad, [], "read TMUX_PANE through hivemux_ident.my_pane()")

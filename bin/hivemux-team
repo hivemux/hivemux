@@ -76,6 +76,7 @@ the name the others message it by. After a reboot or an update hivemux resumes i
 """
 import hashlib, json, os, re, shlex, shutil, subprocess, sys, threading, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
+import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
 from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, prompt_text, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
@@ -789,21 +790,15 @@ def _team_folder_of(cwd):
     return find_team(cwd)
 
 
-def _pane_is_live(pane):
-    """TMUX_PANE names a pane of the server this process started under. After a tmux restart a job's old %N is another pane:
-    TMUX field 2 (server pid) must be the live server's / TMUX 의 서버 pid 가 지금 서버와 같아야 칸 번호를 믿는다"""
-    t = os.environ.get("TMUX", "")
-    if not t:
-        return False                                     # no TMUX: not run from a pane of a server, TMUX_PANE alone is inherited from somewhere
-    parts = t.split(",")
-    return len(parts) >= 2 and parts[1] == tmux("display", "-p", "#{pid}").strip()
+def _my_pane():
+    return hivemux_ident.my_pane(tmux)
 
 
 def _caller_team():
     """(session by its pane, session by its folder): each "" when not known / (칸으로 아는 세션, 폴더로 아는 세션)"""
     by_pane = ""
-    pane = os.environ.get("TMUX_PANE")
-    if pane and _pane_is_live(pane):
+    pane = _my_pane()
+    if pane:
         by_pane = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
     by_dir, folder = "", _team_folder_of(os.getcwd())
     if folder:
@@ -2920,7 +2915,7 @@ def queue_bypass(session, reason):
     import hivemux_guard
     session, folder = project(session)
     team = load(team_dir(folder))
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = _my_pane()
     found = role_of(pane) if pane else None
     if found and not found[3].get("lead"):
         die(tr("합치기 관문은 리드만 풉니다", "Only the lead lifts the merge gate"))
@@ -4256,7 +4251,7 @@ def reply_cmd(session, args):
         die(tr("쓰는 법: reply <물은 것> <답>  또는  reply --to <id> <답>", "Usage: reply <what was asked> <the answer>  or  reply --to <id> <the answer>"))
     session, folder = project(session)
     team = load(team_dir(folder))
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = _my_pane()
     rid = role_id or (tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip() if pane else "")
     role = next((r for r in team["role"] if r["id"] == rid), None) or next((r for r in team["role"] if r["lead"]), None)
     now = int(time.time())
@@ -4636,7 +4631,7 @@ def ask_cmd(session, args):
     team = load(team_dir(folder))
     role = next((r for r in team["role"] if r["id"] == role_id), None) if role_id else None
     if not role:
-        pane = os.environ.get("TMUX_PANE", "")
+        pane = _my_pane()
         rid = tmux("show", "-pqv", "-t", pane, "@hivemux-role").strip() if pane else ""
         role = next((r for r in team["role"] if r["id"] == rid), None)
     if not role:
@@ -5525,7 +5520,7 @@ def tell_cmd(session, args):
     to, text = rest[0], " ".join(rest[1:])
     if text == "-":
         text = sys.stdin.read()
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = _my_pane()
     found = role_of(pane) if pane else None
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
@@ -5607,7 +5602,7 @@ def queue_cmd(session, args):
         if len(rest) != 1 or not msg:
             die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R]")
         q, sess, folder = queue_of(session)
-        pane = os.environ.get("TMUX_PANE", "")
+        pane = _my_pane()
         found = role_of(pane) if pane else None
         role = o.get("role") or (found[3]["id"] if found else "")
         if not role:
@@ -6568,7 +6563,7 @@ def main(argv):
     elif cmd == "queue":
         queue_cmd(session, args)
     elif cmd == "watch":
-        watch_cmd(session, os.environ.get("TMUX_PANE", ""), args, only or "")
+        watch_cmd(session, _my_pane(), args, only or "")
     elif cmd == "waits-loop" and len(args) == 2:
         waits_loop(*args)
     elif cmd == "watch-loop" and len(args) == 1:
