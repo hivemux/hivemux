@@ -1,6 +1,6 @@
 """bin/hivemux-denylist through bin/hivemux-hook: the team's [deny] table refuses a matching command or file with its reason; off without it."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import json, os, shutil, subprocess, tempfile, unittest
+import json, os, shutil, sys, subprocess, tempfile, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE", "HIVEMUX_CLAUDE")}
@@ -35,6 +35,31 @@ class Deny(unittest.TestCase):
         self.toml('[deny]\n"(" = "broken pattern"\n"rm -rf /" = "no"\n')
         self.assertIsNone(self.ask("Bash", command="ls"))
         self.assertIsNotNone(self.ask("Bash", command="rm -rf /"))
+
+    def test_per_command_notebook_path_and_a_mention_in_a_message(self):
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "no force"\n"secret\\\\.ipynb$" = "notebooks stay"\n')
+        self.assertEqual(self.ask("NotebookEdit", notebook_path="/p/secret.ipynb")["permissionDecision"], "deny")
+        self.assertIsNone(self.ask("Bash", command='git commit -m "never git push --force"'))      # quoted text is not a command
+        self.assertEqual(self.ask("Bash", command="echo hi; git push --force")["permissionDecision"], "deny")
+
+    def test_a_bad_pattern_or_a_missing_reason_fails_in_load_with_its_line(self):
+        sys.path.insert(0, BIN)
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("hmteam_dn", os.path.join(BIN, "hivemux-team"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(mod)
+        for bad in ('[deny]\n"(" = "broken"\n', '[deny]\n"x" = ""\n'):
+            self.toml(bad)
+            with self.assertRaises(ValueError):
+                mod.load(os.path.join(self.d, ".hivemux"))
+
+    def test_another_teams_list_is_not_used(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        os.makedirs(os.path.join(other, ".hivemux"))
+        open(os.path.join(other, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "x"\n[deny]\n"danger" = "other team"\n')
+        self.toml('[[role]]\nid = "lead"\n')
+        self.assertIsNone(self.ask("Bash", command="cd %s && danger" % other))
 
 
 if __name__ == "__main__":
