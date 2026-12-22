@@ -1,6 +1,6 @@
 """C ship gate per lane (require commands, blocking watches, override) and J3 follow of an external deploy."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, time, unittest
+import contextlib, io, importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_queue
@@ -66,9 +66,44 @@ class Gate(test_queue.QueueTest):
         q.ship_now()
         self.assertTrue(q.run().startswith("gate blocks"))
         self.assertTrue(q.run().startswith("gate blocks"))
-        self.assertEqual(self.stages, [])                       # no release card, no restack
+        self.assertEqual(len(self.stages), 2)                   # one card for the hold, not one per run, no restack
         self.assertIn("ship_now", q.state())
         self.assertIn("held", q.status_line())
+
+    def test_a_watch_failure_whose_first_line_varies_is_told_and_carded_once(self):
+        line = [0]
+
+        def blocked(lane):
+            line[0] += 1
+            return [("smoke", 100, f"boom {line[0]}")]
+        q = self.gq(ship="true", lead="lead", blocked=blocked)
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        for _ in range(3):
+            q.run()
+        self.assertEqual(len([1 for r, t in self.said if "holds the ship" in t]), 1)
+        self.assertEqual(len(self.stages), 2)
+
+    def test_held_is_cleared_when_the_watch_passes_even_with_nothing_queued(self):
+        fails = [("smoke", 100, "boom")]
+        q = self.gq(ship="true", blocked=lambda lane: fails)
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        q.run()
+        self.assertIn("held", q.status_line())
+        fails.clear()
+        os.remove(os.path.join(q.q, "r1__t1.msg"))
+        self.assertEqual(q.run(), "idle")
+        self.assertNotIn("held", q.status_line())
+
+    def test_a_held_require_batch_is_not_stacked_again_before_retry_after(self):
+        q = self.gq(ship="true", lanes={"dev": {"require": ["false"]}})
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        built = []
+        keep = q.build
+        q.build = lambda *a, **k: built.append(1) or keep(*a, **k)
+        q.run()
+        q.run()
+        q.run()
+        self.assertEqual(len(built), 1)
 
     def test_a_held_require_writes_one_card_for_a_batch(self):
         q = self.gq(ship="true", lanes={"dev": {"require": ["false"]}})
@@ -132,6 +167,69 @@ class Follow(unittest.TestCase):
         self.blocking_watch(self.f, cmd="true", fail_since=first[0][1])
         self.once(self.f)
         self.assertEqual(team.watch_blocking(self.f, "dev"), [])
+
+    def test_a_failure_keeps_its_time_across_runs_in_the_same_second(self):
+        self.blocking_watch(self.f)
+        path = os.path.join(team.watch_dir(self.f), "smoke.json")
+        team._watch_once(self.f, path, 1000)
+        w = team._watch_read(path)
+        w["due"] = 0
+        team._watch_write(path, w)
+        team._watch_once(self.f, path, 1001)
+        self.assertEqual(team.watch_blocking(self.f, "dev")[0][1], 1000)
+
+    def test_a_blocking_watch_with_a_broken_mark_holds_the_lane(self):
+        self.blocking_watch(self.f, cmd="true", mark="exit 7")
+        self.once(self.f)
+        self.assertEqual([x[0] for x in team.watch_blocking(self.f, "dev")], ["smoke"])
+
+    def test_a_stopped_blocking_watch_that_holds_is_not_pruned_and_says_stopped(self):
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        team.watch_stop(self.f, "smoke")
+        path = os.path.join(team.watch_dir(self.f), "smoke.json")
+        w = team._watch_read(path)
+        w["ended"] = {"at": 1, "why": "stopped"}
+        team._watch_write(path, w)
+        got = team.watch_blocking(self.f, "dev")
+        self.assertEqual(len(got), 1)
+        self.assertIn("stopped", got[0][2])
+
+    def test_the_wake_of_a_blocking_watch_says_override_not_stop(self):
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        text = team._watch_read(os.path.join(team.watch_dir(self.f), "smoke.json"))["wake"]["text"]
+        self.assertIn("override", text)
+        self.assertNotIn("or stop the watch", text)
+
+    def test_a_follow_run_is_capped_at_half_an_hour(self):
+        seen = []
+        keep, team._sh = team._sh, lambda cmd, cwd, timeout, *a, **k: seen.append(timeout) or (0, "")
+        self.addCleanup(setattr, team, "_sh", keep)
+        self.blocking_watch(self.f, cmd="true", follow={"lane": "dev", "rel": "r1", "sha": "a"}, until=int(time.time()) + 99999)
+        try:
+            self.once(self.f)
+        except Exception:
+            pass
+        self.assertEqual(seen[:1], [1800])
+
+    def test_add_keeps_the_hold_of_a_failing_watch_and_checks_the_lane(self):
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        at = team.watch_blocking(self.f, "dev")[0][1]
+        keep = {k: getattr(team, k) for k in ("project", "load", "team_dir", "watch_runner")}
+        self.addCleanup(lambda: [setattr(team, k, v) for k, v in keep.items()])
+        team.project = lambda s=None: ("s", self.f)
+        team.team_dir = lambda folder: os.path.join(folder, ".hivemux")
+        team.load = lambda d: {"role": [{"id": "lead", "lead": True, "worktree": False}], "queue": {"lane": "dev"}}
+        team.watch_runner = lambda folder: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            team.watch_add(None, "smoke", "exit 1", rid="lead")                 # re-add without --blocks
+            self.assertEqual(team.watch_blocking(self.f, "dev")[0][1], at)
+            team.watch_add(None, "smoke", "exit 1", rid="lead", blocks="dev")
+            self.assertEqual(team.watch_blocking(self.f, "dev")[0][1], at)
+            with self.assertRaises(SystemExit):
+                team.watch_add(None, "other", "true", rid="lead", blocks="prod")      # a lane the queue does not ship
 
     def test_the_override_of_a_real_watch_survives_its_next_run(self):
         self.blocking_watch(self.f)

@@ -5451,7 +5451,8 @@ def watches(folder):
     out = []
     for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         w = n.endswith(".json") and _watch_read(os.path.join(d, n))
-        if w and not w.get("on") and not w.get("wake") and (w.get("ended") or {}).get("at", 0) < time.time() - 30 * 86400:
+        if (w and not w.get("on") and not w.get("wake") and not (w.get("blocks") and w.get("fail_since"))
+                and (w.get("ended") or {}).get("at", 0) < time.time() - 30 * 86400):
             os.remove(os.path.join(d, n))       # ended a month ago / 한 달 전에 끝났다
         elif w:
             out.append(w)
@@ -5503,10 +5504,10 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
     if at and every:
         die("Either --every or --at, not both")
     if blocks.strip():
-        dep, q = team.get("deploy") or {}, team.get("queue") or {}
-        known = {x for x in [dep.get("lane"), q.get("lane") or ("dev" if q else "")] if x} | set((dep.get("lanes") or {})) | set((q.get("lanes") or {}))
+        q = team.get("queue") or {}
+        known = {q.get("lane") or "dev"} if q else set()      # the queue gates only the lane it ships / 큐는 자기가 내보내는 레인만 막는다
         if blocks.strip() not in known:
-            die(f"--blocks {blocks.strip()}: not a lane of this team (known: {', '.join(sorted(known)) or 'none'})")
+            die(f"--blocks {blocks.strip()}: not a lane the queue ships (known: {', '.join(sorted(known)) or 'none; no queue in team.toml'})")
     now = int(time.time())
     if until in ("pass", "never"):
         end = until
@@ -5528,6 +5529,9 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
     old = _watch_read(path)
     if old and old.get("on") and old.get("role") != role["id"]:
         die(f"The watch {name} is {old.get('role')}'s. Use another name")
+    if old and old.get("fail_since"):      # a re-add does not clear a failure the lane is held for; a pass or an override does / 다시 올려도 실패는 지워지지 않는다
+        w["fail_since"], w["fail_line"] = old["fail_since"], old.get("fail_line", "")
+        w["blocks"] = w["blocks"] or old.get("blocks", "")
     _watch_write(path, w)
     watch_runner(folder)
     when = f"{at} {days or 'daily'}" if at else f"every {w['every'] // 60} min"
@@ -5850,7 +5854,7 @@ def watch_blocking(folder, lane):
     out = []
     for w in watches(folder):
         if lane and w.get("blocks") == lane and w.get("fail_since"):      # kept until a pass, also when the watch was stopped or ended / 통과하기 전에는 멈춰도 막는다
-            out.append((w["name"], w["fail_since"], w.get("fail_line", "")))
+            out.append((w["name"], w["fail_since"], w.get("fail_line", "") + ("" if w.get("on") else " (watch stopped; only an override opens the lane)")))
     return out
 
 
@@ -6109,6 +6113,8 @@ def _watch_once(folder, path, now):
         mark = out.strip()[-400:] if rc == 0 else None
         if rc != 0:
             upd["last"] = {"at": now, "how": "mark-error", "line": f"mark command failed ({rc}): {out.strip()[-160:]}"}
+            if w.get("blocks"):      # a check that cannot tell is not a pass: the lane is held / 확인할 수 없으면 통과가 아니다
+                upd["fail_since"], upd["fail_line"] = w.get("fail_since") or now, upd["last"]["line"]
         elif mark == w.get("last_mark"):
             upd["checked"] = now
             mark = False
@@ -6117,7 +6123,7 @@ def _watch_once(folder, path, now):
         os.makedirs(os.path.dirname(res), exist_ok=True)
         with open(res + ".tmp", "wb") as f:
             fol = bool(w.get("follow")) and isinstance(w.get("until"), int)
-            rc, _ = _sh(w["run"], w["cwd"], max(60, w["until"] - now) if fol else 1800, f, tick=lambda: _stall_tick(folder))
+            rc, _ = _sh(w["run"], w["cwd"], min(1800, max(60, w["until"] - now)) if fol else 1800, f, tick=lambda: _stall_tick(folder))
             if fol and rc == 124:
                 rc = 3      # a follow that is not done yet is a stall by the J4 rule, not a failed deploy / 아직 끝나지 않음: 실패가 아니다
         os.replace(res + ".tmp", res)
@@ -6137,7 +6143,9 @@ def _watch_once(folder, path, now):
         kept = _watch_keep_fail(res, upd["runs"]) if how == "fail" else res
         if how == "fail" and not w.get("follow"):
             upd["wake"] = {"at": now, "text": ai("", f"(hivemux watch {w['name']}) failed: {line or 'exit ' + str(rc)} — "
-                                                f"details in {kept} (read the first lines). Fix it, or stop the watch: {WATCH} stop {w['name']}")}
+                                                f"details in {kept} (read the first lines). " + (
+                                                    f"It holds lane {w['blocks']}: stopping the watch keeps the hold; fix it, or `hivemux team queue override {w['name']} --reason '…'`"
+                                                    if w.get("blocks") else f"Fix it, or stop the watch: {WATCH} stop {w['name']}"))}
         if not w.get("runs") and not w.get("at") and not w.get("follow") and w.get("due", 0) > 0 and now - w["due"] > max(120, 2 * w.get("every", 0)):
             late = f"(hivemux watch {w['name']}) ran its first time {int((now - w['due']) / 60)} min after it was due: the runner was not running. "
             upd["wake"] = {"at": now, "text": ai("", late + (upd["wake"]["text"] if upd.get("wake") else "No action needed."))}
