@@ -4842,7 +4842,7 @@ def project_file(session, path, max_bytes=0):
         if max_bytes and size > max_bytes:
             die("too-big")                      # before anything is read or encoded
         data = f.read((max_bytes or FILE_MAX) + 1)
-    if max_bytes and len(data) > max_bytes:     # it grew after the check
+    if len(data) > (max_bytes or FILE_MAX):     # it grew after the check
         die("too-big")
     return {"name": os.path.basename(real), "ctype": ctype, "size": size, "b64": base64.b64encode(data).decode()}
 

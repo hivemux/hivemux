@@ -35,6 +35,15 @@ class ProjectFile(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=p):
                 T.project_file("p", p)
 
+    def test_a_file_that_grew_past_the_cap_after_fstat_is_refused(self):
+        import contextlib, io
+        with open(os.path.join(self.folder, "docs", "grow.html"), "w") as f:
+            f.write("x" * 10)
+        with mock.patch.object(T, "FILE_MAX", 5), mock.patch("os.fstat") as fs:
+            fs.return_value.st_size = 1
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                T.project_file("p", "docs/grow.html")
+
     def test_max_bytes_refuses_too_big_before_any_encoding(self):
         import contextlib, io
         with open(os.path.join(self.folder, "docs", "big.html"), "w") as f:

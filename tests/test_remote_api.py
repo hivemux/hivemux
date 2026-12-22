@@ -1,5 +1,6 @@
 """--team-api --remote (docs/remote-seam.md §1, checks 8e/8f): only the enabled projects, nothing that names a folder, a Mac or
 another project, a closed list of post actions, and a state that is equal on two calls of a quiet team"""
+import json
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, unittest
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
@@ -159,6 +160,15 @@ class PostFields(unittest.TestCase):
         seam.guarded(self.f, "a", {"project": "p", "rid": "r"}, self.run_, now=1000)
         seam.guarded(self.f, "a", {"project": "p", "rid": "r"}, self.run_, now=1000 + 24 * 3600 + 1)
         self.assertEqual(self.runs, 2)
+
+    def test_rid_store_is_capped_and_drops_the_oldest(self):
+        for i in range(seam.RID_MAX + 5):
+            seam.guarded(self.f, "a", {"project": "p", "rid": "r%d" % i}, self.run_, now=1000 + i)
+        with open(os.path.join(self.f, ".hivemux", "remote-rid.json")) as fh:
+            kept = json.load(fh)
+        self.assertEqual(len(kept), seam.RID_MAX)
+        self.assertNotIn("r0", kept)
+        self.assertIn("r%d" % (seam.RID_MAX + 4), kept)
 
     def test_no_rid_acts_every_time_and_a_long_rid_is_cut(self):
         self.post(index=1); self.post(index=1)

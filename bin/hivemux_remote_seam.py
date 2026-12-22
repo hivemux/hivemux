@@ -102,6 +102,7 @@ def clean_answer(out, folder=""):
     return res
 
 
+RID_MAX = 500
 RID_KEEP = 24 * 3600
 _NOISE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
@@ -155,6 +156,8 @@ def guarded(folder, action, req, run, now=None):
         if res is None:
             res = run()
             if rid:
+                for old in sorted(kept, key=lambda k: kept[k].get("at", 0))[:max(0, len(kept) + 1 - RID_MAX)]:
+                    del kept[old]                 # cap: drop the oldest
                 kept[rid] = {"at": now, "key": [action, project], "h": h, "result": res}
                 try:
                     with open(path + ".tmp", "w", encoding="utf-8") as f:
