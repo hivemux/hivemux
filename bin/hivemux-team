@@ -789,23 +789,32 @@ def _team_folder_of(cwd):
     return find_team(os.path.dirname(common)) if r.returncode == 0 and common else None
 
 
-def _caller_session():
-    """The session of whoever runs this: its own pane (TMUX_PANE), else the team of its folder. Never the tmux client's current
-    session: that is whatever team the person is looking at / 부른 쪽의 세션. tmux 클라이언트의 현재 세션이 아니다"""
+def _caller_team():
+    """(session by its pane, session by its folder): each "" when not known / (칸으로 아는 세션, 폴더로 아는 세션)"""
+    by_pane = ""
     pane = os.environ.get("TMUX_PANE")
     if pane:
-        name = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
-        if name:
-            return name
-    folder = _team_folder_of(os.getcwd())
+        by_pane = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
+    by_dir, folder = "", _team_folder_of(os.getcwd())
     if folder:
         real = os.path.realpath(folder)
-        return next((n for n, f in sorted(folders().items()) if f and os.path.realpath(f) == real), "")
-    return ""
+        by_dir = next((n for n, f in sorted(folders().items()) if f and os.path.realpath(f) == real), "")
+    return by_pane, by_dir
+
+
+def _caller_session():
+    """The session of whoever runs this: its own pane (TMUX_PANE), else the team of its folder. Never the tmux client's current
+    session: that is whatever team the person is looking at. A pane and a folder that name two teams: refused / 부른 쪽의 세션"""
+    by_pane, by_dir = _caller_team()
+    if by_pane and by_dir and by_pane != by_dir:
+        die(tr(f"이 칸은 팀 {by_pane} 인데 폴더는 팀 {by_dir} 입니다. -s <세션> 으로 어느 팀인지 정하세요",
+               f"This pane is in team {by_pane} but the folder is team {by_dir}: name the team with -s <session>"))
+    return by_pane or by_dir
 
 
 def project(session):
     """(session, folder) of the project: the tmux session and its folder / 프로젝트의 tmux 세션과 폴더"""
+    explicit = bool(session)
     if not session:
         session = _caller_session()
     if not session:
@@ -814,6 +823,14 @@ def project(session):
     folder = folder_of(session)
     if not folder:
         die(tr(f"프로젝트가 없습니다: {session}", f"No such project: {session}"))
+    if explicit:
+        own = _caller_team()
+        if (own[0] or own[1]) and session not in own:     # an explicit -s to another team is allowed, and logged
+            try:
+                with open(os.path.join(team_dir(folder), "cross-team.log"), "a") as f:
+                    f.write(f"{time.strftime('%F %T')} {' '.join(own)!r} -> {session} {' '.join(sys.argv[1:4])}\n")
+            except OSError:
+                pass
     return session, folder
 
 
