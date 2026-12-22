@@ -2984,6 +2984,15 @@ def role_of(pane):
     return (session, folder, team, role) if role else None
 
 
+def log_prompt(folder, rid, via, text):
+    """What the user typed, whole, into records.sqlite (hivemux_records.add_prompt); never lets a failure reach the caller
+    사용자가 친 말을 통째로 기록한다. 실패가 부른 쪽으로 번지지 않게"""
+    try:
+        hivemux_records.add_prompt(os.path.join(team_dir(folder), "notes"), rid, via, text)
+    except Exception:
+        pass
+
+
 def diet_log(folder, rid, how, before, after):
     hivemux_logs.log(os.path.join(team_dir(folder), "diet.log"), f"{int(time.time())}\t{rid}\t{how}\t{before}\t{after}")
 
@@ -4521,6 +4530,7 @@ def reply_ask(session, rid, text):
                    f"{label(who) if who else '?'}: not running or has text in its prompt; not sent"))
         it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
         _replies_put(folder, d)
+    log_prompt(folder, who["id"] if who else "", "ask", text)
     type_in(pane, ai(f"[reply {rid}] 사용자가 내 질문의 답에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Answers tab: ") + " ".join(text.split()))
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
@@ -4828,6 +4838,9 @@ def on_prompt(pane, text=""):
             hivemux_inbox.Inbox(found[1]).ack(found[3]["id"], text)      # its turn began: the message is delivered / 턴이 시작됐다: 전달됨
     if was_typed(pane, text) or NOT_USER_RE.match(PASTED_RE.sub("", text)):
         return
+    found = role_of(pane)
+    if found:
+        log_prompt(found[1], found[3]["id"], "prompt", text)
     if role_of(pane):
         said = " ".join(PASTED_RE.sub("", text).split())
         if said:
@@ -4924,6 +4937,7 @@ def question_answer(session, answers):
             i = find_question(secs, int(a.get("index", -1)), str(a.get("head", "")), str(a.get("id", "")), team)
             who = asker(team, lines[i]) or lead if i is not None else None
             if text and who:
+                log_prompt(folder, who["id"], "page", str(a.get("text", "")).strip())
                 groups.setdefault(who["id"], (who, {}))[1][i] = text
         if not groups:
             die(tr("보낼 답이 없습니다 (이미 답했거나 바뀌었습니다)", "No answers to send (answered or changed)"))
@@ -6614,6 +6628,8 @@ def main(argv):
     elif cmd == "typed" and len(args) == 2:
         mark_typed(*args)        # bin/hivemux-account, before it types into a pane / 칸에 치기 전에
     elif cmd == "prompted" and len(args) in (1, 2):
+        if len(args) == 2 and args[1] == "-":      # the whole prompt on stdin / 프롬프트 전체는 stdin 으로
+            args[1] = sys.stdin.read()
         on_prompt(*args)
     elif cmd == "seen" and len(args) in (1, 2):
         on_seen(*args)

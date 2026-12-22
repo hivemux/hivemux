@@ -29,6 +29,7 @@ def connect(notes):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY, role TEXT NOT NULL, at TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS records_role ON records(role, id);
+    CREATE TABLE IF NOT EXISTS prompts(id INTEGER PRIMARY KEY, at TEXT NOT NULL, role TEXT NOT NULL, via TEXT NOT NULL, body TEXT NOT NULL);
     CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(title, body, content='records', content_rowid='id', tokenize='unicode61');
     CREATE TRIGGER IF NOT EXISTS records_ai AFTER INSERT ON records BEGIN
       INSERT INTO records_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END;
@@ -49,6 +50,21 @@ def add(notes, role, title, body, at=None):
     c.close()
     backup(notes)
     return cur.lastrowid
+
+
+def add_prompt(notes, role, via, body, at=None):
+    """Everything the user typed, whole (no cut, any language): append only, never pruned or rewritten.
+    via: prompt (a role's window), ask (answers-tab follow-up), page (team-page answer)
+    사용자가 친 모든 말을 통째로 덧붙이기만 한다 (자르지 않고, 지우지 않는다)"""
+    if not str(body or "").strip():
+        return 0
+    c = connect(notes)
+    try:
+        with c:
+            cur = c.execute("INSERT INTO prompts(at, role, via, body) VALUES (?,?,?,?)", (at or now(), role or "", via, str(body)))
+        return cur.lastrowid
+    finally:
+        c.close()
 
 
 def _query(q):
