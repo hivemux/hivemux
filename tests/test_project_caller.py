@@ -20,6 +20,8 @@ class Caller(unittest.TestCase):
         os.makedirs(self.none)
         self.saved = (team.tmux, team.folders, team.folder_of, os.getcwd(), os.environ.pop("TMUX_PANE", None))
         def fake(*a):
+            if a == ("display", "-p", "#{pid}"):
+                return "111\n"
             if a[:2] == ("display", "-p") and "-t" not in a:
                 return "B\n"            # the client is looking at team B
             if a[:3] == ("display", "-p", "-t"):
@@ -41,9 +43,18 @@ class Caller(unittest.TestCase):
 
     def test_a_pane_gives_its_own_session(self):
         os.chdir(self.none)
-        os.environ["TMUX_PANE"] = "%a"
+        os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,111,0")
         try:
             self.assertEqual(team.project(None)[0], "A")
+        finally:
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+
+    def test_a_pane_name_without_tmux_is_no_pane(self):
+        os.chdir(self.none)
+        os.environ["TMUX_PANE"] = "%a"
+        try:
+            with self.assertRaises(SystemExit):
+                team.project(None)                             # TMUX unset: the pane id is not trusted
         finally:
             del os.environ["TMUX_PANE"]
 
@@ -84,12 +95,12 @@ class Caller(unittest.TestCase):
 
     def test_pane_and_folder_of_two_teams_is_refused_with_both_names(self):
         os.chdir(self.b)
-        os.environ["TMUX_PANE"] = "%a"
+        os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,111,0")
         try:
             with self.assertRaises(SystemExit):
                 team.project(None)
         finally:
-            del os.environ["TMUX_PANE"]
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
 
     def test_explicit_s_to_another_team_is_allowed_and_logged(self):
         os.chdir(self.a)
@@ -98,6 +109,38 @@ class Caller(unittest.TestCase):
         self.assertEqual(team.project("A"), ("A", self.a))
         self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "cross-team.log")))
 
+
+    def two_on_one_folder(self, marked):
+        """a plain session "0" sorting first and team session "proj", both at folder a; marked = sessions whose panes carry the team dir"""
+        tdir = team.team_dir(self.a)
+        def fake(*a):
+            if a == ("display", "-p", "#{pid}"):
+                return "111\n"
+            if a[:3] == ("display", "-p", "-t"):
+                return {"%p": "proj\n"}.get(a[3], "")
+            if a[:2] == ("list-panes", "-a"):
+                return "".join(f"{n}\t{tdir}\n" for n in marked) + "0\t\n"
+            return ""
+        team.tmux = fake
+        team.folders = lambda: {"0": self.a, "proj": self.a}
+        team.folder_of = lambda s: self.a
+
+    def test_a_plain_session_at_the_team_folder_does_not_hide_the_team(self):
+        self.two_on_one_folder(["proj"])
+        os.chdir(self.a)
+        self.assertEqual(team.project(None)[0], "proj")          # no pane: the one with role panes
+        os.environ.update(TMUX_PANE="%p", TMUX="/tmp/s,111,0")
+        try:
+            self.assertEqual(team.project(None)[0], "proj")      # a role pane: no false refusal
+        finally:
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+
+    def test_two_team_sessions_or_none_on_one_folder_is_refused(self):
+        os.chdir(self.a)
+        for marked in (["0", "proj"], []):
+            self.two_on_one_folder(marked)
+            with self.assertRaises(SystemExit):
+                team.project(None)
 
 class Lint(unittest.TestCase):
     def test_no_tmux_display_or_show_without_a_target_for_identity(self):
@@ -119,6 +162,7 @@ class Lint(unittest.TestCase):
                     if re.search(r"session_name|@hivemux-(role|folder|teamdir)|pane_id|window_id", l):
                         bad.append(f"{os.path.basename(f)}:{i + 1}")
         self.assertEqual(bad, [])
+
 
 
 if __name__ == "__main__":
