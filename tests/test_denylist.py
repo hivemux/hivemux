@@ -18,7 +18,7 @@ class Deny(unittest.TestCase):
     def ask(self, tool, **ti):
         r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": tool, "tool_input": ti, "cwd": os.path.join(self.d, ".hivemux", "sub")}),
                            capture_output=True, text=True, env=ENV, timeout=30)
-        return json.loads(r.stdout.strip().splitlines()[0]).get("hookSpecificOutput") if r.stdout.strip() else None
+        return next((j["hookSpecificOutput"] for j in map(json.loads, r.stdout.strip().splitlines()) if "hookSpecificOutput" in j), None)
 
     def test_a_matching_command_is_refused_with_the_reason(self):
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "force pushes lose work; ask the lead"\n"\\\\.env$" = "secrets stay out of edits"\n')
