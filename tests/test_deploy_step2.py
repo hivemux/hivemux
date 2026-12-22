@@ -119,6 +119,16 @@ class Step2(unittest.TestCase):
         team.deploy_follow_base(self.d)
         self.assertEqual(got, [("dev", head[:7], head)])
 
+    def test_k1b_the_first_ship_on_a_lane_not_seen_yet_starts_the_follow(self):
+        head = self.commit("Fix: six")
+        team.deploy_record(self.d, "dev", head[:7], "merge", "done", commit=head, now=100)      # what the queue records at its ship
+        saved = team.deploy_follow_start
+        got = []
+        team.deploy_follow_start = lambda folder, lane, rel, sha, cmd="": got.append((lane, rel)) or "w"
+        self.addCleanup(setattr, team, "deploy_follow_start", saved)
+        team.deploy_follow_base(self.d)
+        self.assertEqual(got, [("dev", head[:7])])
+
     def test_m12_deploy_follow_flag_starts_the_follow_with_that_command(self):
         got = []
         keep = (team.deploy_follow_start, team.project)
