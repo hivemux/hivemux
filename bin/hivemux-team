@@ -776,12 +776,41 @@ def templates():
     return out
 
 
+def _team_folder_of(cwd):
+    """The team folder of cwd: the folder above it with a team, or, in a git worktree, the one of its main checkout"""
+    d = find_team(cwd)
+    if d:
+        return d
+    try:
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=5)
+        common = r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return find_team(os.path.dirname(common)) if r.returncode == 0 and common else None
+
+
+def _caller_session():
+    """The session of whoever runs this: its own pane (TMUX_PANE), else the team of its folder. Never the tmux client's current
+    session: that is whatever team the person is looking at / 부른 쪽의 세션. tmux 클라이언트의 현재 세션이 아니다"""
+    pane = os.environ.get("TMUX_PANE")
+    if pane:
+        name = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
+        if name:
+            return name
+    folder = _team_folder_of(os.getcwd())
+    if folder:
+        real = os.path.realpath(folder)
+        return next((n for n, f in sorted(folders().items()) if f and os.path.realpath(f) == real), "")
+    return ""
+
+
 def project(session):
     """(session, folder) of the project: the tmux session and its folder / 프로젝트의 tmux 세션과 폴더"""
     if not session:
-        session = os.environ.get("TMUX") and tmux("display", "-p", "#{session_name}").strip()
+        session = _caller_session()
     if not session:
-        die(tr("프로젝트를 정하세요: -s <세션> (tmux 안에서는 지금 세션)", "Name the project: -s <session> (inside tmux: the current one)"))
+        die(tr("프로젝트를 정하세요: -s <세션> (이 칸이나 팀 폴더 안에서 실행하면 알아냅니다)",
+               "Name the project: -s <session> (it is found from this pane, or from a team folder)"))
     folder = folder_of(session)
     if not folder:
         die(tr(f"프로젝트가 없습니다: {session}", f"No such project: {session}"))
