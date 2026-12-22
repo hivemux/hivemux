@@ -8,6 +8,8 @@
   hivemux worktree add <name> [--base REF] [--no-share] [folder]   make a worktree in the one place worktrees live (below) and register who made it;
                                               node_modules links to an install with the same lockfile, and a clean finished folder of the project
                                               is reused, unless --no-share. done keeps a clean folder for the next add (3 per project, 14 days)
+  hivemux worktree keep <path> --until YYYY-MM-DD [--reason T] [--off]   keep a worktree on purpose (owner = this pane's role, at most 30 days, run again to renew):
+                                              status shows "kept" instead of ownerless/stale until then; --off by the owner or lead
   hivemux worktree status [--json]  every project's worktrees and Claude scratch folders in one view: size, age, owner, and
                                     the ones that are strays (outside the place; legacy: a team's old .hivemux/worktrees), ownerless, stale or gone ("zombies")
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
@@ -365,6 +367,8 @@ ROOTS = [r for r in (ROOT, OLD_ROOT) if r]
 def in_place(path):
     p = os.path.realpath(path)
     return any(p.startswith(os.path.realpath(r) + os.sep) for r in ROOTS)
+KEEPFILE = os.path.join(DATA, "worktree-keep.tsv")   # path \t role \t until epoch \t reason \t epoch: kept on purpose / 일부러 두는 것
+KEEP_MAX_DAYS = 30
 REGISTRY = os.path.join(DATA, "worktrees.tsv")      # path \t pane \t role \t epoch: who made it / 누가 만들었나
 STALE_DAYS, OWNERLESS_DAYS = 14, 7
 
@@ -403,6 +407,34 @@ def registry():
     except (OSError, ValueError):
         pass
     return out
+
+
+def keep_read():
+    """{realpath: {role, until, reason}} of the worktrees kept on purpose, expired ones too / 일부러 두는 워크트리"""
+    out = {}
+    try:
+        for l in open(KEEPFILE, encoding="utf-8"):
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 3 and f[2].isdigit():
+                out[os.path.realpath(f[0])] = {"role": f[1], "until": int(f[2]), "reason": f[3] if len(f) > 3 else ""}
+    except OSError:
+        pass
+    return out
+
+
+def keep_write(d):
+    os.makedirs(DATA, exist_ok=True)
+    tmp = KEEPFILE + f".{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for p, k in sorted(d.items()):
+            f.write(f"{p}\t{k['role']}\t{k['until']}\t{k['reason'].replace(chr(9), ' ').replace(chr(10), ' ')}\t{int(time.time())}\n")
+    os.replace(tmp, KEEPFILE)
+
+
+def kept_now(path, keeps=None):
+    """The keep record while it has not run out, else None / 기한이 남은 보관 기록"""
+    k = (keeps if keeps is not None else keep_read()).get(os.path.realpath(path))
+    return k if k and k["until"] > time.time() else None
 
 
 def live_panes():
@@ -457,6 +489,9 @@ def zombie_flags(path, st, reg, panes, missing):
         flags.append("legacy" if "/.hivemux/worktrees/" in path else "stray")
     if st["branch"].startswith("team/"):
         return flags                                # a team role's own: the team keeps it / 팀 역할의 것은 팀이 둔다
+    if kept_now(path):
+        flags.append("kept")                        # someone keeps it on purpose until a date / 기한까지 일부러 둔다
+        return flags
     mine = reg.get(os.path.realpath(path))
     in_use = any("something is running" in w or "무언가 돌고" in w for w in st["why"])
     if not in_use:
@@ -561,6 +596,9 @@ def print_status(rows, scr, js):
         print(f"\n{proj}  {len(rs)}{tr('개', '')}  {sum(r['size'] for r in rs):.1f}G")
         for r in rs:
             fl = ",".join(r["flags"]) or "ok"
+            k = kept_now(r["path"]) if "kept" in r["flags"] else None
+            if k:
+                fl = tr(f"보관 {time.strftime('%m-%d', time.localtime(k['until']))} {k['role']}", f"kept until {time.strftime('%m-%d', time.localtime(k['until']))} by {k['role']}")
             print(f"  {r['size']:5.1f}G {r['days']:4d}d {fl:18} {r['branch'][:26]:26} {r['path']}")
     tot = sum(r["size"] for r in scr)
     old = [r for r in scr if r["old"]]
@@ -779,6 +817,66 @@ def cmd_add(args):
     return 0
 
 
+def cmd_keep(args):
+    path, until, reason, off, i = "", "", "", False, 0
+    while i < len(args):
+        if args[i] == "--until" and i + 1 < len(args):
+            until, i = args[i + 1], i + 2
+        elif args[i] == "--reason" and i + 1 < len(args):
+            reason, i = args[i + 1], i + 2
+        elif args[i] == "--off":
+            off, i = True, i + 1
+        elif not path:
+            path, i = args[i], i + 1
+        else:
+            print(tr("사용: hivemux worktree keep <경로> --until YYYY-MM-DD [--reason 글] [--off]", "Usage: hivemux worktree keep <path> --until YYYY-MM-DD [--reason text] [--off]"))
+            return 2
+    if not path or (not off and not until):
+        print(tr("사용: hivemux worktree keep <경로> --until YYYY-MM-DD [--reason 글] [--off]", "Usage: hivemux worktree keep <path> --until YYYY-MM-DD [--reason text] [--off]"))
+        return 2
+    d = os.path.realpath(path)
+    if not os.path.isfile(os.path.join(d, ".git")):
+        print(tr("워크트리가 아닙니다", "Not a worktree"))
+        return 1
+    role = role_of_pane()
+    if not role:
+        print(tr("누가 두는지 알 수 없어 하지 않습니다: 팀 역할의 칸에서 부르십시오", "Not done, the owner is unknown: run it from a team role's pane"))
+        return 1
+    keeps = keep_read()
+    if off:
+        k = keeps.get(d)
+        if not k:
+            print(tr("보관 기록이 없습니다", "It is not kept"))
+            return 1
+        if role not in (k["role"], "lead"):
+            print(tr(f"{k['role']} 또는 lead 만 풀 수 있습니다", f"Only {k['role']} or lead can unkeep it"))
+            return 1
+        del keeps[d]
+        keep_write(keeps)
+        print(tr("보관을 풀었습니다: ", "Unkept: ") + d)
+        return 0
+    try:
+        import datetime
+        end = int(datetime.datetime.combine(datetime.date.fromisoformat(until), datetime.time(23, 59, 59)).timestamp())
+    except ValueError:
+        print(tr("날짜는 YYYY-MM-DD", "Give the date as YYYY-MM-DD"))
+        return 2
+    if end < time.time():
+        print(tr("지난 날짜입니다", "That date has passed"))
+        return 2
+    if end > time.time() + KEEP_MAX_DAYS * 86400 + 86400:
+        print(tr(f"최대 {KEEP_MAX_DAYS}일입니다. 더 두려면 기한 전에 다시 부르십시오", f"At most {KEEP_MAX_DAYS} days; run it again before then to renew"))
+        return 2
+    old = keeps.get(d)
+    if old and old["until"] > time.time() and role not in (old["role"], "lead"):
+        print(tr(f"{old['role']} 가 두는 것입니다", f"Already kept by {old['role']}"))
+        return 1
+    keeps[d] = {"role": old["role"] if old and role == "lead" else role, "until": end, "reason": reason}
+    keep_write(keeps)
+    print(tr(f"{until} 까지 둡니다 ({keeps[d]['role']}): ", f"Kept until {until} ({keeps[d]['role']}): ") + d)
+    return 0
+
+
 def cmd_adopt(args):
     moved = 0
     for main in ([main_repo(project_folder(args[0]))] if args else known_repos()):
@@ -901,6 +999,8 @@ def main(argv):
         return cmd_add(args)
     if cmd == "adopt":
         return cmd_adopt(args)
+    if cmd == "keep":
+        return cmd_keep(args)
     if cmd == "noindex":
         return cmd_noindex(args)
     if cmd == "noindex-work":
@@ -970,7 +1070,7 @@ def main(argv):
         if cmd == "sweep":
             freed = 0.0
             for r in rows:
-                if r["safe"] and "/.hivemux/worktrees/" not in r["path"] and not r["branch"].startswith("team/"):
+                if r["safe"] and "/.hivemux/worktrees/" not in r["path"] and not r["branch"].startswith("team/") and not kept_now(r["path"]):
                     ok, what = remove(r["path"])
                     if ok:
                         freed += r["size"]
