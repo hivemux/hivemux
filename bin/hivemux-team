@@ -851,6 +851,23 @@ def project(session):
     return session, folder
 
 
+def _foreign_caller(session):
+    """The caller's own team when an explicit -s names another one, else "" (no -s, the same team, or a caller with no team) /
+    -s 가 다른 팀을 가리키면 부른 쪽의 팀 이름"""
+    if not session:
+        return ""
+    own = _caller_team()
+    return (own[0] or own[1]) if (own[0] or own[1]) and session not in own else ""
+
+
+def refuse_foreign(session, what):
+    """State of another team is written by that team only: an explicit -s to it may send a message, nothing more / 다른 팀의 상태는 그 팀만 쓴다"""
+    mine = _foreign_caller(session)
+    if mine:
+        die(tr(f"{what}: 팀 {mine} 에서 팀 {session} 의 상태를 쓸 수 없습니다 (메시지 send 만 됩니다)",
+               f"{what}: team {mine} cannot write the state of team {session} (only send a message)"))
+
+
 FOLDER_FMT = "\t".join(["#{session_name}", "#{@hivemux-folder}", "#{session_path}", "#{window_index}", "#{pane_index}", "#{pane_title}",
                          "#{@hivemux-role}", "#{@claude_cwd}", "#{pane_current_path}"])
 
@@ -2913,6 +2930,7 @@ def guard(pane, data):
 def queue_bypass(session, reason):
     """The lead lifts the merge gate for a few minutes; recorded, and shown on the board / 리드가 합치기 관문을 몇 분 푼다. 기록하고 상황판에 보인다"""
     import hivemux_guard
+    refuse_foreign(session, "queue bypass")
     session, folder = project(session)
     team = load(team_dir(folder))
     pane = _my_pane()
@@ -4249,6 +4267,7 @@ def reply_cmd(session, args):
     clean = reply_text
     if (to and len(text) != 1) or (not to and len(text) != 2) or not all(clean(t) for t in text):
         die(tr("쓰는 법: reply <물은 것> <답>  또는  reply --to <id> <답>", "Usage: reply <what was asked> <the answer>  or  reply --to <id> <the answer>"))
+    refuse_foreign(session, "reply")
     session, folder = project(session)
     team = load(team_dir(folder))
     pane = _my_pane()
@@ -4649,6 +4668,7 @@ def ask_cmd(session, args):
 
 def deploy_cmd(session, args):
     """hivemux team deploy <lane> <release> [<stage> [state]] [flags]"""
+    refuse_foreign(session, "deploy")
     if args[:1] == ["close"]:           # deploy close <lane> <release> --reason superseded|verified|dropped|'<text>' (again: changes the reason)
         rest, reason, i = [], "", 1
         while i < len(args):
@@ -5329,6 +5349,8 @@ def watch_cmd(session, pane, args, rid=""):
     if found and session and found[0] != session:
         found = None                                     # -s names another team than this pane's: that team's watches
     folder = found[1] if found else project(session)[1]
+    if sub in ("add", "stop"):
+        refuse_foreign(session, "watch " + sub)
     if sub == "add" and len(args) >= 2:
         o, i = {}, 2
         while i < len(args):
@@ -5522,10 +5544,11 @@ def tell_cmd(session, args):
         text = sys.stdin.read()
     pane = _my_pane()
     found = role_of(pane) if pane else None
+    other = _foreign_caller(session)                    # -s names another team: the sender is "<our team>/<role>", never a bare role of theirs
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
         die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
-    mid, got = send_msg(session, to, text, frm or (found[3]["id"] if found else "user"), kind, at if kind == "action" else 0)
+    mid, got = send_msg(session, to, text, frm or ((f"{other}/" if other else "") + found[3]["id"] if found else "user"), kind, at if kind == "action" else 0)
     if at and kind == "action":
         print(tr(f"{time.strftime('%H:%M', time.localtime(at))} 까지 붙들어 둡니다", f"held until {time.strftime('%H:%M', time.localtime(at))}"), f"[m{mid}]")
         return
@@ -5601,6 +5624,7 @@ def queue_cmd(session, args):
         msg = o.get("message")
         if len(rest) != 1 or not msg:
             die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R]")
+        refuse_foreign(session, "queue submit")
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
@@ -5653,12 +5677,14 @@ def queue_cmd(session, args):
             os.replace(path + ".tmp", path)
         print(tr("줄 설정: ", "Queue: ") + (f"batch {qc.get('batch', 0)}, every {qc.get('every', 0)} min" if qc.get("batch") else "batching off"))
     elif sub == "on":
+        refuse_foreign(session, "queue on")
         q, sess, folder = queue_of(session)
         team = load(team_dir(folder))
         lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])
         watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"], only=sess)
         print(tr("줄 감시를 켰습니다 (2분마다)", "Queue watch on (every 2 minutes)"))
     elif sub == "off":
+        refuse_foreign(session, "queue off")
         q, sess, folder = queue_of(session)
         if not watch_stop(folder, "queue", "stopped by user"):
             die(tr("줄 감시가 켜져 있지 않습니다", "No queue watch is on for this team"))
@@ -6067,6 +6093,15 @@ def _watch_lane(box, folder, path, now):
         box["err"] = e
 
 
+def _watch_serial(folder):
+    """team.toml [watch] serial: watches never run at the same time (two heavy checks fighting for the machine) / 감시를 한 번에 하나씩"""
+    try:
+        with open(os.path.join(team_dir(folder), "team.toml"), encoding="utf-8") as f:
+            return bool((toml_loads(f.read()).get("watch") or {}).get("serial"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def watch_loop(folder):
     """The runner: every 20 seconds, the watches that are due; ends when none is on / 실행기: 20초마다 때가 된 감시. 켜진 것이 없으면 끝"""
     d = watch_dir(folder)
@@ -6104,7 +6139,8 @@ def watch_loop(folder):
                 else:
                     cur = _watch_read(path)
                     if cur and cur.get("on") and now >= cur.get("due", 0) and not (isinstance(cur.get("until"), int) and now > cur["until"]):
-                        if started:     # watches overdue together start one a tick, not all at once
+                        if started or (any(t.is_alive() for t, _ in lanes.values()) and _watch_serial(folder)):
+                            # [watch] serial = true in team.toml: one run at a time, a long one holds the others (default: each in its own lane)
                             on += 1
                             continue
                         started = True

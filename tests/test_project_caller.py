@@ -110,6 +110,32 @@ class Caller(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "cross-team.log")))
 
 
+    def test_state_writes_to_another_team_are_refused_and_a_send_carries_the_team(self):
+        os.chdir(self.a)
+        team.refuse_foreign("A", "x"); team.refuse_foreign(None, "x")           # own team, or no -s: fine
+        for call in (lambda: team.queue_bypass("B", "why"), lambda: team.reply_cmd("B", ["--to", "m1", "ok"]),
+                     lambda: team.queue_cmd("B", ["submit", "t", "-m", "Fix: x", "--role", "dev"]),
+                     lambda: team.queue_cmd("B", ["on"]), lambda: team.queue_cmd("B", ["off"]),
+                     lambda: team.deploy_cmd("B", ["close", "l", "r", "--reason", "dropped"]),
+                     lambda: team.watch_cmd("B", "", ["add", "w", "--run", "true"]),
+                     lambda: team.watch_cmd("B", "", ["stop", "w"])):
+            with self.assertRaises(SystemExit):
+                call()
+        self.assertFalse(os.path.exists(os.path.join(self.b, ".hivemux", "queue")))
+        sent = []
+        saved = team.send_msg, team.role_of, team._my_pane
+        team.send_msg = lambda session, to, text, frm="", kind="action", at=0: sent.append(frm) or ("1", False)
+        team.role_of = lambda pane: ("A", self.a, None, {"id": "dev"})
+        team._my_pane = lambda: "%a"
+        try:
+            import io, contextlib
+            with contextlib.redirect_stdout(io.StringIO()):
+                team.tell_cmd("B", ["planner", "hi"])
+                team.tell_cmd("A", ["planner", "hi"])
+        finally:
+            team.send_msg, team.role_of, team._my_pane = saved
+        self.assertEqual(sent, ["A/dev", "dev"])
+
     def test_my_pane_is_empty_when_the_pane_id_is_from_another_server(self):
         os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,999,0")      # live server is 111
         try:

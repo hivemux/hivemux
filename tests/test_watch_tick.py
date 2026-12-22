@@ -121,10 +121,12 @@ class NoSession(unittest.TestCase):
 
     def test_m3_watches_due_together_start_one_a_tick_and_do_not_overlap(self):
         folder = tempfile.mkdtemp()
+        os.makedirs(os.path.join(folder, ".hivemux"))
+        open(os.path.join(folder, ".hivemux", "team.toml"), "w").write("[watch]\nserial = true\n")
         wd = team.watch_dir(folder)
         os.makedirs(wd)
         for name in ("a", "b"):
-            run = f"date +%s > {folder}/{name}.s; sleep 2; date +%s > {folder}/{name}.e"
+            run = f"date +%s > {folder}/{name}.s; sleep 5; date +%s > {folder}/{name}.e"
             team._watch_write(os.path.join(wd, name + ".json"), {"name": name, "role": "dev", "cwd": folder, "run": run, "every": 9999,
                                                                  "on": True, "due": 0, "until": "pass"})
         saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls", "time_scale", "runner_reload")}
@@ -135,7 +137,7 @@ class NoSession(unittest.TestCase):
         th = threading.Thread(target=team.watch_loop, args=(folder,), daemon=True)
         th.start()
         try:
-            end = time.time() + 12
+            end = time.time() + 30
             while time.time() < end and not all(os.path.exists(f"{folder}/{n}.e") for n in "ab"):
                 time.sleep(0.2)
             t = {k: int(open(f"{folder}/{k}").read()) for k in ("a.s", "a.e", "b.s", "b.e")}
