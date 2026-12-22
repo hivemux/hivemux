@@ -79,7 +79,8 @@ class WaitsNoGuess(unittest.TestCase):
             self.assertEqual(hw.fyi_due(hw.waits(d, 1000, {}), self.ROLES, "s", panes), [], line)
 
     def test_unknown_name_tells_the_writer_once_not_the_lead(self):
-        d = self.notes("Waiting: ghost — a thing (since 01:00)\n")
+        at = time.strftime("%H:%M", time.localtime(time.time() - 3600))      # not a fixed clock time: 01:00 is in the future before 01:00
+        d = self.notes(f"Waiting: ghost — a thing (since {at})\n")
         panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
         out, told = hw.due(d, self.ROLES, "s", panes, {}, time.time())
         self.assertEqual([p for p, _ in out], ["%2"])
