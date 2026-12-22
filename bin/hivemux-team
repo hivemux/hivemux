@@ -3389,9 +3389,9 @@ def queue_on(folder):
 
 
 def queue_submitted(folder, rid, since):
-    """Has the role put a piece in the queue (waiting, or already taken) since `since`? / 역할이 줄에 낸 것이 있나"""
+    """Has the role put a piece in the queue (waiting, taken, or sent back) since `since`? / 역할이 줄에 낸 것이 있나"""
     q = os.path.join(folder, ".hivemux", "queue")
-    for d in (q, os.path.join(q, "done")):
+    for d in (q, os.path.join(q, "done"), os.path.join(q, "rejected"), os.path.join(q, "rejected", "closed")):
         try:
             for n in os.listdir(d):
                 if n.startswith(rid + "__") and n.endswith(".msg") and os.path.getmtime(os.path.join(d, n)) >= since - 5:
