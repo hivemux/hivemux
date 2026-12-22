@@ -49,5 +49,29 @@ class WaitsLenient(unittest.TestCase):
         self.assertEqual(out, [])
 
 
+class FyiDelivered(unittest.TestCase):
+    ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
+
+    def test_fyi_of_a_waiter_goes_out_when_the_receiver_rests(self):
+        found = [("dev", "lead", "the review", 1)]
+        rest = {"lead": ("%1", "idle", 0, "")}
+        self.assertEqual(hw.fyi_due(found, self.ROLES, "p", rest), [("lead", "dev")])
+        self.assertEqual(hw.fyi_due(found, self.ROLES, "p", {"lead": ("%1", "working", 0, "")}), [])
+        self.assertEqual(hw.fyi_due(found, self.ROLES, "p", {"lead": ("%1", "idle", 0, "busy")}), [])
+
+    def test_promote_turns_only_the_waiters_undelivered_fyi_into_actions(self):
+        spec = importlib.util.spec_from_file_location("hivemux_inbox", os.path.join(ROOT, "bin", "hivemux_inbox.py"))
+        hi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hi)
+        with tempfile.TemporaryDirectory() as d:
+            ib = hi.Inbox(d)
+            a = ib.send("lead", "dev", "note", "fyi")
+            b = ib.send("lead", "qa", "other", "fyi")
+            self.assertEqual(ib.promote_fyi("lead", "dev"), [a])
+            self.assertEqual([m["id"] for m in ib.waiting("lead")], [a])
+            self.assertEqual([m["id"] for m in ib.waiting("lead", "fyi")], [b])
+            self.assertEqual(ib.promote_fyi("lead", "dev"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

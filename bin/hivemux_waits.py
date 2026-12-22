@@ -58,6 +58,18 @@ def target(who, roles, session):
     return next((r for r in roles if r["lead"]), None)
 
 
+def fyi_due(found, roles, session, panes):
+    """[(receiver id, waiter id)]: a waiter with a Waiting line on a receiver that rests; the waiter's fyi to it is then delivered.
+    panes: {role id: (pane, state, state_at, dieting)}"""
+    out = []
+    for rid, who, _what, _since in found:
+        r = target(who, roles, session)
+        p = panes.get(r["id"]) if r else None
+        if r and r["id"] != rid and p and p[1] in ("idle", "done") and not p[3] and (r["id"], rid) not in out:
+            out.append((r["id"], rid))
+    return out
+
+
 def due(notes_dir, roles, session, panes, told, now):
     """What to say now: ([(pane, text)], told). panes: {role id: (pane, state, state_at, dieting)};
     told: {key: [times, last]}, kept only for waits still written"""

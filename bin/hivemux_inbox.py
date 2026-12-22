@@ -100,6 +100,20 @@ class Inbox:
                 out.append(m)
         return out
 
+    def promote_fyi(self, role, frm):
+        """Undelivered fyi messages from `frm` become actions (delivered, wake the role once). Returns their ids / 안 간 fyi 를 일로 바꾼다"""
+        out = []
+        for m in self.waiting(role, "fyi"):
+            if m["from"] == frm:
+                path = self.path(role, m["id"], "msg")
+                try:
+                    txt = open(path).read()
+                    _write(path, txt.replace("\nkind: fyi\n", "\nkind: action\n", 1))
+                except OSError:
+                    continue
+                out.append(m["id"])
+        return out
+
     def held(self, role):
         """Action messages kept for a later time (send --at) / 나중 시각까지 붙들어 둔 메시지"""
         now = time.time()

@@ -5799,6 +5799,10 @@ def waits_loop(session, folder):
         except (OSError, ValueError):
             told = {}
         try:
+            import hivemux_inbox
+            ib = hivemux_inbox.Inbox(folder)
+            if sum(len(ib.promote_fyi(r, w)) for r, w in hivemux_waits.fyi_due(hivemux_waits.waits(notes, now), roles, session, panes)):
+                inbox_kick(session)      # a waiter's fyi goes out now / 기다리는 쪽의 fyi 를 보낸다
             out, told = hivemux_waits.due(notes, roles, session, panes, told, now)
             for pane, text in out:
                 type_in(pane, text)
