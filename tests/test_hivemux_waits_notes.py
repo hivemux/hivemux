@@ -89,8 +89,9 @@ class WaitsNoGuess(unittest.TestCase):
     def test_l7_loop_is_settled_when_nothing_more_will_ever_be_said(self):
         panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
         now = time.time()
-        for line, rounds in (("Waiting: ghost — a thing (since 01:00)", 1), ("Waiting: dev — me (since 01:00)", 0),
-                             ("Waiting: lead — a thing (since 01:00)", hw.TIMES)):
+        at = time.strftime("%H:%M", time.localtime(now - 3600))      # not a fixed clock time: the test steps hours on, past midnight
+        for line, rounds in ((f"Waiting: ghost — a thing (since {at})", 1), (f"Waiting: dev — me (since {at})", 0),
+                             (f"Waiting: lead — a thing (since {at})", hw.TIMES)):
             d, told = self.notes(line + "\n"), {}
             if rounds:
                 self.assertFalse(hw.settled(hw.waits(d, now, dict(told.get("_seen") or {})), [], self.ROLES, "s", told), line)
@@ -100,7 +101,7 @@ class WaitsNoGuess(unittest.TestCase):
                 told.pop("_undo", None)
             found = hw.waits(d, now, dict(told.get("_seen") or {}))
             self.assertTrue(hw.settled(found, [], self.ROLES, "s", told), line)
-        d, told = self.notes("Waiting: lead — a thing (since 01:00)\n"), {}      # told once of three: not settled
+        d, told = self.notes(f"Waiting: lead — a thing (since {at})\n"), {}      # told once of three: not settled
         _, told = hw.due(d, self.ROLES, "s", panes, told, now)
         self.assertFalse(hw.settled(hw.waits(d, now), [], self.ROLES, "s", told))
 
