@@ -276,7 +276,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 .sheet3 .prompt { flex: 1; min-height: 260px; }
 .sheet3 pre.prompt { max-height: 640px; }
 .sheet3 .grow { flex: 1; }
-@media (max-width: 1100px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -497,7 +497,7 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .qtitle { margin: 0; font-size: 20px; line-height: 1.4; }
 .iacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bq textarea, .rp textarea { min-height: 76px; }
-@media (max-width: 899px) { .tgrid { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .tgrid { grid-template-columns: 1fr; } }
 .bturn { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: inherit; border-color: var(--honey); background: var(--honey-bg); box-shadow: none; }
 .bturn b { flex: 1; font-size: 14px; }
 .bcols { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
@@ -1032,8 +1032,9 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
     for (const g of document.querySelectorAll('.sdgrid')) {
       const d = g.querySelector('.sdetail'); if (!d) continue;
       let it = d; while (it.parentElement !== g) it = it.parentElement;
-      const rest = [...g.children].filter(c => c !== it && c.offsetHeight), below = Math.max(0, ...rest.map(c => c.getBoundingClientRect().bottom));
-      d.classList.toggle('sd-stacked', !!rest.length && it.getBoundingClientRect().top >= below - 2);
+      const rest = [...g.children].filter(c => c !== it && c.offsetHeight);
+      // by where it sits sideways (layout, not scroll: a sticky detail's top moves with scroll, and the page flipped height every second) / 스크롤이 아니라 놓인 자리로
+      d.classList.toggle('sd-stacked', !!rest.length && it.offsetLeft <= Math.min(...rest.map(c => c.offsetLeft)) + 2);
       if (tail === null && it.offsetHeight) tail = Math.max(0, Math.ceil(de.scrollHeight - (g.getBoundingClientRect().bottom + scrollY)));
     }
     de.style.setProperty('--tail', (tail || 0) + 'px'); };

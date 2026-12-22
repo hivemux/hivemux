@@ -856,3 +856,17 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail nav.seg.nav .na
    열려 있는 동안 뒤의 화면은 움직이지 않는다 */
 .hm-dd-pop, .hm-dd-list, .hm-ctx, .hm-fsmenu, .hm-more, .qprev, .qprev .img, .qprev .txt, .modal, .modal .dlg, .ndrawer, .ndrawer .nb, .aipanel, .ailog, [role="dialog"], [role="menu"], [role="listbox"] { overscroll-behavior: contain; }
 html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hidden]), .modal:not([hidden]), .ndrawer:not([hidden]), .aipanel:not([hidden])) { overflow: hidden; }
+
+/* phone: ONE rule for the touch size: every button is at least 44px tall (the look stays: padding grows, not the type). The chart marks keep their drawn size
+   and get the 44px hit area from a transparent border / a ::before / 폰: 버튼은 모두 44px 이상 (한 규칙). 차트 표시는 그림 크기 그대로, 누르는 자리만 44px */
+@media (max-width: 767px) {
+  html.hm-scrolled .hdr .tab { min-height: 44px; }
+  body button:not(.tseg):not(.diet):not(.harrow):not(.tab) { min-height: 44px; }
+  .plot .tseg { height: 44px; margin-top: -7px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box !important; box-shadow: none; }
+  .plot .diet { width: 28px; height: 44px; margin-top: 11px; transform: translateX(-14px); border: 0; background: transparent; }       /* the dot sits under its bar: its hit area never covers a bar's centre / 점은 막대 아래 */
+  .plot .diet::before { content: ""; position: absolute; left: 6px; top: 14px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--panel); border: 3px solid var(--fg); }
+  .shh #rgo, .shh #rstop, .shh #rstart, html body details:is(.hand,.more,[class],:not([class])) > summary { min-height: 44px; }
+  html body details:is(.hand,.more,[class],:not([class])) > summary { display: flex; align-items: center; }
+  .rows .row input[type="checkbox"] { width: 24px; height: 44px; }
+  .plot .tseg { z-index: 1; }
+}

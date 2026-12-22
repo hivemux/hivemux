@@ -153,7 +153,10 @@
     };
     const onScroll = () => {
       const y = window.scrollY, now = small ? y > 4 : y > 28;       // a gap between on and off, so it does not flutter at the edge / 켜짐과 꺼짐 사이 간격: 경계에서 떨지 않게
-      if (now !== small) { small = now; settle = Date.now() + 400; root.classList.toggle('hm-scrolled', small); setTimeout(follow, 420); }
+      if (now !== small) { small = now; settle = Date.now() + 400; root.classList.toggle('hm-scrolled', small); setTimeout(follow, 420);
+        // the spacer follows the header frame by frame while it animates, so the page height never steps (the page end flipped by a few px)
+        // 헤더가 움직이는 동안 빈 칸이 매 프레임 따라간다: 페이지 높이가 계단지지 않는다
+        const tick = () => { follow(); if (Date.now() < settle + 60) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
     };
     addEventListener('scroll', onScroll, { passive: true });
     new ResizeObserver(follow).observe(hdr);
