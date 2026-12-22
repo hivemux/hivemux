@@ -247,6 +247,27 @@ class S3(unittest.TestCase):
         self.assertEqual([w[0] for w in wakes], ["dev"])
         self.assertEqual(len(__import__("re").findall(r"\[m[0-9a-f]+\]", wakes[0][1])), 7)    # all 7 named, not 5
 
+    def test_s_l1_a_renamed_resubmit_or_a_period_closes_the_reject_not_the_newest_other(self):
+        for said in ("Queued: fix-7b.", "Queued: fix-7c (sent again)", "Queued: fix-7."):
+            folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
+            team.inbox_turn_end("s", folder, "dev", transcript(said))
+            self.assertEqual([m["id"] for m in ib.open_items("dev")], [a], said)
+
+    def test_s_l1_reject_notice_is_anchored_and_may_carry_a_for_prefix(self):
+        for body, want in (("queue: fix-7 could not be committed: x", True), ("(for dev9: no such role) queue: fix-7 was rejected, x", True),
+                           ("queue: shipping the batch with fix-7 failed on a file it changed; x", True),
+                           ("queue: build 5 is live: the piece was rejected earlier", False)):
+            self.assertEqual(bool(hi.REJECT_RE.match(body)), want, body)
+        self.assertEqual(hi.QUEUE_TASK.match("(for dev9: no such role) queue: fix-7 was rejected").group(1), "fix-7")
+
+    def test_s_l2_woken_count_is_kept_under_concurrent_marks(self):
+        import threading
+        folder = tempfile.mkdtemp()
+        ib = hi.Inbox(folder)
+        ts = [threading.Thread(target=ib.mark_woken, args=("dev", "abc123abc")) for _ in range(6)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(ib.woken_n("dev", "abc123abc"), 6)
+
     def test_queue_reject_is_followed_and_closed_by_its_task_but_other_queue_notes_are_not(self):
         folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
         c = ib.send("dev", "queue", "queue: build 123 is live: x")

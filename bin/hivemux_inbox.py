@@ -11,7 +11,7 @@ Called by bin/hivemux-team (send, tell, inbox ...). No database: files, atomic r
                     <id>.withdrawn  the sender took it back: never delivered     not_before: held until that time (send --at)
                     <id>.closed  the role's turn ended with Done:/Blocked:/Queued:     <id>.woken  the open work was followed up once
 """
-import fcntl, json, os, re, time
+import contextlib, fcntl, json, os, re, time
 
 ID_RE = re.compile(r"^\s*\[m([0-9a-z]{6,12})\]")
 REST_GRACE = 20      # seconds a role rests with a typed message not acked before it is typed again
@@ -19,14 +19,21 @@ INLINE = 300          # a one-line body up to this many characters goes in the t
 
 
 # queue notices that need an answer from the role: a patch sent back / 역할이 답해야 하는 줄 알림
-REJECT_RE = re.compile(r"was rejected|was pulled from the batch|failed on a file it changed|could not be committed")
+# anchored after "queue: <task> ", with a "(for <role>: …)" prefix allowed: a subject that merely says "was rejected" is not one
+QUEUE_TASK = re.compile(r"^(?:\(for [^)]*\)\s*)?queue: (?:shipping the batch with )?(\S+)")
+REJECT_RE = re.compile(r"^(?:\(for [^)]*\)\s*)?queue: (?:shipping the batch with )?\S+ (?:was rejected|was pulled from the batch|failed on a file it changed|could not be committed)")
+
+
+def task_stem(t):
+    """A task name without a resubmit suffix: fix-7b and fix-7c are the same piece / 다시 낸 이름의 꼬리 (b, c1) 를 뗀 이름"""
+    return re.sub(r"(?<=\d)[a-z]\d*$", "", t.rstrip(".,;:)"))
 WAKES = 2             # an open item is followed up this many times at most
 
 
 def followable(m):
     """Open work a turn's closing line settles and the follow-up chases: not hivemux's own wake notes, and from the queue only the
     ones that send a patch back / 닫는 줄이 끝내고 후속이 쫓는 일: hivemux 자신의 알림은 아니고, 줄에서는 돌려보낸 것만"""
-    return m["from"] != "hivemux" and (m["from"] != "queue" or bool(REJECT_RE.search(m["body"])))
+    return m["from"] != "hivemux" and (m["from"] != "queue" or bool(REJECT_RE.match(m["body"])))
 
 
 def _write(path, text):
@@ -173,15 +180,23 @@ class Inbox:
         w = _read(self.path(role, mid, "woken"))
         return bool(w) and (w.get("n", 1) >= WAKES or not w.get("armed"))
 
+    @contextlib.contextmanager
+    def _wlock(self, role):
+        """One lock for the woken files of a role: rearm (Stop hook) and mark_woken (runner) read, change and write them / 깨움 파일 잠금"""
+        with open(os.path.join(self.dir(role), ".woken.lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            yield
+
     def rearm(self, role):
         """A turn ended without a closing line: what was woken (and not yet WAKES times) is open again / 닫는 줄 없이 끝난 턴"""
         n = 0
-        for i in self.ids(role):
-            w = _read(self.path(role, i, "woken"))
-            if w and not w.get("armed") and w.get("n", 1) < WAKES and not os.path.exists(self.path(role, i, "closed")):
-                w["armed"] = True
-                _write(self.path(role, i, "woken"), json.dumps(w))
-                n += 1
+        with self._wlock(role):
+            for i in self.ids(role):
+                w = _read(self.path(role, i, "woken"))
+                if w and not w.get("armed") and w.get("n", 1) < WAKES and not os.path.exists(self.path(role, i, "closed")):
+                    w["armed"] = True
+                    _write(self.path(role, i, "woken"), json.dumps(w))
+                    n += 1
         return n
 
     def close_open(self, role, upto=None, only=None):
@@ -195,8 +210,9 @@ class Inbox:
         return n
 
     def mark_woken(self, role, mid):
-        w = _read(self.path(role, mid, "woken")) or {}
-        _write(self.path(role, mid, "woken"), json.dumps({"at": int(time.time()), "n": w.get("n", 1 if w else 0) + 1}))
+        with self._wlock(role):
+            w = _read(self.path(role, mid, "woken")) or {}
+            _write(self.path(role, mid, "woken"), json.dumps({"at": int(time.time()), "n": w.get("n", 1 if w else 0) + 1}))
 
     def woken_n(self, role, mid):
         return int((_read(self.path(role, mid, "woken")) or {}).get("n", 1))

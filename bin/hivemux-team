@@ -3335,8 +3335,8 @@ def inbox_turn_end(session, folder, rid, transcript):
             ids += re.findall(r"\[m([0-9a-f]{8,16})\]", w["body"])
     named = []
     for m in items:
-        t = re.match(r"queue: (?:shipping the batch with )?(\S+)", m["body"]) if m["from"] == "queue" else None
-        if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(t.group(1)) + r"(?![\w-]|\.\w)", said)):
+        t = hivemux_inbox.QUEUE_TASK.match(m["body"]) if m["from"] == "queue" else None
+        if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(hivemux_inbox.task_stem(t.group(1))) + r"(?:[a-z]\d*)?(?![\w-]|\.\w)", said)):
             named.append(m)
     if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
         return                        # names a message already closed (second handler on one line): never close another
