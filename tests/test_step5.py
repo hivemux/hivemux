@@ -87,5 +87,43 @@ class Step5(unittest.TestCase):
         self.assertNotIn("try", {x["id"]: x for x in team.deploys_of(self.d)["releases"]}["r3"]["stages"]["deploy"])
 
 
+class OverrideWho(unittest.TestCase):
+    """queue override: the caller's pane decides who it is; another team's pane, a --role that is not the pane's and a role the team lacks are refused"""
+    def setUp(self):
+        self.calls = []
+        class Q:
+            def override(q, check, reason, who): self.calls.append((check, reason, who))
+        self.keep = {k: getattr(team, k) for k in ("queue_of", "_my_pane", "role_of", "load", "team_dir", "die")}
+        team.queue_of = lambda s: (Q(), "mine", "/x")
+        team.team_dir = lambda f: f
+        team.load = lambda d: {"role": [{"id": "lead"}, {"id": "qa"}]}
+        team.die = lambda m: (_ for _ in ()).throw(SystemExit(m))
+        self.found = None
+        team._my_pane = lambda: "%1" if self.found else ""
+        team.role_of = lambda pane: self.found
+        self.addCleanup(lambda: [setattr(team, k, v) for k, v in self.keep.items()])
+
+    def run_(self, *a):
+        team.queue_cmd("mine", ["override", "smoke", "--reason", "flake", *a])
+
+    def test_user_with_no_pane_is_user_and_a_role_pane_is_that_role(self):
+        self.run_()
+        self.found = ("mine", None, None, {"id": "qa"})
+        self.run_()
+        self.assertEqual([c[2] for c in self.calls], ["user", "qa"])
+
+    def test_refused_cases_record_nothing(self):
+        self.found = ("other", None, None, {"id": "lead"})
+        with self.assertRaises(SystemExit):
+            self.run_()
+        self.found = ("mine", None, None, {"id": "qa"})
+        with self.assertRaises(SystemExit):
+            self.run_("--role", "lead")
+        self.found = None
+        with self.assertRaises(SystemExit):
+            self.run_("--role", "ghost")
+        self.assertEqual(self.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
