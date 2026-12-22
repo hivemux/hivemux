@@ -695,7 +695,8 @@ def _cut_table(text, name):
     for l in text.splitlines():
         h = l.strip()
         if h.startswith("["):
-            skip = h == f"[{name}]"
+            m = re.match(r"""^\[\s*["']?([\w-]+)["']?\s*(?:\.[^\]]*)?\]""", h)      # [deny], [ deny ], ["deny"], [deny.x]; not [[array]]
+            skip = bool(m) and m.group(1) == name
         if not skip:
             out.append(l)
     return "\n".join(out) + "\n"
@@ -705,8 +706,11 @@ def load(folder, strict=True):
     """team.toml of a template or a project's .hivemux/, with each role's defaults filled in. A bad [deny] raises (one line with its place),
     unless strict=False (the guards: owner lock, read-only, merge gate must still work; the hook tells the person): then team["deny_error"]
     템플릿이나 프로젝트 .hivemux/ 의 team.toml. 역할마다 기본값을 채운다. strict=False: 틀린 [deny] 는 던지지 않고 team["deny_error"]"""
-    with open(os.path.join(folder, "team.toml"), encoding="utf-8") as f:
-        text = f.read()
+    try:
+        with open(os.path.join(folder, "team.toml"), encoding="utf-8") as f:
+            text = f.read()
+    except PermissionError as e:           # an unreadable file is a bad file: the guards say so and deny / 못 읽는 파일도 틀린 파일
+        raise ValueError(f"{folder}/team.toml: {e.strerror}")
     deny_bad = ""
     try:
         team = toml_loads(text)
@@ -2920,12 +2924,26 @@ def shots_clean(folder, role):
                 pass
 
 
+def _own_team_toml(pane, path):
+    """True when path is this pane's own team's .hivemux/team.toml (by realpath: not a same-named file, another team's, or a link elsewhere)
+    칸의 팀 자신의 team.toml 일 때만 참 (realpath 로: 이름만 같은 파일, 다른 팀의 것, 밖으로 가는 링크는 아니다)"""
+    try:
+        session = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
+        folder = find_team(folder_of(session))
+        if not folder or not path:
+            return False
+        cwd = tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder
+        return os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path)))) == os.path.realpath(os.path.join(team_dir(folder), "team.toml"))
+    except Exception:
+        return False
+
+
 def _team_unreadable(pane, e, path=""):
-    """role_of raised (team.toml cannot be read): the guards say so and deny, never a silent no decision; a write to team.toml itself passes
-    team.toml 을 읽을 수 없다: 가드는 조용히 넘기지 않고 이유와 함께 막는다. team.toml 자체를 고치는 것은 허용"""
-    if path and os.path.basename(str(path)) == "team.toml":
-        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-                                       "permissionDecisionReason": tr("team.toml 을 고치는 것은 허용", "fixing team.toml is allowed")}}
+    """role_of raised (team.toml cannot be read): the guards say so and deny, never a silent no decision; the team's own team.toml gets no decision
+    (the normal prompt), so it can be fixed but nothing is skipped. Returns None for that case
+    team.toml 을 읽을 수 없다: 가드는 조용히 넘기지 않고 이유와 함께 막는다. 팀 자신의 team.toml 은 결정 없음 (보통 확인)"""
+    if _own_team_toml(pane, path):
+        return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": tr(f"팀 설정을 읽을 수 없어 막습니다 (team.toml 만 고칠 수 있음): {e}",
                                                                   f"team.toml cannot be read, so the guards deny (only team.toml may be fixed): {e}")}}
@@ -2941,7 +2959,9 @@ def may_write(pane, path):
         found = role_of(pane)
     except ValueError as e:
         if path:
-            print(json.dumps(_team_unreadable(pane, e, path), ensure_ascii=False))
+            d = _team_unreadable(pane, e, path)
+            if d:
+                print(json.dumps(d, ensure_ascii=False))
         return
     if not found or not found[3]["readonly"] or not path:
         return
@@ -2998,10 +3018,9 @@ def guard(pane, data):
     try:
         found = role_of(pane)
     except ValueError as e:
-        if data.get("tool_name") == "Bash":
-            print(json.dumps(_team_unreadable(pane, e), ensure_ascii=False))
-        else:
-            print(json.dumps(_team_unreadable(pane, e, ti.get("file_path") or ti.get("notebook_path") or ""), ensure_ascii=False))
+        d = _team_unreadable(pane, e, "" if data.get("tool_name") == "Bash" else ti.get("file_path") or ti.get("notebook_path") or "")
+        if d:
+            print(json.dumps(d, ensure_ascii=False))
         return
     if not found:
         return

@@ -55,7 +55,11 @@ class Deny(unittest.TestCase):
         for c in ("bash -c 'git push --force'", "sh -c 'rm -rf build'", "env bash -c 'git push --force'", 'eval "git push --force"',
                   "cd x && git push --force", "bash -c 'cat .env; ls'", 'eval "cat .env;ls"', 'cat ".env"; ls', "git push --force 'unterminated"):
             self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
+        for c in ("ksh -c 'git push --force'", "bash -c -- 'git push --force'", "builtin eval 'git push --force'", "/bin/bash -c 'rm -rf x'"):
+            self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
         self.assertIsNone(self.ask("Bash", command="git push origin main"))
+        deep = "eval " * 1000 + "cat .env"           # nesting is capped, never a crash that allows
+        self.assertEqual(self.ask("Bash", command=deep)["permissionDecision"], "deny")
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git add \\\\. && git push" = "across &&"\n')
         self.assertEqual(self.ask("Bash", command="git add '.' && git push")["permissionDecision"], "deny")
 

@@ -14,6 +14,9 @@ def follows(d):
     return sorted(n for n in os.listdir(wd) if n.startswith("follow-")) if os.path.isdir(wd) else []
 
 
+RL = ROLES[:ROLES.index('[queue]')]            # the roles without the queue table
+
+
 class Proj(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -103,11 +106,41 @@ class Guards(Proj):
         d = self.out(team.may_write, "%1", os.path.join(self.d, "src.txt"))
         self.assertEqual(d["permissionDecision"], "deny")
         self.assertIn("team.toml", d["permissionDecisionReason"])
-        self.assertEqual(self.out(team.may_write, "%1", os.path.join(self.d, ".hivemux", "team.toml"))["permissionDecision"], "allow")
+        own = os.path.join(self.d, ".hivemux", "team.toml")
+        self.assertIsNone(self.out(team.may_write, "%1", own))          # no decision: the normal prompt, nothing skipped
         self.pane["@hivemux-role"] = "lead"
         for tool, ti, want in (("Bash", {"command": "git status"}, "deny"), ("Write", {"file_path": os.path.join(self.d, "a.py")}, "deny"),
-                               ("Write", {"file_path": os.path.join(self.d, ".hivemux", "team.toml")}, "allow")):
-            self.assertEqual(self.out(team.guard, "%1", {"tool_name": tool, "tool_input": ti, "cwd": self.d})["permissionDecision"], want, (tool, ti))
+                               ("Write", {"file_path": own}, None)):
+            got = self.out(team.guard, "%1", {"tool_name": tool, "tool_input": ti, "cwd": self.d})
+            self.assertEqual(got and got["permissionDecision"], want, (tool, ti))
+
+    def test_only_the_teams_own_team_toml_is_exempt_when_unreadable(self):
+        self.toml(ROLES + '[x]\na = "\\.b"\n')
+        os.makedirs(os.path.join(self.d, "src"))
+        other = os.path.join(tempfile.mkdtemp(), "other"); os.makedirs(os.path.join(other, ".hivemux"))
+        open(os.path.join(other, ".hivemux", "team.toml"), "w").close()
+        os.symlink(os.path.join(other, ".hivemux", "team.toml"), os.path.join(self.d, "src", "team.toml"))
+        for p in ("src/team.toml", os.path.join(other, ".hivemux", "team.toml"), "team.toml", os.path.join(self.d, ".hivemux", "..", "..", "x", "team.toml")):
+            self.assertEqual(self.out(team.may_write, "%1", p)["permissionDecision"], "deny", p)
+        self.assertIsNone(self.out(team.may_write, "%1", os.path.join(self.d, ".hivemux", "..", ".hivemux", "team.toml")))
+
+    def test_a_table_after_a_bad_deny_still_loads(self):
+        self.toml(RL + '[deny]\n"\\.env" = "bad escape"\n[queue]\nmerge_gate = true\n')
+        t = team.load(os.path.join(self.d, ".hivemux"), strict=False)
+        self.assertTrue(t["queue"]["merge_gate"])
+        self.assertTrue(t.get("deny_error"))
+        for hdr in ("[ deny ]", "[deny]  # c", '["deny"]'):
+            self.toml(RL + hdr + '\n"\\.env" = "bad escape"\n[queue]\nmerge_gate = true\n')
+            self.assertTrue(team.load(os.path.join(self.d, ".hivemux"), strict=False)["queue"]["merge_gate"], hdr)
+
+    def test_a_team_toml_nobody_can_read_denies(self):
+        self.toml(ROLES)
+        p = os.path.join(self.d, ".hivemux", "team.toml")
+        os.chmod(p, 0)
+        self.addCleanup(os.chmod, p, 0o600)
+        if os.access(p, os.R_OK):
+            self.skipTest("root reads anything")
+        self.assertEqual(self.out(team.may_write, "%1", os.path.join(self.d, "src.txt"))["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":

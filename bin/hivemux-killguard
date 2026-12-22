@@ -143,6 +143,8 @@ def shell_c(args):
         a = args[i]
         if a in ("-o", "-O", "+o", "+O"):
             i += 2; continue
+        if a == "--" and seen_c:
+            i += 1; continue
         if a.startswith(("-", "+")) and a not in ("-", "--"):
             seen_c = seen_c or (not a.startswith("--") and "c" in a[1:])
             i += 1; continue

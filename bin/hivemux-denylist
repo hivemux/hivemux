@@ -77,7 +77,10 @@ def rules(path):
     return ok, [f"[deny] {k!r} needs a reason (a string)" for k in t if k not in ok]
 
 
-def command_texts(cmd):
+MAX_DEPTH = 8                                     # wrappers inside wrappers: the texts found so far are kept / 감싼 것 안의 감싼 것
+
+
+def command_texts(cmd, depth=0):
     """What a Bash command is matched against, plainly: the raw text and the words as the shell sees them (a quoted ".env" is .env), whole and
     per simple command. Text that only mentions a pattern (a commit message) matches too: the role words it otherwise / 있는 그대로: 원문과 쉘이 보는 낱말"""
     out = [re.sub(r"\s+", " ", cmd).strip()]
@@ -93,11 +96,13 @@ def command_texts(cmd):
         except ValueError:
             pass
         w = kg.words(s)
-        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash") else None
+        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash", "ksh") else None
+        if w and w[0] in ("builtin", "command") and w[1:2] == ["eval"]:
+            w = w[1:]
         if w and w[0] == "eval":
             inner = " ".join(w[1:])
-        if inner and inner != cmd:
-            out += command_texts(inner)             # the wrapped command is a command of its own (anchored patterns) / 감싼 명령도 명령
+        if inner and inner != cmd and depth < MAX_DEPTH:
+            out += command_texts(inner, depth + 1)             # the wrapped command is a command of its own (anchored patterns) / 감싼 명령도 명령
     return list(dict.fromkeys(x for x in out if x))
 
 
