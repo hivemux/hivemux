@@ -57,6 +57,18 @@ class Deny(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mod.load(os.path.join(self.d, ".hivemux"))
 
+    def test_a_linked_worktree_uses_its_main_checkouts_team(self):
+        env = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        main = os.path.join(self.d, "main")
+        os.makedirs(os.path.join(main, ".hivemux"))
+        open(os.path.join(main, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "lead"\n[deny]\n"danger" = "no"\n')
+        for c in (["init", "-q", "-b", "main"], ["add", "-f", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", os.path.join(self.d, "wt"), "-b", "w"]):
+            subprocess.run(["git", "-C", main, *c], env=env, capture_output=True)
+        wt = os.path.join(self.d, "wt")
+        r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "danger"}, "cwd": wt}),
+                           capture_output=True, text=True, env=ENV, timeout=30)
+        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_another_teams_list_is_not_used(self):
         other = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, other, True)

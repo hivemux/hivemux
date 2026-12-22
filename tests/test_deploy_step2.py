@@ -108,6 +108,26 @@ class Step2(unittest.TestCase):
         self.assertEqual([i["text"] for i in r["contents"]], ["Fix: three"])
         self.assertEqual(team.deploy_follow_base(self.d), "")             # once only
 
+    def test_m9_k2_starts_the_lanes_follow_for_the_new_release(self):
+        team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
+        team.deploy_follow_base(self.d)
+        saved = team.deploy_follow_start
+        got = []
+        team.deploy_follow_start = lambda folder, lane, rel, sha, cmd="": got.append((lane, rel, sha)) or "w"
+        self.addCleanup(setattr, team, "deploy_follow_start", saved)
+        head = self.commit("Fix: five")
+        team.deploy_follow_base(self.d)
+        self.assertEqual(got, [("dev", head[:7], head)])
+
+    def test_m12_deploy_follow_flag_starts_the_follow_with_that_command(self):
+        got = []
+        keep = (team.deploy_follow_start, team.project)
+        team.deploy_follow_start = lambda folder, lane, rel, sha, cmd="": got.append((lane, rel, cmd)) or "w"
+        team.project = lambda s: ("s", self.d)
+        self.addCleanup(lambda: (setattr(team, "deploy_follow_start", keep[0]), setattr(team, "project", keep[1])))
+        team.deploy_cmd("s", ["dev", "x9", "deploy", "run", "--follow", "check-it"])
+        self.assertEqual(got, [("dev", "x9", "check-it")])
+
     def test_k2_leaves_a_hand_record_named_by_the_head_alone(self):
         team.deploy_record(self.d, "dev", "j1", "verify", "done", commit=self.c0, now=100)
         team.deploy_follow_base(self.d)

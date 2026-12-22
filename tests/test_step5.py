@@ -87,6 +87,116 @@ class Step5(unittest.TestCase):
         self.assertNotIn("try", {x["id"]: x for x in team.deploys_of(self.d)["releases"]}["r3"]["stages"]["deploy"])
 
 
+class Cli(Step5):
+    """deploy_cmd --retry-of through the command, the kept failure files and the page line"""
+    def test_retry_of_refuses_itself_and_an_unknown_id_before_writing_and_links_both_ways(self):
+        keep = team.project
+        team.project = lambda session: ("s", self.d)
+        self.addCleanup(setattr, team, "project", keep)
+        team.deploy_record(self.d, "dev", "r1", "deploy", "fail", now=100)
+        for args in (["dev", "r2", "deploy", "--retry-of", "r2"], ["dev", "r2", "deploy", "--retry-of", "ghost"]):
+            with self.assertRaises(SystemExit):
+                team.deploy_cmd("s", args)
+        self.assertEqual([x["id"] for x in team.deploys_of(self.d)["releases"]], ["r1"])        # nothing written
+        team.deploy_cmd("s", ["dev", "r2", "deploy", "run", "--retry-of", "r1"])
+        rels = {x["id"]: x for x in team.deploys_of(self.d)["releases"]}
+        self.assertEqual((rels["r1"]["retried_by"], rels["r2"]["retry_of"], rels["r1"]["reason"]), ("r2", "r1", "retried:r2"))
+
+    def test_f_failure_files_are_numbered_after_the_highest_even_when_old_ones_are_gone(self):
+        self.watch("echo boom-$RANDOM; exit 1")
+        w = self.once()
+        res = team.watch_result(self.d, w)
+        base = os.path.dirname(res)
+        first = sorted(x for x in os.listdir(base) if ".fail." in x)
+        self.assertTrue(first)
+        for n in (7, 8):
+            open(os.path.join(base, "w1" + f".fail.{n}.txt"), "w").write("old")
+        os.remove(os.path.join(base, first[0]))
+        w = team._watch_read(self.path)
+        w["due"] = 0
+        team._watch_write(self.path, w)
+        self.once()
+        self.assertIn("w1.fail.9.txt", os.listdir(base))
+
+    def test_the_page_says_the_try_in_words_on_the_card(self):
+        html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "share", "office", "team.html"), encoding="utf-8").read()
+        self.assertIn("function dpTries", html)
+        self.assertIn("${dpTries(sts, r)}", html)
+        self.assertIn("번째 시도", html)
+
+
+class AskRepeat(unittest.TestCase):
+    """ask: the same text twice is refused, a question that differs by a number, a name or A/B is asked"""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        os.makedirs(os.path.join(self.d, ".hivemux"))
+        names = ("project", "load", "tmux", "lang", "send_msg", "panes", "prompt_free")
+        saved = {n: getattr(team, n) for n in names}
+        self.addCleanup(lambda: [setattr(team, n, v) for n, v in saved.items()])
+        team.project = lambda s: ("p", self.d)
+        team.load = lambda d: {"role": [{"id": "lead", "lead": True}, {"id": "plan"}]}
+        team.tmux = lambda *a: ""
+        team.lang = lambda: "en"
+        team.send_msg = lambda *a, **k: (1, True)
+
+    def ask(self, q):
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as e:
+            try:
+                team.ask_cmd(None, [q, "--role", "plan"])
+            except SystemExit:
+                return False
+        return True
+
+    def test_only_the_same_text_is_refused(self):
+        self.assertTrue(self.ask("Merge PR 412 into main?"))
+        self.assertFalse(self.ask("merge PR 412 into main"))
+        for other in ("Merge PR 413 into main?", "Merge PR 412 into prod?", "Merge PR 414 into main?"):
+            self.assertTrue(self.ask(other), other)
+        self.assertEqual(len(team.open_questions(self.d)), 4)
+
+
+class QueueWiring(unittest.TestCase):
+    def test_m5_the_queue_is_told_which_watches_block_its_lane(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".hivemux"))
+        open(os.path.join(d, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "lead"\nlead = true\n[queue]\nbase = "main"\nlane = "dev"\n')
+        os.makedirs(team.watch_dir(d), exist_ok=True)
+        team._watch_write(os.path.join(team.watch_dir(d), "w1.json"), {"name": "w1", "role": "lead", "run": "true", "blocks": "dev", "on": True, "fail_since": 5, "fail_line": "boom"})
+        keep = team.project
+        team.project = lambda s: ("s", d)
+        self.addCleanup(setattr, team, "project", keep)
+        q, _, _ = team.queue_of("s")
+        self.assertEqual([x[0] for x in q.blocked("dev")], ["w1"])
+        self.assertEqual(q.blocked("prod"), [])
+
+
+class Holds(unittest.TestCase):
+    """N4: a check whose mark command failed once is run again when the mark is the same again"""
+    def test_a_mark_error_does_not_make_the_next_equal_mark_skip_the_check(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".hivemux"))
+        open(os.path.join(d, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "lead"\nlead = true\n')
+        flag = os.path.join(d, "bad")
+        w = {"name": "w1", "role": "lead", "run": "true", "mark": f"test ! -e {flag} && echo m1", "until": int(time.time()) + 999, "every": 60, "at": "",
+             "days": "", "cwd": d, "blocks": "dev", "on": True, "made": 1, "due": 0, "last_mark": "m1", "runs": 0, "last": None, "wake": None}
+        os.makedirs(team.watch_dir(d), exist_ok=True)
+        path = os.path.join(team.watch_dir(d), "w1.json")
+        team._watch_write(path, w)
+        open(flag, "w").close()
+        team._watch_once(d, path, int(time.time()))
+        self.assertTrue(team._watch_read(path).get("fail_since"))        # cannot tell: held
+        os.remove(flag)
+        w = team._watch_read(path)
+        w["due"] = 0
+        team._watch_write(path, w)
+        team._watch_once(d, path, int(time.time()))
+        self.assertFalse(team._watch_read(path).get("fail_since"))       # the mark came back equal, the check ran and passed
+
+
 class OverrideWho(unittest.TestCase):
     """queue override: the caller's pane decides who it is; another team's pane, a --role that is not the pane's and a role the team lacks are refused"""
     def setUp(self):

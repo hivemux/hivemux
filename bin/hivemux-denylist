@@ -43,20 +43,21 @@ def team_toml(cwd):
     pane = hivemux_ident.my_pane()
     if pane:
         try:
-            d = subprocess.run(["tmux", "show", "-pqv", "-t", pane, "@hivemux-teamdir"], capture_output=True, text=True, timeout=5,
+            d = subprocess.run([hivemux_ident._TMUX, "show", "-pqv", "-t", pane, "@hivemux-teamdir"], capture_output=True, text=True, timeout=5,
                                stdin=subprocess.DEVNULL).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             d = ""
         if d and os.path.isfile(os.path.join(d, "team.toml")):
             return os.path.join(d, "team.toml")
     cwd = os.path.abspath(cwd or ".")
+    r = None
     try:
         r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
                            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
         gd, common = (r.stdout.split("\n") + ["", ""])[:2]
     except (OSError, subprocess.SubprocessError):
         gd = common = ""
-    if r.returncode == 0 and gd and common and os.path.realpath(gd) != os.path.realpath(common):
+    if r is not None and r.returncode == 0 and gd and common and os.path.realpath(gd) != os.path.realpath(common):
         return _walk(os.path.dirname(common))         # a linked worktree: its main checkout's team / 워크트리는 주 체크아웃의 팀
     return _walk(cwd)
 

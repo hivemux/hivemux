@@ -14,7 +14,7 @@ class WorktreeKeep(unittest.TestCase):
         self.d = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.d, True)
         self.env = {**os.environ, **GIT, "HIVEMUX_LANG": "en", "XDG_DATA_HOME": os.path.join(self.d, "data"),
-                    "HIVEMUX_WORKTREES": os.path.join(self.d, "wts")}
+                    "HIVEMUX_WORKTREES": os.path.join(self.d, "wts"), "HIVEMUX_SCRATCH": os.path.join(self.d, "scratch")}
         self.env.pop("TMUX_PANE", None)
         self.env.pop("HIVEMUX_ROLE", None)
         self.repo = os.path.join(self.d, "proj")

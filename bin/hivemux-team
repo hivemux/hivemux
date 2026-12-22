@@ -7015,4 +7015,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except ValueError as e:         # a wrong team.toml (a bad [deny] too) is one line with its place, not a traceback / 틀린 team.toml 은 줄 하나로
+        if "team.toml" not in str(e):
+            raise
+        die(str(e))

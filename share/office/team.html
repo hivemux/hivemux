@@ -1860,7 +1860,7 @@ function dpStages(lane, r) {
     const w = st === 'done' ? 1 : st === 'run' ? (frac ?? 0.5) : st === 'fail' ? (frac ?? 1) : 0;
     const base = s ? (s.detail || (s.of ? `${s.n}/${s.of}` : (st === 'done' ? when(s.at) : ''))) : '';
     const sub = s && s.try > 1 ? tr(`${s.try}번째 시도`, `try ${s.try}`) + (s.failed ? tr(` (${s.failed}번 실패)`, ` (${s.failed} failed)`) : '') + (base ? ' · ' + base : '') : base;
-    return { k, st, w, sub, nof: s && s.of ? `${s.n}/${s.of}` : '' };
+    return { k, st, w, sub, nof: s && s.of ? `${s.n}/${s.of}` : '', tries: s && s.try > 1 ? s.try : 0, failed: s && s.failed || 0 };
   });
 }
 // why a record was closed (hivemux team deploy close --reason): the three named ones in the screen's language, else the text as written
@@ -1872,6 +1872,14 @@ function dpReason(w) {
   if (w === 'verified') return tr('확인 끝', 'Closed · verified');
   if (w === 'dropped') return tr('버림', 'Closed · dropped');
   return w ? tr('닫음', 'Closed') + ' · ' + w : tr('닫음', 'Closed');
+}
+// a stage run again, and the record it replaces or was replaced by, as a line on the card / 다시 돌린 단계와 이어진 기록
+function dpTries(sts, r) {
+  const word = { done: tr('통과', 'Passed'), run: tr('진행 중', 'Running'), fail: tr('실패', 'Failed'), wait: tr('대기', 'Waiting') };
+  const l = sts.filter(x => x.tries).map(x => `${dpName(x.k)} · ${tr(`${x.tries}번째 시도`, `try ${x.tries}`)} · ${word[x.st] || x.st}${x.failed ? tr(` (${x.failed}번 실패)`, ` (${x.failed} failed)`) : ''}`);
+  if (r.retry_of) l.push(tr(`${r.retry_of} 를 다시 한 것`, `retry of ${r.retry_of}`));
+  if (r.retried_by) l.push(tr(`${r.retried_by} 로 다시 함`, `retried as ${r.retried_by}`));
+  return l.length ? `<div class="muted small dtry">${l.map(esc).join(' · ')}</div>` : '';
 }
 function dpContents(r) {
   const c = r.contents || [];
@@ -1903,6 +1911,7 @@ function deployCards(dep, stalls) {
       <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${stl(r) ? stalled(stl(r)) : ''}${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
+      ${dpTries(sts, r)}
       ${dpContents(r)}
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
       ${hist.length ? `<div class="dhrow"><span class="lbl">${tr('지난 기록', 'Earlier')}</span><div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>

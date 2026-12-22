@@ -336,6 +336,15 @@ class Follow(unittest.TestCase):
         self.assertIn("build exploded", self.rec[-1][4])
         self.assertFalse(team._watch_read(os.path.join(team.watch_dir(self.f), name + ".json")).get("wake"))
 
+    def test_a_stage_the_queue_already_finished_is_not_run_again_by_follow(self):
+        for state, expect_run in (("done", False), ("fail", False), ("run", True)):
+            self.rec.clear()
+            os.makedirs(os.path.dirname(team.deploys_path(self.f)), exist_ok=True)
+            json.dump({"releases": [{"lane": "dev", "id": "q" + state, "stages": {"deploy": {"state": state, "at": 1}}}]}, open(team.deploys_path(self.f), "w"))
+            name = team.deploy_follow_start(self.f, "dev", "q" + state, "abc")
+            self.assertTrue(name)
+            self.assertEqual(any(x[2:4] == ("deploy", "run") for x in self.rec), expect_run, state)
+
     def test_exit_3_asks_again_and_no_follow_command_starts_nothing(self):
         team.deploy_lane_conf = lambda folder, lane: {"follow": "exit 3"}
         name = team.deploy_follow_start(self.f, "dev", "r3", "abc")
