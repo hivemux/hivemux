@@ -25,9 +25,17 @@ def _append(name, row):
         f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in row) + "\n")
 
 
-def prune(live):
+def _at(line):
+    try:
+        return float(line.split("\t")[-1])
+    except ValueError:
+        return 0.0
+
+
+def prune(live, since=None):
     """Drop the rows whose process is gone (live: set of (pid, start)). Both files only ever grew; a row of a dead process
-    cannot match anything again, since pid + start is one process. Returns how many rows went"""
+    cannot match anything again, since pid + start is one process. A row written at or after `since` (the time the live set
+    was read) stays: its process may have started after the snapshot. Returns how many rows went"""
     gone = 0
     for name in ("keep.tsv", "agent-procs.tsv"):
         path = os.path.join(_data(), name)
@@ -35,7 +43,7 @@ def prune(live):
             with open(path, "r+") as f:
                 fcntl.flock(f, fcntl.LOCK_EX)
                 rows = [l for l in f.read().splitlines() if l.strip()]
-                alive = [l for l in rows if tuple(l.split("\t")[:2]) in live]
+                alive = [l for l in rows if tuple(l.split("\t")[:2]) in live or (since is not None and _at(l) >= since)]
                 if len(alive) == len(rows):
                     continue
                 gone += len(rows) - len(alive)

@@ -560,10 +560,11 @@ def agent_procs(apply=False):
     rows = hivemux_ledger.ledger() if AGENT_STOP else []
     if not rows:
         return 0
+    snap = time.time()
     t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
     now, jrows, info = time.time(), [], {}
     if apply and len(cpu) > 20:                 # a short process list is a failed ps, not a machine with nothing running
-        hivemux_ledger.prune({(str(p), v[1]) for p, v in cpu.items()})
+        hivemux_ledger.prune({(str(p), v[1]) for p, v in cpu.items()}, snap)
     for r in rows:
         pid = r["pid"]
         if pid not in t or pid not in cpu or cpu[pid][1] != r["start"] or (ONLY and pid not in ONLY):

@@ -171,6 +171,12 @@ class Ledger(unittest.TestCase):
         self.assertFalse(hivemux_ledger.kept(11, "Mon Jan  1 00:00:01 2026"))
         self.assertEqual(hivemux_ledger.prune({("12", "Mon Jan  1 00:00:02 2026")}), 0)
 
+    def test_l6_prune_keeps_rows_written_after_the_snapshot(self):
+        hivemux_ledger.ledger_add(21, "st21", 21, "A1", self.transcript, 1)
+        hivemux_ledger.keep_add(22, "st22", "x")
+        self.assertEqual(hivemux_ledger.prune(set(), time.time() - 5), 0)          # written after the snapshot: stays
+        self.assertEqual(hivemux_ledger.prune(set(), time.time() + 5), 2)          # older than the snapshot and not live: goes
+
     def test_l6_the_transcript_is_read_again_only_when_it_changed(self):
         with open(self.transcript, "w") as f:
             f.write("nothing\n")
