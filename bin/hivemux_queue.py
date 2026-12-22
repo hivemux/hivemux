@@ -311,24 +311,29 @@ class Queue:
             self.result(r, note)
 
     def recheck_unseen(self):
-        """A ship whose tip was not on the base yet (an async merge): look again each run, say "on main" once, give up after main_wait seconds
-        / 아직 기준 브랜치에 없던 배포: 다음 실행마다 다시 보고, 보이면 한 번 알리고, 오래 안 보이면 접는다"""
+        """A ship whose tip was not on the base yet (an async merge): look again each run, say "on main" once, give up after main_wait seconds.
+        Kept by release name, so a second unseen ship does not replace the first"""
         st = self.state()
-        u = st.get("unseen")
-        if not u:
+        left = st.get("unseen")
+        if not isinstance(left, dict) or not left:
             return
-        head = self.on_main(u["tip"])
-        if head is None:
-            return
-        if head:
-            self.tell_leads(f"queue: {u['rel']} is on {self.base_name} now")
-        elif time.time() - u["at"] > float(self.cfg.get("main_wait") or 3600):
-            self.tell_leads(f"queue: {u['rel']} is still not on {self.base_name} after {int((time.time() - u['at']) / 60)} min")
-        else:
-            return
-        st = self.state()
-        st.pop("unseen", None)
-        self.save_state(st)
+        done = []
+        for rel, u in left.items():
+            head = self.on_main(u["tip"])
+            if head is None:
+                continue
+            if head:
+                self.tell_leads(f"queue: {rel} is on {self.base_name} now")
+            elif time.time() - u["at"] > float(self.cfg.get("main_wait") or 3600):
+                self.tell_leads(f"queue: {rel} is still not on {self.base_name} after {int((time.time() - u['at']) / 60)} min")
+            else:
+                continue
+            done.append(rel)
+        if done:
+            st = self.state()
+            for rel in done:
+                (st.get("unseen") or {}).pop(rel, None)
+            self.save_state(st)
 
     def _run(self):
         entries = self.pending()
@@ -414,7 +419,7 @@ class Queue:
                 note = f"queue: {rel} was shipped, but its tip is not seen on {self.base_name} yet (main_check = \"block\" would hold the batch; false turns this off)"
                 self.tell_leads(note)
                 st = self.state()
-                st["unseen"] = {"tip": tip, "rel": rel, "at": int(time.time())}
+                st.setdefault("unseen", {})[rel] = {"tip": tip, "at": int(time.time())}
                 self.save_state(st)
                 head = None
         else:

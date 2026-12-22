@@ -137,7 +137,7 @@ class Squash(unittest.TestCase):
         q.cfg["lead"] = "lead"
         got = []
         q.result = lambda role, text, notify=True: got.append((role, text))
-        q.save_state({"unseen": {"tip": sha, "rel": "r1", "at": int(__import__("time").time()) - age}})
+        q.save_state({"unseen": {"r1": {"tip": sha, "at": int(__import__("time").time()) - age}}})
         q.recheck_unseen()
         return got, q.state().get("unseen")
 
@@ -146,7 +146,18 @@ class Squash(unittest.TestCase):
         got, left = self.unseen(q, sha, 10)
         self.assertEqual([r for r, _ in got], ["lead"])
         self.assertIn("is on main now", got[0][1])
-        self.assertIsNone(left)
+        self.assertFalse(left)
+
+    def test_m1_two_unseen_ships_are_both_kept_and_told(self):
+        q, sha = self.make(["f1.txt", "f2.txt"])
+        q.cfg["lead"] = "lead"
+        got = []
+        q.result = lambda role, text, notify=True: got.append(text)
+        now = int(__import__("time").time())
+        q.save_state({"unseen": {"r1": {"tip": sha, "at": now}, "r2": {"tip": sha, "at": now}}})
+        q.recheck_unseen()
+        self.assertEqual(sorted(t.split()[1] for t in got), ["r1", "r2"])
+        self.assertFalse(q.state().get("unseen"))
 
     def test_r6_not_seen_yet_waits_then_gives_up(self):
         q, sha = self.make(["f1.txt", "f2.txt"], squash=False)
@@ -154,7 +165,7 @@ class Squash(unittest.TestCase):
         self.assertEqual((got, bool(left)), ([], True))
         got, left = self.unseen(q, sha, 7200)
         self.assertIn("still not on main", got[0][1])
-        self.assertIsNone(left)
+        self.assertFalse(left)
 
 
 for n in list(vars(Base)):

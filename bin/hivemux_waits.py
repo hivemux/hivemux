@@ -5,7 +5,8 @@ someone is told. bin/hivemux-team runs it (waits-loop) while any such line is in
 import glob, os, re, time
 
 WAIT_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(?:Waiting|기다림)\s*:\**\s*(?P<who>.+?)(?:\s+-+\s+|\s*[—–]+\s*)(?P<what>.+?)\s*"
-                     r"\((?:since\s*)?(?P<h>\d{1,2}):(?P<m>\d{2})(?:\s*[A-Za-z]{2,5}|\s*부터)?\)[.\s]*$", re.I)
+                     r"(?:\((?:since\s*)?(?P<h>\d{1,2}):(?P<m>\d{2})(?:\s*[A-Za-z]{2,5}|\s*부터)?\))?[.\s]*$", re.I)
+HEAD_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(?:Waiting|기다림)\s*:", re.I)      # a line that tries to be a wait
 WAITED = 15 * 60        # a wait this long is worth a word
 RESTING = 10 * 60       # the other role rests this long first
 UNREAD = 60 * 60        # or this long with an answer not read yet (a word scrolls it away)
@@ -20,8 +21,9 @@ def since_epoch(h, m, now):
     return at - 86400 if at > now + 60 else at
 
 
-def waits(notes_dir, now):
-    """[(waiter role id, who, what, since)] from every role's notes"""
+def waits(notes_dir, now, seen=None, bad=None):
+    """[(waiter role id, who, what, since)] from every role's notes. A line without a (since HH:MM) or with a bad one counts from when it was
+    first seen (kept in seen); a line that cannot be read at all is added to bad as (role id, line)"""
     out = []
     for path in sorted(glob.glob(os.path.join(notes_dir, "*.md"))):
         rid = os.path.basename(path)[:-3]
@@ -33,8 +35,17 @@ def waits(notes_dir, now):
             continue
         for line in text.splitlines():
             mt = WAIT_RE.match(line)
-            if mt and 0 <= int(mt["h"]) < 24 and 0 <= int(mt["m"]) < 60:
-                out.append((rid, mt["who"].strip(" `*"), mt["what"].strip(), since_epoch(mt["h"], mt["m"], now)))
+            if not mt:
+                if bad is not None and HEAD_RE.match(line):
+                    bad.append((rid, line.strip()[:120]))
+                continue
+            who, what = mt["who"].strip(" `*"), mt["what"].strip()
+            if mt["h"] and 0 <= int(mt["h"]) < 24 and 0 <= int(mt["m"]) < 60:
+                out.append((rid, who, what, since_epoch(mt["h"], mt["m"], now)))
+            else:
+                key = f"{rid}|{who}|{what}"
+                first = seen.setdefault(key, now) if seen is not None else now
+                out.append((rid, who, what, first))
     return out
 
 
@@ -52,7 +63,18 @@ def due(notes_dir, roles, session, panes, told, now):
     told: {key: [times, last]}, kept only for waits still written"""
     out, keep = [], {}
     names = {r["id"]: r["label"] for r in roles}
-    for rid, who, what, since in waits(notes_dir, now):
+    seen, bad = dict(told.get("_seen") or {}), []
+    found = waits(notes_dir, now, seen, bad)
+    keep["_seen"] = {k: v for k, v in seen.items() if any(f"{a}|{b}|{c}" == k for a, b, c, _ in found)}
+    for rid, line in bad:               # the writer hears once that a line cannot be read
+        key = f"bad|{rid}|{line}"
+        keep[key] = told.get(key, [0, 0])
+        p = panes.get(rid)
+        if keep[key][0] or not p or p[1] not in ("idle", "done") or p[3]:
+            continue
+        out.append((p[0], f"(hivemux) Your note has a Waiting line I cannot read: {line!r}. Write it as: Waiting: <role> — <what> (since HH:MM)"))
+        keep[key] = [1, now]
+    for rid, who, what, since in found:
         key = f"{rid}|{who}|{what}|{int(since)}"
         times, last = told.get(key, [0, 0])
         keep[key] = [times, last]

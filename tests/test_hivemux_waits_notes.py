@@ -23,5 +23,31 @@ class WaitsReadNotes(unittest.TestCase):
                                ("qa", "dev", "수정", at(14, 30))])
 
 
+class WaitsLenient(unittest.TestCase):
+    def notes(self, text):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "dev.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+        return d
+
+    def test_line_without_since_counts_from_first_seen_and_keeps_it(self):
+        d = self.notes("Waiting: lead — the review\nWaiting: lead — other (since 99:99)\n")
+        seen = {}
+        got = hw.waits(d, 1000, seen)
+        self.assertEqual([(w[1], w[2], w[3]) for w in got], [("lead", "the review", 1000), ("lead", "other", 1000)])
+        again = hw.waits(d, 5000, seen)
+        self.assertEqual([w[3] for w in again], [1000, 1000])
+
+    def test_line_that_cannot_be_read_is_told_to_its_writer_once(self):
+        d = self.notes("Waiting: lead\n")
+        roles = [{"id": "dev", "label": "dev", "lead": False}, {"id": "lead", "label": "lead", "lead": True}]
+        panes = {"dev": ("%1", "idle", 0, False)}
+        out, told = hw.due(d, roles, "s", panes, {}, 100000)
+        self.assertEqual(len(out), 1)
+        self.assertIn("cannot read", out[0][1])
+        out, told = hw.due(d, roles, "s", panes, told, 100100)
+        self.assertEqual(out, [])
+
+
 if __name__ == "__main__":
     unittest.main()

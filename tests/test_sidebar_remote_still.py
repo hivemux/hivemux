@@ -1,5 +1,6 @@
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -75,29 +76,38 @@ for c in cmds:
 
 class RemoteStillTest(unittest.TestCase):
     def run_sidebar(self, remote):
-        with tempfile.TemporaryDirectory() as d:
-            fake = os.path.join(d, "tmux")
-            with open(fake, "w") as f:
-                f.write(FAKE)
-            os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
-            log = os.path.join(d, "log")
-            open(log, "w").close()
-            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], FAKE_LOG=log,
-                       FAKE_REMOTE="1" if remote else "0", TMUX_PANE="%1", HOME=d, TMPDIR=d,
-                       XDG_DATA_HOME=d, HIVEMUX_LANG="en", TERM="xterm-256color")
-            runner = os.path.join(d, "runner.py")
-            with open(runner, "w") as f:
-                f.write(RUNNER)
-            r, w = os.pipe()
-            p = subprocess.Popen(["python3", runner, os.path.abspath(VIEW)], env=env, stdin=r,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(4)
+        d = tempfile.mkdtemp()                  # owned by this run; removed after the child is gone
+        self.addCleanup(shutil.rmtree, d, True)
+        fake = os.path.join(d, "tmux")
+        with open(fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+        log = os.path.join(d, "log")
+        open(log, "w").close()
+        env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], FAKE_LOG=log,
+                   FAKE_REMOTE="1" if remote else "0", TMUX_PANE="%1", HOME=d, TMPDIR=d,
+                   XDG_DATA_HOME=d, HIVEMUX_LANG="en", TERM="xterm-256color")
+        runner = os.path.join(d, "runner.py")
+        with open(runner, "w") as f:
+            f.write(RUNNER)
+        r, w = os.pipe()
+        p = subprocess.Popen(["python3", runner, os.path.abspath(VIEW)], env=env, stdin=r,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def lines():
+            with open(log) as f:
+                return f.read().splitlines()
+        try:
+            end = time.time() + 12          # wait on what the run did, then a short settle, not a fixed time
+            while time.time() < end and not any("@claude_spin" in c and " set " in " " + c for c in lines()) and not (remote and any(c.startswith("list-clients") or "list-clients" in c for c in lines())):
+                time.sleep(0.1)
+            time.sleep(1.5)
+        finally:
             p.kill()
             p.wait()
             os.close(r)
             os.close(w)
-            with open(log) as f:
-                return f.read().splitlines()
+        return lines()
 
     def test_spinner_still_while_remote_attached(self):
         calls = self.run_sidebar(remote=False)

@@ -185,6 +185,13 @@ class RFix(Base):
         self.assertEqual(code, 124)
         self.assertLess(time.time() - t, 4)
 
+    def test_r8e_command_that_exits_but_leaves_a_child_on_the_pipe_returns_its_exit_and_output(self):
+        import time
+        t = time.time()
+        code, out = team._sh("python3 -c \"import subprocess;subprocess.Popen(['sleep','8'],start_new_session=True)\"; echo hi; exit 3", self.d, 30, tick=lambda: None)
+        self.assertEqual((code, out.strip()), (3, "hi"))
+        self.assertLess(time.time() - t, 6)
+
 
 for _c in (NReview, NL3, RFix):
     for n in list(vars(Base)):

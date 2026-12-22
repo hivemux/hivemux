@@ -85,6 +85,34 @@ class NoSession(unittest.TestCase):
         self.assertEqual(len(execs), 1)
         self.assertEqual(execs[0][-2:], ["watch-loop", folder])
 
+    def test_a_long_watch_holds_no_other_watch(self):
+        folder = tempfile.mkdtemp()
+        wd = team.watch_dir(folder)
+        os.makedirs(wd)
+        for name, run in (("a-slow", "sleep 6"), ("b-fast", "echo ok")):
+            team._watch_write(os.path.join(wd, name + ".json"), {"name": name, "role": "dev", "cwd": folder, "run": run, "every": 9999,
+                                                                 "on": True, "due": 0, "until": "pass"})
+        saved = {k: getattr(team, k) for k in ("folders", "deploy_follow_safe", "stall_follow", "watching_stalls")}
+        team.folders, team.deploy_follow_safe = lambda: {}, lambda f: None
+        team.stall_follow, team.watching_stalls = lambda s, f: False, lambda f: False
+        import threading
+        th = threading.Thread(target=team.watch_loop, args=(folder,), daemon=True)
+        th.start()
+        try:
+            end = time.time() + 5
+            fast = slow = None
+            while time.time() < end:
+                fast, slow = (team._watch_read(os.path.join(wd, n + ".json")) for n in ("b-fast", "a-slow"))
+                if fast.get("ended"):
+                    break
+                time.sleep(0.2)
+            self.assertTrue(fast.get("ended"), "the quick watch ran while the slow one was still going")
+            self.assertTrue(slow.get("on") and not slow.get("ended"))
+        finally:
+            th.join(20)
+            for k, v in saved.items():
+                setattr(team, k, v)
+
     def run_replace(self, ver, ps, err="", free=(False, True)):
         """runner_replace with ps, kill and the lock faked; (killed pids, started count)"""
         import types

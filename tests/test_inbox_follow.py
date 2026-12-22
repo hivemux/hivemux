@@ -185,6 +185,18 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", f.name)
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_s3_prompt_far_back_behind_big_tool_output_is_still_found(self):
+        folder, ib, (a, b) = self.two()
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        big = {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x" * 100_000}]}}
+        rows = [{"message": {"role": "user", "content": f"[m{a}] from lead: do x"}}] + [big] * 4 + [
+            {"message": {"role": "assistant", "content": [{"type": "text", "text": "Done: it is in"}]}}]
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        f.close()
+        self.assertIn(f"[m{a}]", team.turn_prompt_text(f.name))
+        team.inbox_turn_end("s", folder, "dev", f.name)
+        self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
+
     def test_n_l2_done_naming_the_wake_itself_closes_what_it_listed(self):
         folder, ib, (a, b) = self.two()
         w = self.woken(ib, [a])

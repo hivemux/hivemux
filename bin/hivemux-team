@@ -74,7 +74,7 @@ the name the others message it by. After a reboot or an update hivemux resumes i
 다른 역할이 메시지를 보내는 이름이다. 재부팅이나 업데이트 뒤에도 같은 옵션으로 재개한다 (resume-args).
 `claude --resume` 만으로는 옵션이 빠지기 때문이다.
 """
-import hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import hashlib, json, os, re, shlex, shutil, subprocess, sys, threading, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
@@ -3156,36 +3156,45 @@ INJECTED = ("<task-notification", "<system-reminder", "<local-command", "<comman
 
 def turn_prompt_text(transcript):
     """What the last reply answered: the user text rows between the last assistant text row and the one before it, so a message that
-    arrived right after the reply is not taken for it / 마지막 답이 답한 입력: 그 답 앞쪽의 사용자 글"""
-    try:
-        with open(transcript, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 300_000))
-            lines = f.read().decode(errors="replace").splitlines()
-    except OSError:
-        return ""
-    seen_reply, out = False, []
-    for line in reversed(lines):
+    arrived right after the reply is not taken for it. Reads a tail of the file; when the walk reaches its start before finding the prompt
+    (big tool output in between) the window doubles, up to 8 MB, then None"""
+    size = 300_000
+    while True:
         try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        m = o.get("message") if isinstance(o, dict) else None
-        if o.get("isSidechain") or o.get("isMeta") or not isinstance(m, dict):
-            continue
-        c = m.get("content")
-        if m.get("role") == "assistant":
-            if not seen_reply:
-                if any(isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip() for b in c or []) if isinstance(c, list) else bool(c):
-                    seen_reply = True
-            elif out:
-                break                 # the prompt is found; the rows before it are an older turn / 입력을 찾았다
-        elif m.get("role") == "user" and seen_reply:
-            blocks = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
-            txt = "\n".join(t for t in blocks if t.strip() and not t.lstrip().startswith(INJECTED))
-            if txt.strip():
-                out.append(txt)
-    return "\n".join(reversed(out)) if seen_reply else None
+            with open(transcript, "rb") as f:
+                f.seek(0, 2)
+                start = max(0, f.tell() - size)
+                f.seek(start)
+                lines = f.read().decode(errors="replace").splitlines()
+        except OSError:
+            return ""
+        seen_reply, out, found = False, [], False
+        for line in reversed(lines):
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            m = o.get("message") if isinstance(o, dict) else None
+            if o.get("isSidechain") or o.get("isMeta") or not isinstance(m, dict):
+                continue
+            c = m.get("content")
+            if m.get("role") == "assistant":
+                if not seen_reply:
+                    if any(isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip() for b in c or []) if isinstance(c, list) else bool(c):
+                        seen_reply = True
+                elif out:
+                    found = True
+                    break             # the prompt is found; the rows before it are an older turn
+            elif m.get("role") == "user" and seen_reply:
+                blocks = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+                txt = "\n".join(t for t in blocks if t.strip() and not t.lstrip().startswith(INJECTED))
+                if txt.strip():
+                    out.append(txt)
+        if found or start == 0:
+            return "\n".join(reversed(out)) if seen_reply else None
+        if size >= 8_000_000:
+            return None
+        size *= 2
 
 
 def inbox_turn_end(session, folder, rid, transcript):
@@ -3347,7 +3356,16 @@ def deploy_stages_of(folder, lane):
     return (((deploys_of(folder) or {}).get("lanes") or {}).get(lane) or {}).get("stages") or DEPLOY_STAGES
 
 
+_STALL_LOCK = threading.Lock()
+
+
 def stall_follow(session, folder):
+    """One stall check at a time: a long watch's own lane and the runner's loop both call it"""
+    with _STALL_LOCK:
+        return _stall_follow(session, folder)
+
+
+def _stall_follow(session, folder):
     """Wake the lead for what looks stuck: ONE message per tick listing the new stalls (a new beat or change makes a new one), a deploy-only
     list at most once in 30 min and as fyi. The first time, stalls older than a day are only marked (the page shows them). True while
     something is still being watched / 멈춘 듯한 것을 리드에게 한 번에 한 줄로. 배포만이면 30분에 한 번, fyi. 처음엔 하루 넘은 것은 표시만"""
@@ -5612,11 +5630,19 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
     except OSError as e:
         return 127, str(e)
     end, step = time.time() + timeout, (20 if time_scale() == 1 else 3) if tick else timeout
+    next_tick = time.time() + step
     while True:
         try:
-            o, _ = p.communicate(timeout=max(0.1, min(step, end - time.time())))
+            o, _ = p.communicate(timeout=max(0.1, min(1, end - time.time())))      # short slices: an exited command is noticed at once
             return p.returncode, (o.decode("utf-8", "replace") if o else "")
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as e:
+            if p.poll() is not None and p.stdout:      # the command ended but a detached child holds the pipe: take what is readable, close it
+                try:
+                    o, _ = p.communicate(timeout=2)
+                except subprocess.TimeoutExpired as e2:
+                    o = e2.output or e.output
+                    p.stdout.close()
+                return p.returncode, (o.decode("utf-8", "replace") if o else "")
             if time.time() >= end:
                 try:
                     os.killpg(p.pid, 9)
@@ -5624,12 +5650,13 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
                     pass
                 try:
                     if p.stdout:
-                        p.stdout.close()    # a grandchild may still hold the pipe: do not wait for EOF / 손자가 파이프를 쥘 수 있다
+                        p.stdout.close()    # a grandchild may still hold the pipe: do not wait for EOF
                 except OSError:
                     pass
                 p.wait()
                 return 124, ""
-            if tick:
+            if tick and time.time() >= next_tick:
+                next_tick = time.time() + step
                 try:
                     tick()
                 except (Exception, SystemExit):
@@ -5712,7 +5739,8 @@ def waits_lock(folder):
 
 def waits_start(session, folder):
     """A role's Stop: a waits loop while any notes say "Waiting: ...", unless one runs"""
-    if not hivemux_waits.waits(os.path.join(team_dir(folder), "notes"), time.time()):
+    bad = []
+    if not hivemux_waits.waits(os.path.join(team_dir(folder), "notes"), time.time(), None, bad) and not bad:
         return
     def free():
         f = waits_lock(folder)
@@ -5742,7 +5770,8 @@ def waits_loop(session, folder):
             return
         runner_stamp(os.path.join(tdir, "waits.lock"))
         now = time.time()
-        if not hivemux_waits.waits(notes, now):
+        bad = []
+        if not hivemux_waits.waits(notes, now, None, bad) and not bad:
             try:
                 os.remove(told_path)    # nothing waits: a new wait starts its count afresh
             except OSError:
@@ -5914,6 +5943,13 @@ def runner_replace(lock_path, kind, folder, lock_free, start):
 
 
 
+def _watch_lane(box, folder, path, now):
+    try:
+        box["w"] = _watch_once(folder, path, now)
+    except Exception as e:
+        box["err"] = e
+
+
 def watch_loop(folder):
     """The runner: every 20 seconds, the watches that are due; ends when none is on / 실행기: 20초마다 때가 된 감시. 켜진 것이 없으면 끝"""
     d = watch_dir(folder)
@@ -5923,10 +5959,12 @@ def watch_loop(folder):
     away = 0
     sig = code_sig()
     runner_stamp(os.path.join(d, "runner.lock"))
+    lanes = {}                  # path -> [thread, result]: a watch that is due runs in its own lane, so a long one holds no other
     while True:
-        sig = runner_reload(sig, ["watch-loop", folder], held, lambda t: print(t, flush=True))
-        if sig is None:
-            return
+        if not any(t.is_alive() for t, _ in lanes.values()):     # never reload (exec) under a run in flight
+            sig = runner_reload(sig, ["watch-loop", folder], held, lambda t: print(t, flush=True))
+            if sig is None:
+                return
         runner_stamp(os.path.join(d, "runner.lock"))
         now = int(time.time())
         on = 0
@@ -5934,8 +5972,27 @@ def watch_loop(folder):
             if not n.endswith(".json"):
                 continue
             path = os.path.join(d, n)
+            lane = lanes.get(path)
+            if lane and lane[0].is_alive():
+                on += 1
+                continue
+            w = None
             try:
-                w = _watch_once(folder, path, now)
+                if lane:                # its run ended since the last tick
+                    del lanes[path]
+                    if isinstance(lane[1].get("err"), Exception):
+                        raise lane[1]["err"]
+                    w = lane[1].get("w")
+                else:
+                    cur = _watch_read(path)
+                    if cur and cur.get("on") and now >= cur.get("due", 0) and not (isinstance(cur.get("until"), int) and now > cur["until"]):
+                        box = {}
+                        t = threading.Thread(target=_watch_lane, args=(box, folder, path, now), daemon=True)
+                        lanes[path] = [t, box]
+                        t.start()
+                        on += 1
+                        continue
+                    w = _watch_once(folder, path, now)
             except Exception as e:      # one bad watch does not stop the others / 감시 하나가 잘못돼도 나머지는 돈다
                 print(time.strftime("%F %T"), n, repr(e), flush=True)
                 continue
