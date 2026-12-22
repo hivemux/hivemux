@@ -44,6 +44,25 @@ class AgentBg(unittest.TestCase):
         time.sleep(3.5)
         self.assertEqual(self.stamped(), "")
 
+    def test_redirects_and_and_are_not_a_background_start_but_a_failed_tool_drops_its_note(self):
+        for cmd in ("cargo test 2>&1 | tail -5", "cd x && make", "make &> out.log"):
+            self.call("pre", agent_id="A1", tool_input={"command": cmd})
+            self.call("post", agent_id="A1", tool_input={"command": cmd})
+        time.sleep(3.5)
+        self.assertEqual(self.stamped(), "")
+        self.call("pre", agent_id="A1")
+        d = os.path.join(self.t, f"hivemux-{os.getuid()}-agentproc")
+        self.assertTrue(os.path.exists(os.path.join(d, "tu1")))
+        self.call("fail", agent_id="A1")
+        self.assertFalse(os.path.exists(os.path.join(d, "tu1")))
+
+    def test_without_a_claude_pid_nothing_is_stamped(self):
+        script = 'JQ=jq; input="$1"; field() { printf "%s" "$input" | "$JQ" -r --arg k "$1" \'.[$k] // empty\'; }\n' + self.fn + '\nagent_bg pre; agent_bg post\n'
+        payload = {"tool_name": "Bash", "tool_use_id": "tu1", "agent_id": "A1", "tool_input": {"command": "nohup x &"}}
+        subprocess.run(["bash", "-c", script, "x", json.dumps(payload)], env={k: v for k, v in dict(os.environ, TMPDIR=self.t).items() if k != "CLAUDE_PID"})
+        time.sleep(3.5)
+        self.assertEqual(self.stamped(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -141,6 +141,12 @@ class Squash(unittest.TestCase):
         q.recheck_unseen()
         return got, q.state().get("unseen")
 
+    def test_an_unseen_entry_without_at_is_dropped_not_an_error(self):
+        q, sha = self.make(["f1.txt"])
+        q.save_state({"unseen": {"r1": {"tip": sha}}})
+        q.recheck_unseen()
+        self.assertFalse(q.state().get("unseen"))
+
     def test_r6_async_merge_seen_later_says_on_main_once(self):
         q, sha = self.make(["f1.txt", "f2.txt"])
         got, left = self.unseen(q, sha, 10)

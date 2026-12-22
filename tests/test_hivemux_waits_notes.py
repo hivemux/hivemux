@@ -48,6 +48,16 @@ class WaitsLenient(unittest.TestCase):
         out, told = hw.due(d, roles, "s", panes, told, 100100)
         self.assertEqual(out, [])
 
+    def test_a_line_whose_typing_failed_can_be_put_back_to_untold(self):
+        d = self.notes("Waiting: lead\n")
+        roles = [{"id": "dev", "label": "dev", "lead": False}, {"id": "lead", "label": "lead", "lead": True}]
+        out, told = hw.due(d, roles, "s", {"dev": ("%1", "idle", 0, False)}, {}, 100000)
+        undo = told.pop("_undo")
+        self.assertTrue(any(v[0] for k, v in told.items() if k.startswith("bad|")))
+        told.update(undo["%1"])
+        self.assertFalse(any(v[0] for k, v in told.items() if k.startswith("bad|")))
+        self.assertEqual(len(hw.due(d, roles, "s", {"dev": ("%1", "idle", 0, False)}, told, 100100)[0]), 1)
+
 
 class WaitsNoGuess(unittest.TestCase):
     ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]

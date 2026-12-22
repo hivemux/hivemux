@@ -171,6 +171,15 @@ class Caller(unittest.TestCase):
         finally:
             team.send_msg = saved[0]
         self.assertEqual(sent, ["A/tool"])
+        team.send_msg = lambda session, to, text, frm="", kind="action", at=0: sent.append(frm) or ("1", False)
+        team.role_of = lambda pane: None                      # a plain shell in A's folder, no pane role
+        sent.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                team.tell_cmd("B", ["planner", "hi"])
+        finally:
+            team.send_msg, team.role_of = saved[0], saved[1]
+        self.assertEqual(sent, ["A/user"])
         # every command main() dispatches is refused or listed, so a new one fails here until it is classified
         import re
         src = open(os.path.join(os.path.dirname(team.__file__), "hivemux-team")).read()

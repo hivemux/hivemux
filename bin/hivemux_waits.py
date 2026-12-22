@@ -88,6 +88,11 @@ def due(notes_dir, roles, session, panes, told, now):
     seen, bad = dict(told.get("_seen") or {}), []
     found = waits(notes_dir, now, seen, bad)
     keep["_seen"] = {k: v for k, v in seen.items() if any(f"{a}|{b}|{c}" == k for a, b, c, _ in found)}
+    by_pane = {}                        # pane -> {key: value before}: put back when typing to it fails
+
+    def told_now(key, val, pane):
+        by_pane.setdefault(pane, {})[key] = told.get(key, [0, 0])
+        keep[key] = val
     for rid, line in bad:               # the writer hears once that a line cannot be read
         key = f"bad|{rid}|{line}"
         keep[key] = told.get(key, [0, 0])
@@ -95,7 +100,7 @@ def due(notes_dir, roles, session, panes, told, now):
         if keep[key][0] or unready(p, now):
             continue
         out.append((p[0], f"(hivemux) Your note has a Waiting line I cannot read: {line!r}. Write it as: Waiting: <role> — <what> (since HH:MM)"))
-        keep[key] = [1, now]
+        told_now(key, [1, now], p[0])
     for rid, who, what, since in found:
         key = f"{rid}|{who}|{what}|{int(since)}"
         times, last = told.get(key, [0, 0])
@@ -106,7 +111,7 @@ def due(notes_dir, roles, session, panes, told, now):
             if times or now - since < WAITED or unready(p, now):
                 continue
             out.append((p[0], f"(hivemux) Your Waiting line names '{who}', who is not on the team: {what!r}. Name a role, or ask the person through the questions file."))
-            keep[key] = [1, now]
+            told_now(key, [1, now], p[0])
             continue
         if r["id"] == rid or now - since < WAITED or times >= TIMES or now - last < AGAIN:
             continue
@@ -118,8 +123,9 @@ def due(notes_dir, roles, session, panes, told, now):
         text = (f"(hivemux) {names.get(rid, rid)} ({to}) has been waiting since {hm} for: {what}. " +
                 "If it is yours, do it or answer them with SendMessage; if it is not, tell them who it is for.")
         out.append((p[0], text))
-        keep[key] = [times + 1, now]
+        told_now(key, [times + 1, now], p[0])
     merged = {}                         # one message a pane: each typed prompt wakes it once
     for pane, text in out:
         merged[pane] = merged[pane] + "\n" + text[len("(hivemux) "):] if pane in merged else text
+    keep["_undo"] = by_pane
     return list(merged.items()), keep

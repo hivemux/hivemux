@@ -13,6 +13,18 @@ def load():
     return m
 
 
+class KeepAmbiguous(unittest.TestCase):
+    def test_a_number_that_is_a_pid_and_a_port_of_another_is_refused(self):
+        m = load()
+        m.cputimes = lambda: {5173: (0, "x"), 900: (0, "y")}
+        m.sockets = lambda: ({900: {"5173"}}, {})
+        added = []
+        m.hivemux_ledger.keep_add = lambda *a: added.append(a)
+        self.assertEqual(m.keep_cmd(["5173"]), 1)
+        self.assertEqual(added, [])
+        self.assertEqual(m.keep_cmd(["900"]), 0)
+
+
 class Judge(unittest.TestCase):
     def setUp(self):
         self.m = load()

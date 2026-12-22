@@ -205,14 +205,21 @@ working() {
 # 서브에이전트가 백그라운드로 남기는 명령: Pre 가 시작 시각을 적고, Post 가 남은 프로세스를 장부에 쓰게 한다. 본 세션은 쓰지 않는다
 agent_bg() {
   [ -n "$(field agent_id)" ] || return 0
-  case "$input" in *nohup*|*setsid*|*'&'*|*'"run_in_background":true'*|*'"run_in_background": true'*) ;; *) return 0 ;; esac
   local d="${TMPDIR:-/tmp}/hivemux-$UID-agentproc" id; id="$(field tool_use_id)"; [ -n "$id" ] || return 0
+  [ "$1" = fail ] && { rm -f "$d/$id"; return 0; }       # the tool failed: no Post follows, drop the Pre note
+  case "$input" in *'"run_in_background":true'*|*'"run_in_background": true'*) ;;
+    *nohup*|*setsid*|*'&'*)
+      local c; c="$(printf '%s' "$input" | "$JQ" -r '.tool_input.command // empty' 2>/dev/null)"
+      c="${c//&&/ }"; c="${c//>&/ }"; c="${c//&>/ }"          # && and redirects are not a background &
+      case "$c" in *nohup*|*setsid*|*'&'*) ;; *) return 0 ;; esac ;;
+    *) return 0 ;; esac
+  [ -n "${CLAUDE_PID:-}" ] || return 0                     # no Claude pid: nothing to match, nothing guessed
   mkdir -p "$d" 2>/dev/null
   if [ "$1" = pre ]; then date +%s > "$d/$id" 2>/dev/null; else
     [ -f "$d/$id" ] || return 0
     local since cmd; since="$(cat "$d/$id")"; rm -f "$d/$id"
     cmd="$(printf '%s' "$input" | "$JQ" -r '.tool_input.command // empty' 2>/dev/null)"
-    ( sleep 2; "$(dirname "$0")/hivemux-reap" stamp "${CLAUDE_PID:-$PPID}" "$(field agent_id)" "$(field transcript_path)" "$since" "$cmd" >/dev/null 2>&1 & ) >/dev/null 2>&1 &
+    ( sleep 2; "$(dirname "$0")/hivemux-reap" stamp "$CLAUDE_PID" "$(field agent_id)" "$(field transcript_path)" "$since" "$cmd" >/dev/null 2>&1 & ) >/dev/null 2>&1 &
   fi
 }
 # Why it waits: kind, tool and one line, from the tool call (PermissionRequest, PreToolUse) or as given
@@ -431,7 +438,7 @@ case "$event" in
     working
     ;;
   PostToolUse|PostToolUseFailure)
-    case "$(field tool_name)" in Agent|Task) agents -1 ;; Bash) pwd_; [ "$event" = PostToolUse ] && agent_bg post ;; Edit|Write|MultiEdit|NotebookEdit) [ "$event" = PostToolUse ] && touched ;; esac
+    case "$(field tool_name)" in Agent|Task) agents -1 ;; Bash) pwd_; if [ "$event" = PostToolUse ]; then agent_bg post; else agent_bg fail; fi ;; Edit|Write|MultiEdit|NotebookEdit) [ "$event" = PostToolUse ] && touched ;; esac
     # the context size during a long turn too, once a minute (bin/hivemux-team ctx); Stop sets it at the end
     # 긴 턴 동안에도 컨텍스트 크기를 1분에 한 번 (bin/hivemux-team ctx). 끝나면 Stop 이 적는다
     now=$(date +%s); at="$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @claude_ctx_at 2>/dev/null)"

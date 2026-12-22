@@ -653,7 +653,12 @@ def keep_cmd(a):
         print("hivemux keep <pid|port> [why]", file=sys.stderr)
         return 2
     n, cpu, (listen, _) = int(a[0]), cputimes(), sockets()
-    pid = n if n in cpu else next((p for p, ports in listen.items() if a[0] in ports), 0)
+    by_port = next((p for p, ports in listen.items() if a[0] in ports), 0)
+    if n in cpu and by_port and by_port != n:
+        print(tr(f"{a[0]} 은 pid 이기도 하고 pid {by_port} 의 포트이기도 합니다. 포트라면 `hivemux keep {by_port}` 를 쓰세요",
+                 f"{a[0]} is both a pid and the port of pid {by_port}: for the port use `hivemux keep {by_port}`"), file=sys.stderr)
+        return 1
+    pid = n if n in cpu else by_port
     if pid not in cpu:
         print(tr(f"{a[0]}: 그런 프로세스도 포트도 없습니다", f"{a[0]}: no such process or port"), file=sys.stderr)
         return 1

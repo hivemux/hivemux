@@ -5553,7 +5553,7 @@ def tell_cmd(session, args):
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
         die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
-    mid, got = send_msg(session, to, text, (f"{other}/" if other and (frm or found) else "") + (frm or (found[3]["id"] if found else "user")), kind, at if kind == "action" else 0)
+    mid, got = send_msg(session, to, text, (f"{other}/" if other else "") + (frm or (found[3]["id"] if found else "user")), kind, at if kind == "action" else 0)
     if at and kind == "action":
         print(tr(f"{time.strftime('%H:%M', time.localtime(at))} 까지 붙들어 둡니다", f"held until {time.strftime('%H:%M', time.localtime(at))}"), f"[m{mid}]")
         return
@@ -5943,9 +5943,13 @@ def waits_loop(session, folder):
             if sum(len(ib.promote_fyi(r, w)) for r, w in hivemux_waits.fyi_due(hivemux_waits.waits(notes, now), roles, session, panes)):
                 inbox_kick(session)      # a waiter's fyi goes out now / 기다리는 쪽의 fyi 를 보낸다
             out, told = hivemux_waits.due(notes, roles, session, panes, told, now)
+            undo = told.pop("_undo", {})
             for pane, text in out:
-                type_in(pane, text)
-                hivemux_logs.log(log, f"{time.strftime('%F %T')} told {pane}: {text[:160]}")
+                if type_in(pane, text):
+                    hivemux_logs.log(log, f"{time.strftime('%F %T')} told {pane}: {text[:160]}")
+                else:                   # not typed: "told" must not say it was, the next round tries again
+                    told.update(undo.get(pane, {}))
+                    hivemux_logs.log(log, f"{time.strftime('%F %T')} not typed to {pane}, will retry")
             with open(told_path, "w") as f:
                 json.dump(told, f)
             if not hivemux_waits.waits(notes, now) and all(told.get(f"bad|{r}|{l}", [0])[0] for r, l in bad):
@@ -6157,7 +6161,10 @@ def watch_loop(folder):
                 print(time.strftime("%F %T"), n, repr(e), flush=True)
                 continue
             if w and w.get("wake"):
-                _watch_wake(folder, path, w)
+                try:
+                    _watch_wake(folder, path, w)
+                except (Exception, SystemExit) as e:   # a failed wake does not end the runner while lanes run
+                    print(time.strftime("%F %T"), n, repr(e), flush=True)
             on += bool(w and (w.get("on") or w.get("wake")))
         deploy_follow_safe(folder)      # a merge while every role rests is recorded on the tick / 모두 쉬는 동안의 머지도 이 틱에 기록
         try:
