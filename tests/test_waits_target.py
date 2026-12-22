@@ -25,8 +25,8 @@ class TargetTest(unittest.TestCase):
     def test_by_name(self):
         self.assertEqual(waits.target("@Tester", ROLES, "proj")["id"], "qa")
 
-    def test_falls_back_to_lead(self):
-        self.assertEqual(waits.target("nobody", ROLES, "proj")["id"], "boss")
+    def test_unknown_name_is_no_role_not_the_lead(self):
+        self.assertIsNone(waits.target("ghost", ROLES, "proj"))
 
 
 if __name__ == "__main__":
