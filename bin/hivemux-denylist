@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""PreToolUse deny list (bin/hivemux-hook): the team's own `[deny]` table in .hivemux/team.toml, `"<regex>" = "<reason>"`.
+A Bash command, or the file of an Edit/Write, that matches a pattern is refused and the reason is shown to the role.
+Off without the table; a pattern that is not a regex, an unreadable file, anything unexpected: allowed. Always exits 0.
+팀 설정의 [deny] 표: 패턴에 맞는 명령/파일은 이유와 함께 거절한다. 표가 없으면 아무 일도 없다"""
+import json
+import os
+import re
+import sys
+
+
+def _str(x):
+    return x[1:-1] if x[0] == "'" else json.loads(x)
+
+
+def rules(cwd):
+    """The [deny] table of the nearest team.toml, read line by line (no toml module before Python 3.11) / 가장 가까운 team.toml 의 [deny] 표"""
+    d = os.path.abspath(cwd or ".")
+    while True:
+        p = os.path.join(d, ".hivemux", "team.toml")
+        if os.path.isfile(p):
+            out, on = {}, False
+            for line in open(p, encoding="utf-8"):
+                t = line.strip()
+                if t.startswith("["):
+                    on = t.split("#")[0].strip() == "[deny]"
+                elif on:
+                    m = re.match(r'("(?:[^"\\]|\\.)*"|\'[^\']*\')\s*=\s*("(?:[^"\\]|\\.)*"|\'[^\']*\')', t)
+                    if m:
+                        out[_str(m.group(1))] = _str(m.group(2))
+            return out
+        if os.path.dirname(d) == d:
+            return {}
+        d = os.path.dirname(d)
+
+
+def main():
+    try:
+        d = json.load(sys.stdin)
+        ti = d.get("tool_input") or {}
+        text = ti.get("command") if d.get("tool_name") == "Bash" else ti.get("file_path") if d.get("tool_name") in ("Edit", "Write", "NotebookEdit") else ""
+        if not isinstance(text, str) or not text:
+            return 0
+        for pat, why in rules(d.get("cwd")).items():
+            try:
+                hit = re.search(pat, text)
+            except re.error:
+                continue
+            if hit:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                         "permissionDecisionReason": f"(hivemux) Refused by this team's [deny] list: {why}"}}))
+                return 0
+    except Exception:
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

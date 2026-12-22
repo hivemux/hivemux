@@ -29,7 +29,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R] [-s S]
                                               (a role) put a question on My turn, the same way every time / 내 차례에 질문 올리기: 늘 같은 모양으로
   hivemux-team ask --checked <heading> | --withdraw <heading> <reason> | <question> ... --update <heading> [--changed <line>]
-  hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [--commit SHA] [--follow CMD] [-s S]
+  hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [--commit SHA] [--follow CMD] [--retry-of REL] [-s S]
   hivemux-team deploy close <lane> <release> --reason superseded|verified|dropped|'<text>'
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
@@ -4192,7 +4192,15 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
                 rec.update({"n": n, "of": of})
             if detail:
                 rec["detail"] = detail[:200]
-            was = (r["stages"].get(key) or {}).get("state")
+            prev = r["stages"].get(key) or {}
+            was = prev.get("state")
+            tries = (r.setdefault("tries", {})).setdefault(key, [])       # J5: a stage that is run again keeps its earlier attempts / 다시 돌린 단계는 이전 시도를 남긴다
+            if st == "run" and not m and was in ("fail", "done"):
+                tries.append({"n": prev.get("try") or len(tries) + 1, "state": was, "at": prev.get("at", now), "detail": prev.get("detail", "")})
+                del tries[:-9]
+            if tries:
+                rec["try"] = len(tries) + 1
+                rec["failed"] = sum(1 for t in tries if t["state"] == "fail")
             r["stages"][key] = rec
             out = deploy_out_stage(L["stages"], conf)
             back = st == "run" and not m and (was == "done" or bool(r.get("closed")))     # only a fresh run of one that went out or was closed; never a late done, a progress write or a repeat
@@ -4748,17 +4756,37 @@ def question_refresh(session, keys=None, auto=False):
     return tr(f"{len(per)}개 역할에 질문 {n}개 확인을 부탁했습니다", f"Asked {len(per)} role(s) to check {n} question(s)") if n else ""
 
 
+def _ask_words(text):
+    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 1}
+
+
+def open_same_question(text, question, share=0.7):
+    """The heading of an open question that says the same (most of the shorter one's words are in the other), or "" / 이미 열린 같은 질문의 제목"""
+    new = _ask_words(question)
+    if not new:
+        return ""
+    for _, head, body in question_sections(text)[1]:
+        if ANSWERED_RE.search(head):
+            continue
+        old = _ask_words(" ".join(l for l in body if l.strip() and not l.startswith("<!--") and not re.match(r"^(\(recommended\) )?[A-F]\. |^\[", l)))
+        if old and len(old & new) >= share * min(len(old), len(new)):
+            return WAITING_RE.sub("", head.replace("## ", "", 1)).strip()
+    return ""
+
+
 def ask_cmd(session, args):
     """hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]
     Puts one question to the user in .hivemux/questions.md the one way the Board tab reads it: the heading, the question, the choices
     (A. name — reason), the files and links. Roles used to write this by hand, each in its own form, and the page missed some.
     사용자에게 질문 하나를 .hivemux/questions.md 에 상황판이 읽는 한 가지 모양으로 올린다: 제목, 질문, 선택지 (A. 이름 — 이유),
     파일과 링크. 역할이 직접 적었더니 모양이 제각각이라 화면이 놓치는 것이 있었다."""
-    opts, links, rec, role_id, text, mark = [], [], "", None, [], {}
+    opts, links, rec, role_id, text, mark, again = [], [], "", None, [], {}, False
     i = 0
     while i < len(args):
         a = args[i]
-        if a in ("--option", "--link", "--recommend", "--role", "--update", "--changed", "--withdraw", "--checked"):
+        if a == "--again":
+            again, i = True, i + 1
+        elif a in ("--option", "--link", "--recommend", "--role", "--update", "--changed", "--withdraw", "--checked"):
             if i + 1 >= len(args):
                 die(tr(f"{a} 에 값이 없습니다", f"{a} needs a value"))
             v = args[i + 1]
@@ -4807,6 +4835,10 @@ def ask_cmd(session, args):
     os.makedirs(team_dir(folder), exist_ok=True)
     with locked(path):
         old = _read(path)
+        same = None if again else open_same_question(old, question)
+        if same:
+            die(tr(f"같은 질문이 이미 열려 있습니다: {same}. 그 질문을 고치려면 --update '{same[:40]}', 다른 질문이면 --again 을 붙이십시오",
+                   f"The same question is already open: {same}. Change it with --update '{same[:40]}', or add --again if it is a different one"))
         with open(path, "a" if old else "w", encoding="utf-8") as f:
             f.write(("\n" if old and not old.endswith("\n\n") else "") + "\n".join(body) + "\n")
     print(tr(f"질문 1개를 내 차례에 올렸습니다: {head[3:]}", f"Question put on My turn: {head[3:]}"))
@@ -4826,7 +4858,7 @@ def deploy_cmd(session, args):
         deploy_close(session, rest[0], rest[1], reason)
         print(tr(f"닫았습니다 · {rest[0]} {rest[1]} {reason}", f"Closed · {rest[0]} {rest[1]} {reason}".rstrip()))
         return
-    flags = {"--progress": "", "--detail": "", "--note": "", "--stages": "", "--commit": "", "--follow": ""}
+    flags = {"--progress": "", "--detail": "", "--note": "", "--stages": "", "--commit": "", "--follow": "", "--retry-of": ""}
     many = {"--item": [], "--hold": []}
     pos, i = [], 0
     while i < len(args):
@@ -4850,6 +4882,8 @@ def deploy_cmd(session, args):
     _, folder = project(session)
     print(deploy_record(folder, pos[0], pos[1], pos[2] if len(pos) > 2 else "", pos[3] if len(pos) > 3 else "",
                         flags["--progress"], flags["--detail"], many["--item"], many["--hold"], flags["--note"], flags["--stages"], commit=flags["--commit"]))
+    if flags["--retry-of"]:         # J5: the same change under a new id: the old record is closed and linked / 새 id 로 다시: 옛 기록은 닫고 잇는다
+        deploy_close_in(folder, pos[0], flags["--retry-of"], "retried:" + pos[1])
     if flags["--follow"]:
         if not deploy_follow_start(folder, pos[0], pos[1], flags["--commit"], flags["--follow"]):
             die(tr("따라갈 수 없습니다 (나가는 단계나 역할이 없음)", "Cannot follow: no out stage or no role"))
@@ -5486,12 +5520,27 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
     _watch_write(path, w)
     watch_runner(folder)
     when = f"{at} {days or 'daily'}" if at else f"every {w['every'] // 60} min"
-    print(f"watch {name} on: {when}, " + ("until it passes" if end == "pass" else "no end" if end == "never" else
+    print(f"watch {name} on: {when}, first run {time.strftime('%H:%M', time.localtime(w['due']))}, " + ("until it passes" if end == "pass" else "no end" if end == "never" else
           "until " + time.strftime("%Y-%m-%d", time.localtime(end))) + f". Result: {watch_result(folder, w)}")
 
 
 def watch_result(folder, w):
     return os.path.join(team_dir(folder), "work", w["role"], "checks", w["name"] + ".txt")
+
+
+def _watch_keep_fail(res, n, keep=5):
+    """A failing run's output kept as <name>.fail.<n>.txt next to the result, the last `keep` of them; the path / 실패한 실행의 출력을 최근 5개 남긴다"""
+    base = res[:-4]
+    dst = f"{base}.fail.{n}.txt"
+    try:
+        shutil.copyfile(res, dst)
+        old = sorted((x for x in os.listdir(os.path.dirname(res)) if x.startswith(os.path.basename(base) + ".fail.")),
+                     key=lambda x: int(x[len(os.path.basename(base)) + 6:-4] or 0) if x[len(os.path.basename(base)) + 6:-4].isdigit() else 0)
+        for x in old[:-keep]:
+            os.remove(os.path.join(os.path.dirname(res), x))
+    except OSError:
+        return res
+    return dst
 
 
 def watch_stop(folder, name, why="stopped"):
@@ -6069,9 +6118,13 @@ def _watch_once(folder, path, now):
             upd["fail_since"] = 0
         if how != "not-yet" and w.get("mark"):
             upd["last_mark"] = mark      # a mark not yet in is tried again next time / 아직이면 다음에 다시
+        kept = _watch_keep_fail(res, upd["runs"]) if how == "fail" else res
         if how == "fail" and not w.get("follow"):
             upd["wake"] = {"at": now, "text": ai("", f"(hivemux watch {w['name']}) failed: {line or 'exit ' + str(rc)} — "
-                                                f"details in {res} (read the first lines). Fix it, or stop the watch: {WATCH} stop {w['name']}")}
+                                                f"details in {kept} (read the first lines). Fix it, or stop the watch: {WATCH} stop {w['name']}")}
+        if not w.get("runs") and not w.get("at") and now - w.get("due", now) > max(120, 2 * w.get("every", 0)):
+            late = f"(hivemux watch {w['name']}) ran its first time {int((now - w['due']) / 60)} min after it was due: the runner was not running. "
+            upd["wake"] = {"at": now, "text": ai("", late + (upd["wake"]["text"] if upd.get("wake") else "No action needed."))}
     fresh = _watch_read(path) or w          # stopped meanwhile stays stopped / 그사이 멈췄으면 멈춘 그대로
     fresh.update(upd)
     if fresh.get("on") and fresh.get("until") == "pass" and (fresh.get("last") or {}).get("how") == "pass" and "runs" in upd:

@@ -1858,7 +1858,8 @@ function dpStages(lane, r) {
     const s = r.stages[k] || null, st = s ? s.state : 'todo';
     const frac = s && s.of ? Math.min(1, s.n / s.of) : null;
     const w = st === 'done' ? 1 : st === 'run' ? (frac ?? 0.5) : st === 'fail' ? (frac ?? 1) : 0;
-    const sub = s ? (s.detail || (s.of ? `${s.n}/${s.of}` : (st === 'done' ? when(s.at) : ''))) : '';
+    const base = s ? (s.detail || (s.of ? `${s.n}/${s.of}` : (st === 'done' ? when(s.at) : ''))) : '';
+    const sub = s && s.try > 1 ? tr(`${s.try}번째 시도`, `try ${s.try}`) + (s.failed ? tr(` (${s.failed}번 실패)`, ` (${s.failed} failed)`) : '') + (base ? ' · ' + base : '') : base;
     return { k, st, w, sub, nof: s && s.of ? `${s.n}/${s.of}` : '' };
   });
 }
@@ -1867,6 +1868,7 @@ function dpStages(lane, r) {
 function dpReason(w) {
   w = String(w || '');
   if (/^superseded(:|$)/.test(w)) return tr('덮여서 닫음', 'Closed · superseded') + (w.includes(':') ? ' · ' + w.split(':').slice(1).join(':') : '');
+  if (/^retried:/.test(w)) return tr('다시 해서 닫음', 'Closed · retried') + ' · ' + w.slice(8);
   if (w === 'verified') return tr('확인 끝', 'Closed · verified');
   if (w === 'dropped') return tr('버림', 'Closed · dropped');
   return w ? tr('닫음', 'Closed') + ' · ' + w : tr('닫음', 'Closed');
