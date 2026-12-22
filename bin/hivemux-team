@@ -778,22 +778,32 @@ def templates():
 
 def _team_folder_of(cwd):
     """The team folder of cwd: the folder above it with a team, or, in a git worktree, the one of its main checkout"""
-    d = find_team(cwd)
-    if d:
-        return d
+    # a linked worktree resolves to its main checkout first: a repo that tracks .hivemux has a team.toml inside the worktree too
     try:
-        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=5)
-        common = r.stdout.strip()
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], capture_output=True, text=True, timeout=5)
+        gd, common = (r.stdout.split("\n") + ["", ""])[:2]
     except (OSError, subprocess.SubprocessError):
-        return None
-    return find_team(os.path.dirname(common)) if r.returncode == 0 and common else None
+        gd = common = ""
+    if r.returncode == 0 and common and gd and os.path.realpath(gd) != os.path.realpath(common):
+        return find_team(os.path.dirname(common))
+    return find_team(cwd)
+
+
+def _pane_is_live(pane):
+    """TMUX_PANE names a pane of the server this process started under. After a tmux restart a job's old %N is another pane:
+    TMUX field 2 (server pid) must be the live server's / TMUX 의 서버 pid 가 지금 서버와 같아야 칸 번호를 믿는다"""
+    t = os.environ.get("TMUX", "")
+    if not t:
+        return True                                      # no server pid to compare (tests, older shells)
+    parts = t.split(",")
+    return len(parts) >= 2 and parts[1] == tmux("display", "-p", "#{pid}").strip()
 
 
 def _caller_team():
     """(session by its pane, session by its folder): each "" when not known / (칸으로 아는 세션, 폴더로 아는 세션)"""
     by_pane = ""
     pane = os.environ.get("TMUX_PANE")
-    if pane:
+    if pane and _pane_is_live(pane):
         by_pane = tmux("display", "-p", "-t", pane, "#{session_name}").strip()
     by_dir, folder = "", _team_folder_of(os.getcwd())
     if folder:
@@ -1135,15 +1145,20 @@ def worktrees_view(folder):
 
 def project_label(folder):
     """The project's name as `hivemux worktree` files it: the tmux session of the folder, else the folder's name / 프로젝트 이름"""
+    import hivemux_ident
+    label = ""
     try:
         data = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "folders.tsv")
         for l in open(data):
             n, _, f = l.rstrip("\n").partition("\t")
             if f and os.path.realpath(f) == os.path.realpath(folder):
-                return n
+                label = n
+                break
     except OSError:
         pass
-    return os.path.basename(os.path.realpath(folder)) or "project"
+    label = label or os.path.basename(os.path.realpath(folder)) or "project"
+    # another repo already files its worktrees under this name: this one gets its own / 다른 저장소가 이미 쓰는 이름이면 따로
+    return hivemux_ident.unique_label(label, folder, [r for r in (worktrees_root(), old_worktrees_root()) if r])
 
 
 def worktree_of(folder, role):
@@ -1298,6 +1313,10 @@ def ensure_worktree(folder, role):
     git 저장소가 아니면 프로젝트 폴더"""
     path = worktree_of(folder, role)
     if os.path.isdir(path):
+        import hivemux_ident
+        if not hivemux_ident.same_repo(path, folder):
+            die(tr(f"{path} 는 이 프로젝트의 워크트리가 아닙니다 (다른 저장소). 그대로 쓰지 않습니다",
+                   f"{path} is not a worktree of this project (another repository): not reused"))
         return path
     if subprocess.run(["git", "-C", folder, "rev-parse", "--is-inside-work-tree"], capture_output=True).returncode != 0:
         print(tr(f"  {role['id']}: git 저장소가 아니라 프로젝트 폴더에서 일합니다", f"  {role['id']}: not a git repo, so it works in the project folder"))
@@ -1600,7 +1619,16 @@ def resume_args(target, sid, cwd):
     # a pane whose Claude never got a message has no recorded folder: where the pane is now (tmux-resurrect restores it)
     # 메시지를 한 번도 못 받은 Claude 의 칸은 기록된 폴더가 없다: 칸이 지금 있는 곳 (tmux-resurrect 가 되살린다)
     cwd = cwd or tmux("display", "-p", "-t", target, "#{pane_current_path}").strip()
-    folder = find_team(cwd)
+    # the team is the pane's session (its folder), else the pane's earlier mark; the cwd is a role's worktree, which may track
+    # its own copy of .hivemux. Two teams named: none (never a guess) / 팀은 칸의 세션, 아니면 이전 표시. cwd 는 역할의 워크트리다
+    sname = tmux("display", "-p", "-t", target, "#{session_name}").strip()
+    marked = tmux("show", "-pqv", "-t", target, "@hivemux-teamdir").strip()
+    known = {os.path.realpath(t) for t in (_team_folder_of(f) for f in (folder_of(sname) if sname else "",
+                                           os.path.dirname(marked.rstrip("/")) if marked.endswith("/.hivemux") else "") if f and os.path.isdir(f)) if t}
+    near = _team_folder_of(cwd) if cwd else None
+    if len(known) > 1 or (known and near and os.path.realpath(near) not in known):
+        return ""
+    folder = next(iter(known), None) or near
     if not folder:
         return ""
     team = load(team_dir(folder))
@@ -4923,6 +4951,16 @@ def claude_pid(pane):
     return ""
 
 
+def proc_start(pid):
+    """When a process started, the same text in any locale; "" when it is gone / 프로세스가 시작한 시각, 없으면 \"\""""
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, errors="replace", timeout=10,
+                             env=dict(os.environ, LC_ALL="C")).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return " ".join(out.split())
+
+
 def remember_pid(folder, pane, role):
     """A reply is addressed to a Claude by its pid (uds:/…/<pid>.sock). Keep which role each pid was, so a reply
     reads as that role even after its Claude is gone: .hivemux/pids.tsv ("<epoch> <pid> <role>")
@@ -4936,18 +4974,19 @@ def remember_pid(folder, pane, role):
     # `team up` 에서는 모든 역할의 SessionStart 가 한꺼번에 온다: 하나씩. 아니면 줄을 잃었다
     with locked(path):
         lines = _read(path).splitlines()[-400:]
-        lines.append(f"{int(time.time())}\t{pid}\t{role['id']}")
+        lines.append(f"{int(time.time())}\t{pid}\t{role['id']}\t{proc_start(pid)}")
         _put(path, "\n".join(lines) + "\n")
 
 
-def pid_role(folder, pid, at):
-    """The role the Claude with this pid was at a moment (pids get reused, so the last record before it)
-    그 순간 이 pid 의 Claude 가 어느 역할이었나 (pid 는 다시 쓰이니 그 전 마지막 기록)"""
+def pid_role(folder, pid, at, started=None):
+    """The role the Claude with this pid was at a moment (pids get reused, so the last record before it).
+    started: when the pid is a live process, its start time: only a record with the same start is that process
+    그 순간 이 pid 의 Claude 가 어느 역할이었나 (pid 는 다시 쓰이니 그 전 마지막 기록). started: 살아 있는 프로세스면 그 시작 시각"""
     best = None
     try:
         for line in open(os.path.join(team_dir(folder), "pids.tsv"), encoding="utf-8"):
-            t, p, r = (line.rstrip("\n").split("\t") + ["", "", ""])[:3]
-            if p == pid and t.isdigit() and int(t) <= at:
+            t, p, r, st = (line.rstrip("\n").split("\t") + ["", "", "", ""])[:4]
+            if p == pid and t.isdigit() and int(t) <= at and (not started or st == started):
                 best = r
     except OSError:
         pass
@@ -5013,7 +5052,8 @@ def role_by_address(session, team, to, folder=None, at=None):
                 break
         rid = pp.get(p)
     if not rid and folder:
-        rid = pid_role(folder, m.group(1), at if at is not None else int(time.time()))
+        # now: a live pid that is not under this session's role panes is no role of ours unless its start time was recorded
+        rid = pid_role(folder, m.group(1), at if at is not None else int(time.time()), proc_start(m.group(1)) if at is None else None)
     return next((r for r in team["role"] if r["id"] == rid), None)
 
 
@@ -5210,14 +5250,17 @@ def _next_at(w, now):
     return int(now + 86400)
 
 
-def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=""):
-    """A role hands a check to hivemux / 역할이 확인을 hivemux 에 맡긴다"""
+def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only=""):
+    """A role hands a check to hivemux. only: the team named with -s; a pane of another team is not that team's role
+    역할이 확인을 hivemux 에 맡긴다. only: -s 로 정한 팀. 다른 팀의 칸은 그 팀의 역할이 아니다"""
     import datetime
     found = role_of(pane) if pane else None
+    if found and only and found[0] != only:
+        found = None
     if found:
         session, folder, team, role = found
     else:
-        session, folder = project(None)
+        session, folder = project(only or None)
         team = load(team_dir(folder))
         role = next((r for r in team["role"] if r["id"] == rid), None) or die("Name the role: --role <role>")
     if not WATCH_NAME.match(name or ""):
@@ -5276,6 +5319,8 @@ def watch_cmd(session, pane, args, rid=""):
     """hivemux team watch add|list|stop … / 감시 명령"""
     sub = args[0] if args else "list"
     found = role_of(pane) if pane else None
+    if found and session and found[0] != session:
+        found = None                                     # -s names another team than this pane's: that team's watches
     folder = found[1] if found else project(session)[1]
     if sub == "add" and len(args) >= 2:
         o, i = {}, 2
@@ -5287,7 +5332,7 @@ def watch_cmd(session, pane, args, rid=""):
             else:
                 die(f"Unknown option: {k}")
         watch_add(pane, args[1], o.get("run", ""), o.get("mark", ""), o.get("every", ""), o.get("at", ""), o.get("days", ""),
-                  o.get("until", ""), rid)
+                  o.get("until", ""), rid, session or "")
     elif sub == "stop" and len(args) == 2:
         if not watch_stop(folder, args[1], "stopped by " + (found[3]["id"] if found else "user")):
             die(f"No such watch: {args[1]}")
@@ -5304,7 +5349,8 @@ def watch_cmd(session, pane, args, rid=""):
 def mod_hold(pane):
     """Why what was sent to the pane's Claude still waits in the mod's file: 'busy', 'dialog', or '' (nothing waits)
     mod 의 파일에서 아직 기다리는 이유: busy(작업 중), dialog(대화창), 없으면 ''"""
-    box = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "mod", pane.lstrip("%") + ".do")
+    server = tmux("display", "-p", "-t", pane, "#{pid}").strip()
+    box = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "mod", f"{server}-{pane.lstrip('%')}.do")
     try:
         if os.path.exists(box):
             return open(box + ".why", encoding="utf-8").read().strip()[:12]
@@ -5501,6 +5547,11 @@ def queue_of(session):
     cfg.setdefault("qa", [])
     cfg.setdefault("lead", next((r["id"] for r in team["role"] if r.get("lead")), ""))
     tip = cfg.get("tip") or os.path.join(worktrees_root(), project_label(folder), "queue-tip")
+    if os.path.isdir(tip):
+        import hivemux_ident
+        if not hivemux_ident.same_repo(tip, folder):
+            die(tr(f"줄의 작업 폴더 {tip} 는 이 프로젝트의 워크트리가 아닙니다 (다른 저장소)",
+                   f"The queue's tip {tip} is not a worktree of this project (another repository)"))
 
     def say(role, text):
         # kept as a file even when the role is busy. No such role (a typo at submit): the lead gets it, the run goes on
@@ -5598,11 +5649,12 @@ def queue_cmd(session, args):
         q, sess, folder = queue_of(session)
         team = load(team_dir(folder))
         lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])
-        watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"])
+        watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"], only=sess)
         print(tr("줄 감시를 켰습니다 (2분마다)", "Queue watch on (every 2 minutes)"))
     elif sub == "off":
         q, sess, folder = queue_of(session)
-        watch_stop(folder, "queue", "stopped by user")
+        if not watch_stop(folder, "queue", "stopped by user"):
+            die(tr("줄 감시가 켜져 있지 않습니다", "No queue watch is on for this team"))
         print(tr("줄 감시를 껐습니다", "Queue watch off"))
     elif sub == "bypass":
         reason = ""

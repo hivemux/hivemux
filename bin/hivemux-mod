@@ -23,12 +23,35 @@ def has_mod(pane):
     return out.stdout.strip() == "1"
 
 
+def server_pid(pane):
+    out = subprocess.run([TMUX, "display", "-p", "-t", pane, "#{pid}"], capture_output=True, text=True, errors="replace")
+    return out.stdout.strip() if out.returncode == 0 and out.stdout.strip().isdigit() else ""
+
+
+def drop_old(box, server):
+    """A box of an earlier tmux server (its pane numbers now name other panes), or the old unkeyed kind, is never run / 이전 서버의 것은 지운다"""
+    try:
+        names = os.listdir(box)
+    except OSError:
+        return
+    for n in names:
+        if n.endswith((".do", ".do.why", ".do.taken")) and not n.startswith(server + "-"):
+            try:
+                os.unlink(os.path.join(box, n))
+            except OSError:
+                pass
+
+
 def send(pane, text):
     if not has_mod(pane):
         return False
+    server = server_pid(pane)
+    if not server:
+        return False                    # the server of the pane is not known: not sent, never to another pane / 서버를 모르면 보내지 않는다
     box = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux", "mod")
-    path = os.path.join(box, pane.lstrip("%") + ".do")
+    path = os.path.join(box, f"{server}-{pane.lstrip('%')}.do")
     os.makedirs(box, exist_ok=True)
+    drop_old(box, server)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"text": text}, f, ensure_ascii=False)

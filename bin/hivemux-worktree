@@ -314,7 +314,13 @@ def main_repo(d):
 
 
 def project_name(main):
-    """The project (tmux session) whose folder this is, else the folder's name / 이 폴더의 프로젝트 이름, 없으면 폴더 이름"""
+    """The project (tmux session) whose folder this is, else the folder's name; a name another repo's worktrees already use gets a suffix
+    이 폴더의 프로젝트 이름, 없으면 폴더 이름. 다른 저장소가 쓰는 이름이면 꼬리를 붙인다"""
+    import hivemux_ident
+    return hivemux_ident.unique_label(_project_name(main), main, ROOTS)
+
+
+def _project_name(main):
     try:
         for l in open(os.path.join(DATA, "folders.tsv")):
             n, _, f = l.rstrip("\n").partition("\t")

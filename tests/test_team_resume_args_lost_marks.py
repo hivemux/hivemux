@@ -44,5 +44,20 @@ class LostMarks(unittest.TestCase):
         self.assertEqual(self.marked, ["planner"])
 
 
+class TeamFromSessionNotCwd(LostMarks):
+    def test_cwd_in_another_team_is_refused(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        os.makedirs(os.path.join(self.folder, ".hivemux")); open(os.path.join(self.folder, ".hivemux", "team.toml"), "w").close()
+        os.makedirs(os.path.join(other, ".hivemux")); open(os.path.join(other, ".hivemux", "team.toml"), "w").close()
+        T.find_team = lambda cwd: cwd if os.path.isfile(os.path.join(cwd, ".hivemux", "team.toml")) else ""
+        saved = T.folder_of
+        self.addCleanup(setattr, T, "folder_of", saved)
+        T.folder_of = lambda s: self.folder
+        self.assertEqual(T.resume_args("%1", "new-id", other), "")      # the pane's session is one team, the cwd another
+        self.assertEqual(self.marked, [])
+        self.assertEqual(T.resume_args("%1", "new-id", self.folder), "--flag")
+
+
 if __name__ == "__main__":
     unittest.main()

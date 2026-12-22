@@ -47,6 +47,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(got[12][0], "dev")
         self.assertEqual(got[15][0], "claude")
 
+    def test_second_live_server_is_not_an_earlier_one(self):
+        t = {12: P("node vite dev", pane="%3", server="55"), 13: P("node vite dev", pane="%3", server="56")}
+        self.m._ALIVE.update({"55": True, "56": False})
+        self.assertEqual([p for p, _, _ in self.m.orphans(t, "100", {"%3"})], [13])
+
     def test_only_one_pane_when_it_just_closed(self):
         t = {1: P("node vite dev", pane="%9", server="100"), 2: P("node vite dev", pane="%8", server="100")}
         self.assertEqual([p for p, _, _ in self.m.orphans(t, "100", {"%3"}, only_pane="%9")], [1])

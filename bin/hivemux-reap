@@ -133,6 +133,20 @@ def protected(t):
     return out | {os.getpid()}
 
 
+_ALIVE = {}
+
+
+def server_alive(pid):
+    """True when pid is a running tmux: another live server's processes are not orphans / pid 가 돌고 있는 tmux 인가"""
+    if pid not in _ALIVE:
+        try:
+            out = subprocess.run(["ps", "-p", pid, "-o", "command="], capture_output=True, text=True, errors="replace", timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = "tmux"                                # cannot tell: leave it alone
+        _ALIVE[pid] = "tmux" in out
+    return _ALIVE[pid]
+
+
 def orphans(t, server, panes, only_pane=None):
     """[(pid, kind, why)] ownerless processes that may be ended / 끝내도 되는 주인 없는 프로세스"""
     skip, out = protected(t), []
@@ -143,7 +157,7 @@ def orphans(t, server, panes, only_pane=None):
             gone = p["pane"] == only_pane and p["server"] == server
             why = "pane closed"
         elif p["server"] != server:
-            gone, why = True, "started under an earlier tmux server"
+            gone, why = not server_alive(p["server"]), "started under an earlier tmux server"
         elif p["pane"] not in panes:
             gone, why = True, "its pane is closed"
         else:

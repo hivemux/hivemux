@@ -31,13 +31,15 @@ async function where($: EngineInterface): Promise<Where> {
   // 칸에 그려지는 Claude 만: 거기서 도는 claude -p 나 Agent SDK (bin/hivemux-sdk) 는 칸을 그것에 맡긴다
   const drawn = (await $.session.surfaces()).includes('terminal') && (await $.env.get('HIVEMUX_SDK')) !== '1'
   const id = drawn ? await $.env.get('TMUX_PANE') : undefined
+  // the box is keyed by the tmux server too: after a restart the pane numbers name other panes (bin/hivemux-mod)
+  const server = /^[^,]*,(\d+),/.exec((await $.env.get('TMUX')) ?? '')?.[1]
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? ''
   const m = /\/hivemux\/accounts\/([^/]+)\/?$/.exec(dir)
   const xdg = await $.env.get('XDG_DATA_HOME')
   const home = (await $.env.get('HOME')) ?? ''
   const data = `${xdg || `${home}/.local/share`}/hivemux`
   const account = m?.[1] ?? 'default'
-  return { id, account, inbox: id ? `${data}/mod/${id.replace('%', '')}.do` : '', limits: `${data}/limits/${account}.tsv` }
+  return { id, account, inbox: id && server ? `${data}/mod/${server}-${id.replace('%', '')}.do` : '', limits: `${data}/limits/${account}.tsv` }
 }
 
 async function measure($: EngineInterface, w: Where, context: SessionContextUsage, limits: SessionRateLimit[]) {

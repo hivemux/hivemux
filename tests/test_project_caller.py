@@ -55,6 +55,28 @@ class Caller(unittest.TestCase):
         os.chdir(wt)
         self.assertEqual(team.project(None), ("A", self.a))
 
+    def test_a_worktree_with_tracked_team_files_gives_the_main_checkouts_team(self):
+        subprocess.run(["git", "init", "-q", self.a], check=True)
+        subprocess.run(["git", "-C", self.a, "add", "-f", ".hivemux/team.toml"], check=True)
+        subprocess.run(["git", "-C", self.a, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "x"], check=True)
+        wt = os.path.join(self.tmp, "wt2")
+        subprocess.run(["git", "-C", self.a, "worktree", "add", "-q", wt], check=True)
+        self.assertTrue(os.path.exists(os.path.join(wt, ".hivemux", "team.toml")))
+        os.chdir(wt)
+        self.assertEqual(team.project(None), ("A", self.a))
+
+    def test_a_pane_id_from_an_earlier_tmux_server_is_no_pane(self):
+        os.chdir(self.none)
+        os.environ["TMUX_PANE"], os.environ["TMUX"] = "%a", "/tmp/s,111,0"
+        team.tmux = lambda *a: "222\n" if a[-1] == "#{pid}" else "A\n"
+        try:
+            with self.assertRaises(SystemExit):
+                team.project(None)
+            os.environ["TMUX"] = "/tmp/s,222,0"
+            self.assertEqual(team.project(None)[0], "A")
+        finally:
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+
     def test_no_pane_and_no_team_folder_is_an_error(self):
         os.chdir(self.none)
         with self.assertRaises(SystemExit):

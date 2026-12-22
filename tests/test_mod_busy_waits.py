@@ -21,10 +21,10 @@ class ModBusy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
             box = os.path.join(d, "hivemux", "mod")
             os.makedirs(box)
-            open(os.path.join(box, "9.do.why"), "w").write("busy")
-            with mock.patch.object(m, "has_mod", return_value=True):
+            open(os.path.join(box, "77-9.do.why"), "w").write("busy")
+            with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m, "server_pid", return_value="77"):
                 self.assertIsNone(m.send("%9", "[m1] hi"))
-            self.assertTrue(os.path.exists(os.path.join(box, "9.do")))
+            self.assertTrue(os.path.exists(os.path.join(box, "77-9.do")))
 
     def test_type_in_does_not_type_when_waiting(self):
         import sys
@@ -37,6 +37,25 @@ class ModBusy(unittest.TestCase):
             typed.assert_not_called()
 
 
+class RestartBox(unittest.TestCase):
+    def test_a_box_of_an_earlier_server_is_dropped_and_never_shared(self):
+        m = load()
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
+            box = os.path.join(d, "hivemux", "mod")
+            os.makedirs(box)
+            for n in ("9.do", "55-9.do", "55-9.do.why"):
+                open(os.path.join(box, n), "w").write("{}")
+            with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m, "server_pid", return_value="77"), \
+                    mock.patch.object(m.time, "sleep"):
+                m.send("%9", "[m3] x")
+            self.assertEqual([n for n in os.listdir(box) if not n.startswith("77-")], [])
+
+    def test_unknown_server_is_not_sent(self):
+        m = load()
+        with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m, "server_pid", return_value=""):
+            self.assertFalse(m.send("%9", "[m1] hi"))
+
+
 class SecondWhileFirstWaits(unittest.TestCase):
     def test_an_earlier_one_still_waiting_is_a_wait_not_a_failure(self):
         # QA 12-21: the runner's retry found the first .do still there, send failed (exit 1) and type_in typed it into Claude Code's queue
@@ -44,9 +63,9 @@ class SecondWhileFirstWaits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
             box = os.path.join(d, "hivemux", "mod")
             os.makedirs(box)
-            with open(os.path.join(box, "9.do"), "w") as f:
+            with open(os.path.join(box, "77-9.do"), "w") as f:
                 f.write("{}")
-            with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m.time, "sleep"):
+            with mock.patch.object(m, "has_mod", return_value=True), mock.patch.object(m, "server_pid", return_value="77"), mock.patch.object(m.time, "sleep"):
                 self.assertIsNone(m.send("%9", "[m2] again"))
 
     def test_type_in_free_never_types_into_a_working_claude(self):
@@ -71,13 +90,14 @@ class CardBadge(unittest.TestCase):
         import sys
         sys.path.insert(0, sys_path)
         loader.exec_module(m)
+        m.tmux = lambda *a: "77\n"
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_DATA_HOME": d}):
             box = os.path.join(d, "hivemux", "mod"); os.makedirs(box)
             self.assertEqual(m.mod_hold("%7"), "")
-            open(os.path.join(box, "7.do"), "w").write("{}")
-            open(os.path.join(box, "7.do.why"), "w").write("busy")
+            open(os.path.join(box, "77-7.do"), "w").write("{}")
+            open(os.path.join(box, "77-7.do.why"), "w").write("busy")
             self.assertEqual(m.mod_hold("%7"), "busy")
-            os.unlink(os.path.join(box, "7.do"))              # taken: no longer waiting
+            os.unlink(os.path.join(box, "77-7.do"))              # taken: no longer waiting
             self.assertEqual(m.mod_hold("%7"), "")
 
     def test_dialog_is_a_wait_and_the_card_follows_the_server(self):
