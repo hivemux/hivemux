@@ -650,6 +650,47 @@ def tree_blocked(t, tree, root, server, cpu, listen, inbound):
     return ""
 
 
+def ps_rows():
+    """Who owns what, read only: every server a Claude started (by its pane's environment) and every process of the subagent ledger.
+    [{pid, ports, role, pane, starter_alive, claude_there, agent, agent_ended, kept, idle_age, connections, cwd}] / 누가 무엇을 가졌나 (읽기만)"""
+    st = tmux_state()
+    server = st[0] if st else ""
+    t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
+    led = {(r["pid"], r["start"]): r for r in hivemux_ledger.ledger()}
+    rows, skip = [], protected(t)
+    for pid, p in sorted(t.items()):
+        st_ = cpu.get(pid, (0, ""))[1]
+        r = led.get((pid, st_))
+        started = bool(p["pane"] and p["claude"] and listen.get(pid))
+        if not (started or r) or pid in skip or kind_of(p["cmd"]) in ("claude", "sdk", "shell") or any(os.path.basename(w).startswith("hivemux") for w in p["cmd"].split()[:2]):
+            continue
+        ports = sorted(listen.get(pid, ()))
+        rows.append({"pid": pid, "ports": ports, "role": panes.get(p["pane"], ("", ""))[0], "pane": p["pane"],
+                     "starter_alive": p["claude"] in t and kind_of(t[p["claude"]]["cmd"]) in ("claude", "sdk"),
+                     "claude_there": claude_there(p, t, server, panes) if server else False,
+                     "agent": r["agent"] if r else "", "agent_ended": bool(r and hivemux_ledger.agent_ended(r["agent"], r["transcript"])),
+                     "kept": hivemux_ledger.kept(pid, st_), "age": p["age"], "connections": sum(inbound.get(x, 0) for x in ports),
+                     "cwd": cwd_of(pid), "cmd": p["cmd"][:100]})
+    return rows
+
+
+def ps_cmd(a):
+    """hivemux ps [--json] [--mine]: the servers and subagent processes with their owners (--mine: those started in my pane)"""
+    rows = ps_rows()
+    if "--mine" in a:
+        import hivemux_ident
+        me = hivemux_ident.my_pane()
+        rows = [r for r in rows if me and r["pane"] == me]
+    if "--json" in a:
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    for r in rows:
+        who = (r["role"] or r["pane"] or "?") + (f" agent {r['agent'][:8]}{' ended' if r['agent_ended'] else ''}" if r["agent"] else "")
+        flags = " ".join(x for x, on in (("kept", r["kept"]), ("in use", r["connections"]), ("starter gone", not r["starter_alive"])) if on)
+        print(f"{r['pid']:>7} {(':' + ','.join(r['ports'])) if r['ports'] else '-':8} {who:28} {r['age'] // 60:>5}m  {flags:20} {r['cwd']}  {r['cmd'][:50]}")
+    return 0
+
+
 def keep_cmd(a):
     """hivemux keep <pid|port> [why]: leave that process alone; for a port, the process listening on it"""
     if not a or not a[0].isdigit():
@@ -905,6 +946,8 @@ def main(a):
         return revive(apply)
     if cmd == "keep":
         return keep_cmd(a[1:])
+    if cmd == "ps":
+        return ps_cmd(a[1:])
     if cmd == "stamp" and len(a) >= 6:       # bin/hivemux-hook: stamp <claude pid> <agent id> <transcript> <since epoch> <command>
         return 0 if stamp(int(a[1]), a[2], a[3], int(a[4]), a[5]) >= 0 else 1
     if cmd == "auto":           # what the five-minute save runs: the sweep, and now and then the worktrees / 5분마다 저장이 돌리는 것

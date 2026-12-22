@@ -131,6 +131,20 @@ class Live(unittest.TestCase):
         self.reap("--apply")
         self.assertEqual(open(self.tell_log).read().count("\n"), 2)   # once
 
+    def test_ps_names_the_owner_and_changes_nothing(self):
+        there, port = self.serve("%3")
+        left, _ = self.serve("%9")
+        env = dict(os.environ, XDG_DATA_HOME=self.data, HIVEMUX_REAP_FAKE="100 %3 %4 %9", HIVEMUX_REAP_ONLY=",".join(str(p.pid) for p in self.procs),
+                   HIVEMUX_REAP_FAKE_PANES=json.dumps({"%3": ["dev", "claude"], "%9": ["qa", "zsh"]}))
+        r = subprocess.run([sys.executable, REAP, "ps", "--json"], env=env, capture_output=True, text=True, timeout=60)
+        rows = {x["pid"]: x for x in json.loads(r.stdout)}
+        self.assertEqual((rows[there.pid]["role"], rows[there.pid]["ports"], rows[there.pid]["claude_there"]), ("dev", [str(port)], True), r.stderr)
+        self.assertEqual((rows[left.pid]["role"], rows[left.pid]["claude_there"], rows[left.pid]["starter_alive"]), ("qa", False, False))
+        self.assertFalse(rows[left.pid]["kept"])
+        r = subprocess.run([sys.executable, REAP, "ps"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn(str(left.pid), r.stdout)
+        self.assertIsNone(left.poll())
+
     def test_nothing_is_done_when_tmux_does_not_answer(self):
         left, _ = self.serve("%9")
         env = dict(os.environ, XDG_DATA_HOME=self.data, HIVEMUX_REAP_FAKE="", HIVEMUX_SERVER_IDLE="0", HIVEMUX_REAP_ONLY=str(left.pid))

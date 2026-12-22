@@ -697,7 +697,7 @@ case "${1:-help}" in
   team) shift; exec "$HM_BIN/hivemux-team" "$@" ;;
   notice) shift; exec "$HM_BIN/hivemux-notice" "$@" ;;
   reap) shift; exec "$HM_BIN/hivemux-reap" "$@" ;;
-  keep) exec "$HM_BIN/hivemux-reap" "$@" ;;
+  keep|ps) exec "$HM_BIN/hivemux-reap" "$@" ;;
   sessions) shift; exec "$HM_BIN/hivemux-sessions" "$@" ;;
   worktree) shift; exec "$HM_BIN/hivemux-worktree" "$@" ;;
   diag) shift; exec "$HM_BIN/hivemux-diag" "$@" ;;
