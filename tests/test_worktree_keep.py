@@ -26,8 +26,8 @@ class WorktreeKeep(unittest.TestCase):
         os.makedirs(os.path.dirname(self.wt))
         subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", "-b", "wt/w1", self.wt], env=self.env)
 
-    def run_(self, role, *a):
-        env = dict(self.env, **({"HIVEMUX_ROLE": role} if role else {}))
+    def run_(self, role, *a, team=None):
+        env = dict(self.env, HIVEMUX_TEST="1", HIVEMUX_TEAMDIR=team or os.path.join(self.repo, ".hivemux"), **({"HIVEMUX_ROLE": role} if role else {}))
         return subprocess.run([sys.executable, BIN, "keep", *a], env=env, capture_output=True, text=True, cwd="/")
 
     def test_keep_needs_a_known_owner_a_date_within_30_days_and_only_the_owner_or_lead_unkeeps(self):
@@ -40,6 +40,20 @@ class WorktreeKeep(unittest.TestCase):
         self.assertEqual(self.run_("dev", self.wt, "--until", day(9)).returncode, 0)      # renew
         self.assertEqual(self.run_("lead", self.wt, "--off").returncode, 0)
         self.assertEqual(self.run_("lead", self.wt, "--off").returncode, 1)               # no longer kept
+
+    def test_another_teams_pane_cannot_renew_take_over_or_unkeep(self):
+        self.assertEqual(self.run_("dev", self.wt, "--until", day(5)).returncode, 0)
+        other = os.path.join(self.d, "other", ".hivemux")
+        os.makedirs(other)
+        for a in (("--until", day(9)), ("--off",)):
+            r = self.run_("lead", self.wt, *a, team=other)       # even as "lead": not this project's team
+            self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(self.run_("lead", self.wt, "--off").returncode, 0)
+
+    def test_env_role_does_not_count_outside_tests(self):
+        env = {k: v for k, v in self.env.items() if k != "HIVEMUX_TEST"}
+        r = subprocess.run([sys.executable, BIN, "keep", self.wt, "--until", day(5)], env=dict(env, HIVEMUX_ROLE="lead"), capture_output=True, text=True, cwd="/")
+        self.assertEqual(r.returncode, 1)
 
     def test_status_shows_kept_until_the_date_and_flags_it_again_after(self):
         self.run_("dev", self.wt, "--until", day(5))

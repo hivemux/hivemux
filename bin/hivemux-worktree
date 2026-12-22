@@ -416,7 +416,8 @@ def keep_read():
         for l in open(KEEPFILE, encoding="utf-8"):
             f = l.rstrip("\n").split("\t")
             if len(f) >= 3 and f[2].isdigit():
-                out[os.path.realpath(f[0])] = {"role": f[1], "until": int(f[2]), "reason": f[3] if len(f) > 3 else ""}
+                out[os.path.realpath(f[0])] = {"role": f[1], "until": int(f[2]), "reason": f[3] if len(f) > 3 else "",
+                                                 **({"team": f[5]} if len(f) > 5 and f[5] else {})}
     except OSError:
         pass
     return out
@@ -427,7 +428,7 @@ def keep_write(d):
     tmp = KEEPFILE + f".{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         for p, k in sorted(d.items()):
-            f.write(f"{p}\t{k['role']}\t{k['until']}\t{k['reason'].replace(chr(9), ' ').replace(chr(10), ' ')}\t{int(time.time())}\n")
+            f.write(f"{p}\t{k['role']}\t{k['until']}\t{k['reason'].replace(chr(9), ' ').replace(chr(10), ' ')}\t{int(time.time())}\t{k.get('team', '')}\n")
     os.replace(tmp, KEEPFILE)
 
 
@@ -754,7 +755,7 @@ def default_base(main):
 
 def role_of_pane():
     """The team role of the pane this runs in, or "" / 이 명령을 부른 칸의 팀 역할"""
-    r = os.environ.get("HIVEMUX_ROLE", "")
+    r = os.environ.get("HIVEMUX_ROLE", "") if os.environ.get("HIVEMUX_TEST") else ""      # only the pane says who; the env is for tests
     pane = hivemux_ident.my_pane()
     if r or not pane:
         return r
@@ -762,6 +763,20 @@ def role_of_pane():
         return subprocess.run(["tmux", "show", "-pqv", "-t", pane, "@hivemux-role"], capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def team_of_pane():
+    """The team folder (.hivemux) of the pane this runs in, or "" / 이 칸의 팀 폴더"""
+    if os.environ.get("HIVEMUX_TEST") and os.environ.get("HIVEMUX_TEAMDIR"):
+        return os.path.realpath(os.environ["HIVEMUX_TEAMDIR"])
+    pane = hivemux_ident.my_pane()
+    if not pane:
+        return ""
+    try:
+        t = subprocess.run([hivemux_ident._TMUX, "show", "-pqv", "-t", pane, "@hivemux-teamdir"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return os.path.realpath(t) if t else ""
 
 
 def cmd_add(args):
@@ -842,11 +857,18 @@ def cmd_keep(args):
     if not role:
         print(tr("누가 두는지 알 수 없어 하지 않습니다: 팀 역할의 칸에서 부르십시오", "Not done, the owner is unknown: run it from a team role's pane"))
         return 1
+    team = team_of_pane()
+    if not team or os.path.dirname(team) != os.path.realpath(main_repo(d)):
+        print(tr("이 워크트리는 이 칸의 팀 프로젝트 것이 아닙니다", "This worktree is not in the project of this pane's team"))
+        return 1
     keeps = keep_read()
     if off:
         k = keeps.get(d)
         if not k:
             print(tr("보관 기록이 없습니다", "It is not kept"))
+            return 1
+        if k.get("team", team) != team:
+            print(tr("다른 팀이 둔 것입니다", "Kept by another team"))
             return 1
         if role not in (k["role"], "lead"):
             print(tr(f"{k['role']} 또는 lead 만 풀 수 있습니다", f"Only {k['role']} or lead can unkeep it"))
@@ -868,10 +890,13 @@ def cmd_keep(args):
         print(tr(f"최대 {KEEP_MAX_DAYS}일입니다. 더 두려면 기한 전에 다시 부르십시오", f"At most {KEEP_MAX_DAYS} days; run it again before then to renew"))
         return 2
     old = keeps.get(d)
+    if old and old["until"] > time.time() and old.get("team", team) != team:
+        print(tr("다른 팀이 두는 것입니다", "Already kept by another team"))
+        return 1
     if old and old["until"] > time.time() and role not in (old["role"], "lead"):
         print(tr(f"{old['role']} 가 두는 것입니다", f"Already kept by {old['role']}"))
         return 1
-    keeps[d] = {"role": old["role"] if old and role == "lead" else role, "until": end, "reason": reason}
+    keeps[d] = {"role": old["role"] if old and role == "lead" else role, "until": end, "reason": reason, "team": team}
     keep_write(keeps)
     print(tr(f"{until} 까지 둡니다 ({keeps[d]['role']}): ", f"Kept until {until} ({keeps[d]['role']}): ") + d)
     return 0
