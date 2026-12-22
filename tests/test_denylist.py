@@ -49,6 +49,21 @@ class Deny(unittest.TestCase):
         for c in ("cat < .env", "cat <.env", "echo SECRET=1 > .env", "echo x >> .env"):         # redirects, VAR=, sudo are in the text
             self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
 
+    def test_each_text_of_a_command_matters(self):
+        # anchored patterns see the wrapped command (sh -c, eval, a segment); D1 raw text, D2 whole words, D3 segments, D3b segment words
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"^git push --force" = "anchored"\n"^rm -rf" = "anchored rm"\n"\\\\.env( |$)" = "secrets"\n')
+        for c in ("bash -c 'git push --force'", "sh -c 'rm -rf build'", "env bash -c 'git push --force'", 'eval "git push --force"',
+                  "cd x && git push --force", "bash -c 'cat .env; ls'", 'eval "cat .env;ls"', 'cat ".env"; ls', "git push --force 'unterminated"):
+            self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
+        self.assertIsNone(self.ask("Bash", command="git push origin main"))
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"git add \\\\. && git push" = "across &&"\n')
+        self.assertEqual(self.ask("Bash", command="git add '.' && git push")["permissionDecision"], "deny")
+
+    def test_a_deny_that_is_not_a_table_is_told_in_the_hook(self):
+        self.toml('deny = "danger"\n[[role]]\nid = "lead"\n')
+        self.ask("Bash", command="ls")
+        self.assertIn("table", self.out["systemMessage"])
+
     def test_a_bad_entry_before_a_match_is_one_json_with_the_deny(self):
         self.toml('[[role]]\nid = "lead"\n[deny]\n"(" = "broken"\n"danger" = "no"\n')
         out = self.ask("Bash", command="danger")
@@ -75,7 +90,7 @@ class Deny(unittest.TestCase):
         self.toml('[deny]\n"a" = "b\\q"\n')
         with self.assertRaises(ValueError) as cm:
             mod.load(os.path.join(self.d, ".hivemux"))
-        self.assertIn("team.toml", str(cm.exception))
+        self.assertTrue(str(cm.exception).startswith(os.path.join(self.d, ".hivemux", "team.toml")), str(cm.exception))      # file first, on any python
 
     def test_a_linked_worktree_uses_its_main_checkouts_team(self):
         env = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")

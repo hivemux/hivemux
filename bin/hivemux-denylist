@@ -92,6 +92,12 @@ def command_texts(cmd):
             out.append(" ".join(shlex.split(s)))
         except ValueError:
             pass
+        w = kg.words(s)
+        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash") else None
+        if w and w[0] == "eval":
+            inner = " ".join(w[1:])
+        if inner and inner != cmd:
+            out += command_texts(inner)             # the wrapped command is a command of its own (anchored patterns) / 감싼 명령도 명령
     return list(dict.fromkeys(x for x in out if x))
 
 
