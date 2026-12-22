@@ -48,6 +48,7 @@ import hivemux_ext           # pages installed extensions give for a project (th
 from hivemux_type import send   # the one way keys go into a pane
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
+import hivemux_remote_seam   # --team-api --remote: what the paid Remote add-on may see (docs/remote-seam.md)
 import hivemux_testing       # panes a test still runs for (state "test")
 
 # a plain PATH (hivemux connect's window: /usr/bin:/bin) lacks /usr/sbin (lsof) and Homebrew: the office stopped there without a word
@@ -1639,6 +1640,70 @@ def local_team_state(project):
     return out
 
 
+def team_api(argv):
+    """One --team-api call as the connected computer's team page asks it: the answer, a dict / 연결된 컴퓨터의 팀 화면이 묻는 --team-api 한 번"""
+    kind = argv[0] if argv else ""
+    argv = ["", *argv]
+    if kind == "state":
+        return local_team_state(argv[2] if len(argv) > 2 else "")
+    if kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
+        name = argv[2] if len(argv) > 2 else ""
+        return {"items": answers(name, None, "one" if name else "all", len(argv) > 3 and argv[3] == "1", remotes=False)}
+    if kind == "report" and len(argv) > 2:
+        ok, rep = team_call(teams.report, argv[2], (argv[3] if len(argv) > 3 else "") or None)
+        return {"ok": ok, "report": rep if ok else None, "say": "" if ok else rep}
+    if kind == "prompt" and len(argv) > 3:
+        ok, text = team_call(teams.final_prompt, argv[2], argv[3])
+        return {"ok": ok, "text": text if ok else ""}
+    if kind == "file" and len(argv) > 3:
+        ok, got = team_call(teams.project_file, argv[2], argv[3])
+        return {"ok": ok, **(got if ok else {"say": got})}
+    if kind == "post" and len(argv) > 3:
+        try:
+            req = json.loads(argv[3])
+        except ValueError:
+            req = None
+        return team_post(argv[2], req) if isinstance(req, dict) else {"ok": False, "say": "?"}
+    return {"ok": False, "say": "?"}
+
+
+def remote_api(argv, only):
+    """--team-api --remote: the same calls for the paid Remote add-on, for the projects it enabled (`only`) and nothing else.
+    An unknown project and a not enabled one answer the same, so a name is never confirmed to exist"""
+    seam = hivemux_remote_seam
+    kind = argv[0] if argv else ""
+    name = argv[1] if len(argv) > 1 else ""
+    if kind == "post":
+        try:
+            req = json.loads(argv[2]) if len(argv) > 2 else None
+        except ValueError:
+            req = None
+        if not isinstance(req, dict):
+            return seam.refuse("?")
+        name = str(req.get("project", ""))
+        if name not in only or req.get("ssh") or argv[1] not in seam.POST_ALLOW:
+            return seam.refuse() if name not in only else seam.refuse("Not available from a phone")
+    elif kind in ("report", "prompt", "file") or (kind == "state" and name) or (kind == "answers" and name):
+        if name not in only:
+            return seam.refuse()
+    elif kind not in ("state", "answers"):
+        return seam.refuse("?")
+    out = team_api(argv)
+    folder = teams.folders().get(name, "") if name else ""
+    if kind == "state":
+        out = seam.scrub_state(out, only)
+        out["rev"] = seam.rev(out)
+        return out
+    if kind == "answers":
+        if not name:
+            out["items"] = [a for a in out.get("items", []) if a.get("project") in only]
+        items = []
+        for a in out.get("items", []):
+            items.append(seam.clean_answer(a, teams.folders().get(a.get("project", ""), folder)))
+        return {"items": items}
+    return seam.clean_answer(out, folder)
+
+
 def open_in_browser(req):
     """The preview panel's Open in the browser: a link, or a project file (read the same checked way as the preview, here or
     from the project's computer), handed to the default app on THIS computer / 미리보기 패널의 브라우저에서 열기: 링크 또는 프로젝트 파일을 이 컴퓨터의 기본 앱으로"""
@@ -2325,28 +2390,8 @@ def main(argv):
         serve()
     elif argv[:1] == ["--team-api"] and len(argv) >= 3:
         # another computer's team page asks (see remote_team): the answer as JSON / 다른 컴퓨터의 팀 화면이 묻는다 (remote_team 참고)
-        kind = argv[1]
-        if kind == "state":
-            out = local_team_state(argv[2])
-        elif kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
-            out = {"items": answers(argv[2], None, "one" if argv[2] else "all", len(argv) > 3 and argv[3] == "1", remotes=False)}
-        elif kind == "report":
-            ok, rep = team_call(teams.report, argv[2], (argv[3] if len(argv) > 3 else "") or None)
-            out = {"ok": ok, "report": rep if ok else None, "say": "" if ok else rep}
-        elif kind == "prompt" and len(argv) > 3:
-            ok, text = team_call(teams.final_prompt, argv[2], argv[3])
-            out = {"ok": ok, "text": text if ok else ""}
-        elif kind == "file" and len(argv) > 3:
-            ok, got = team_call(teams.project_file, argv[2], argv[3])
-            out = {"ok": ok, **(got if ok else {"say": got})}
-        elif kind == "post" and len(argv) > 3:
-            try:
-                req = json.loads(argv[3])
-            except ValueError:
-                req = None
-            out = team_post(argv[2], req) if isinstance(req, dict) else {"ok": False, "say": "?"}
-        else:
-            out = {"ok": False, "say": "?"}
+        remote, only, rest = hivemux_remote_seam.parse(argv[1:])
+        out = remote_api(rest, only) if remote else team_api(rest)
         print(json.dumps(out, ensure_ascii=False))
     elif argv[:1] == ["--team"] and len(argv) >= 2:
         opt = dict(zip(argv[2::2], argv[3::2]))
