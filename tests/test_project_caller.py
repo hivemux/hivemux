@@ -110,17 +110,44 @@ class Caller(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "cross-team.log")))
 
 
+    def test_watch_from_a_pane_of_one_team_in_the_folder_of_another_writes_neither(self):
+        os.chdir(self.b)
+        os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,111,0")
+        saved = team.role_of
+        team.role_of = lambda pane: ("A", self.a, {}, {"id": "dev"})
+        try:
+            for args in (["add", "w", "--run", "true"], ["stop", "w"]):
+                with self.assertRaises(SystemExit):
+                    team.watch_cmd(None, "%a", args)
+        finally:
+            team.role_of = saved
+            del os.environ["TMUX_PANE"], os.environ["TMUX"]
+        for d in (self.a, self.b):
+            self.assertFalse(os.path.exists(os.path.join(d, ".hivemux", "watches")))
+
+    def test_ask_and_queue_submit_keep_their_role_option(self):
+        got = []
+        saved = team.ask_cmd, team.queue_cmd
+        team.ask_cmd = lambda s, a: got.append(a)
+        team.queue_cmd = lambda s, a: got.append(a)
+        try:
+            team.main(["ask", "q", "--role", "dev"])
+            team.main(["queue", "submit", "t", "-m", "Fix: x", "--role", "dev"])
+        finally:
+            team.ask_cmd, team.queue_cmd = saved
+        self.assertTrue(all("--role" in a for a in got) and len(got) == 2)
+
     def test_state_writes_to_another_team_are_refused_and_a_send_carries_the_team(self):
         os.chdir(self.a)
-        team.refuse_foreign("A", "x"); team.refuse_foreign(None, "x")           # own team, or no -s: fine
-        for call in (lambda: team.queue_bypass("B", "why"), lambda: team.reply_cmd("B", ["--to", "m1", "ok"]),
-                     lambda: team.queue_cmd("B", ["submit", "t", "-m", "Fix: x", "--role", "dev"]),
-                     lambda: team.queue_cmd("B", ["on"]), lambda: team.queue_cmd("B", ["off"]),
-                     lambda: team.deploy_cmd("B", ["close", "l", "r", "--reason", "dropped"]),
-                     lambda: team.watch_cmd("B", "", ["add", "w", "--run", "true"]),
-                     lambda: team.watch_cmd("B", "", ["stop", "w"])):
-            with self.assertRaises(SystemExit):
-                call()
+        for argv in (["queue", "bypass", "x"], ["reply", "--to", "m1", "ok"], ["queue", "submit", "t", "-m", "Fix: x"], ["queue", "on"],
+                     ["queue", "off"], ["deploy", "close", "l", "r"], ["watch", "add", "w", "--run", "true"], ["watch", "stop", "w"],
+                     ["ask", "q"], ["withdraw", "m1"], ["ref", "add", "dev", "t", "b"], ["goal", "x"], ["disband"], ["trust"],
+                     ["inbox", "done", "m1"], ["move", "a", "b"], ["rename", "x"], ["pages", "default"], ["notify", "all"], ["save", "t"]):
+            with self.assertRaises(SystemExit, msg=argv):
+                team.main(["-s", "B"] + argv)
+        for argv in (["status"], ["queue", "status"], ["watch", "list"], ["ref", "search", "x"], ["ref", "show", "1"]):
+            team.refuse_foreign("B", argv[0], argv[1:])          # read-only: allowed
+        team.refuse_foreign("A", "disband", []); team.refuse_foreign(None, "disband", [])   # own team, or no -s
         self.assertFalse(os.path.exists(os.path.join(self.b, ".hivemux", "queue")))
         sent = []
         saved = team.send_msg, team.role_of, team._my_pane
@@ -135,6 +162,27 @@ class Caller(unittest.TestCase):
         finally:
             team.send_msg, team.role_of, team._my_pane = saved
         self.assertEqual(sent, ["A/dev", "dev"])
+        team.refuse_foreign("B", "send", ["planner", "x"])
+        team.send_msg = lambda session, to, text, frm="", kind="action", at=0: sent.append(frm) or ("1", False)
+        sent.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                team.tell_cmd("B", ["planner", "hi", "--from", "tool"])
+        finally:
+            team.send_msg = saved[0]
+        self.assertEqual(sent, ["A/tool"])
+        # every command main() dispatches is refused or listed, so a new one fails here until it is classified
+        import re
+        src = open(os.path.join(os.path.dirname(team.__file__), "hivemux-team")).read()
+        body = src[src.index("def main(argv)"):]
+        cmds = set(re.findall(r'cmd (?:==|in) \(?"([a-z-]+)"', body)) | set(re.findall(r'cmd in \(([^)]*)\)', body) and
+                   re.findall(r'"([a-z-]+)"', " ".join(re.findall(r'cmd in \(([^)]*)\)', body))))
+        self.assertGreater(len(cmds), 30)
+        for c in cmds:
+            if c in team.CROSS_TEAM_OK:
+                continue
+            with self.assertRaises(SystemExit, msg=c):
+                team.refuse_foreign("B", c, [])
 
     def test_my_pane_is_empty_when_the_pane_id_is_from_another_server(self):
         os.environ.update(TMUX_PANE="%a", TMUX="/tmp/s,999,0")      # live server is 111
