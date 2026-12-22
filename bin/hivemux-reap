@@ -495,15 +495,41 @@ AGENT_STATE = os.path.join(DATA, "reap-agent-procs.json")
 AGENT_IDLE = int(os.environ.get("HIVEMUX_AGENT_IDLE") or 600)
 # Off until a process is known to be the subagent's own (its Bash shell's tree, start time checked). The ledger still records; nothing
 # is stopped or told because of it / 하위 에이전트 자신의 것으로 정확히 알 때까지 끈다. 기록은 하되 끄거나 알리지 않는다
-AGENT_STOP = os.environ.get("HIVEMUX_AGENT_STOP") == "1"
+AGENT_STOP = os.environ.get("HIVEMUX_AGENT_STOP") != "0"
+
+
+def under(t, pid, roots):
+    """True when pid is one of `roots` or sits below one in the process tree / pid 가 roots 중 하나이거나 그 아래에 있다"""
+    seen = set()
+    while pid in t and pid not in seen and pid > 1:
+        if pid in roots:
+            return True
+        seen.add(pid)
+        pid = t[pid]["ppid"]
+    return False
+
+
+def bash_shells(t, claude, since, command, now):
+    """The shell(s) of this Claude that run exactly `command`, started within the Pre..Post window: the subagent's own Bash.
+    Claude Code runs it as `<shell> -c '... eval <quoted command> ...'`, so the whole command text is in the argv; a shell
+    whose argv lacks it is another Bash call (the main session's, a sibling's) / 이 명령을 그대로 돌리는 Claude 의 셸"""
+    text = command.strip()
+    if not text:
+        return set()
+    forms = {text, text.replace("'", "'\\''"), text.replace("\n", " ")}
+    return {pid for pid, p in t.items() if p["ppid"] == claude and p["age"] <= now - since + 3 and kind_of(p["cmd"]) == "shell"
+            and any(f in p["cmd"] for f in forms)}
 
 
 def stamp(claude, agent, transcript, since, command):
-    """A subagent's Bash just ran `command`: write the processes it left behind (this Claude's, started after `since`, sharing a
-    word with the command) into the ledger. Called by bin/hivemux-hook; a main session never calls it / 서브에이전트가 남긴 프로세스를 장부에"""
-    t, skip, now = table(), None, time.time()
+    """A subagent's Bash just ran `command`: write the processes below that Bash's own shell (found by its whole command text, started
+    in the window) into the ledger. A process that left its tree (nohup, setsid: now child of init) cannot be told from anyone's and is not
+    written. Called by bin/hivemux-hook; a main session never calls it / 서브에이전트의 Bash 셸 아래에 있는 프로세스만 장부에"""
+    t, now = table(), time.time()
     skip = protected(t)
-    words = {w for w in re.findall(r"[\w./-]{4,}", command) if w not in ("nohup", "setsid", "true", "false", "echo", "sleep")}
+    shells = bash_shells(t, claude, since, command, now)
+    if not shells:
+        return 0
     cpu = cputimes()
     pg = {}
     for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,pgid="], capture_output=True, text=True, errors="replace").stdout.splitlines():
@@ -512,13 +538,12 @@ def stamp(claude, agent, transcript, since, command):
             pg[int(f[0])] = int(f[1])
     n = 0
     for pid, p in t.items():
-        if pid in skip or p["claude"] != claude or pid not in cpu or p["age"] > now - since + 3:
+        if pid in skip or pid in shells or pid not in cpu or not under(t, pid, shells):
             continue
-        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux-hook" in p["cmd"] or hivemux_ledger.ledgered(pid, cpu[pid][1]):
+        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux" in p["cmd"] or hivemux_ledger.ledgered(pid, cpu[pid][1]):
             continue
-        if any(w in p["cmd"] for w in words):
-            hivemux_ledger.ledger_add(pid, cpu[pid][1], pg.get(pid, 0), agent, transcript, claude)
-            n += 1
+        hivemux_ledger.ledger_add(pid, cpu[pid][1], pg.get(pid, 0), agent, transcript, claude)
+        n += 1
     return n
 
 
@@ -575,16 +600,49 @@ def agent_procs(apply=False):
         pid, ports, p, led = info[k]
         print(f"{pid:>7} :{','.join(ports):12} agent {led['agent'][:8]} ended  {tr('끔', 'stop')}  {p['cmd'][:80]}")
     if apply and stop:
-        mine = {info[k][0] for k in stop}
-        for pid, p in t.items():             # and what these started
-            q = p["ppid"]
-            while q in t and q not in mine and q > 1:
-                q = t[q]["ppid"]
-            if q in mine and pid not in protected(t):
-                mine.add(pid)
-        end(sorted(mine), t)
-        log("agent processes stopped: " + ", ".join(f"{info[k][0]} :{','.join(info[k][1])} agent {info[k][3]['agent'][:8]} ({info[k][2]['cmd'][:60]})" for k in stop))
+        mine, spared = set(), []
+        for k in stop:
+            tree = tree_of(t, info[k][0])
+            why = tree_blocked(t, tree, info[k][0], server, cpu, listen, inbound)
+            if why:
+                spared.append(f"{info[k][0]} ({why})")
+            else:
+                mine |= tree
+        if spared:
+            log("agent process tree left alone: " + ", ".join(spared))
+        if mine:
+            end(sorted(mine), t)
+            log("agent processes stopped: " + ", ".join(f"{info[k][0]} :{','.join(info[k][1])} agent {info[k][3]['agent'][:8]} ({info[k][2]['cmd'][:60]})" for k in stop if info[k][0] in mine))
     return 0
+
+
+def tree_of(t, root):
+    """root and everything below it / root 와 그 아래 전부"""
+    mine, skip = {root}, protected(t)
+    for pid in t:
+        q, seen = t[pid]["ppid"], set()
+        while q in t and q not in mine and q > 1 and q not in seen:
+            seen.add(q)
+            q = t[q]["ppid"]
+        if q in mine and pid not in skip:
+            mine.add(pid)
+    return mine
+
+
+def tree_blocked(t, tree, root, server, cpu, listen, inbound):
+    """Why this tree must not be ended ("" = it may): any member kept, connected, of another tmux server, a hivemux program, or
+    of a kind that is not a dev server / sdk / shell. Each member is judged like the root (the root was already picked as a server) / 하나라도 걸리면 나무 전체를 두고 본다"""
+    for pid in tree:
+        p, st = t[pid], cpu.get(pid, (0, ""))[1]
+        if hivemux_ledger.kept(pid, st):
+            return f"{pid} is kept"
+        if sum(inbound.get(x, 0) for x in listen.get(pid, ())):
+            return f"{pid} is connected"
+        if p["server"] and p["server"] != server:
+            return f"{pid} is of another tmux server"
+        if "hivemux" in p["cmd"] or (pid != root and kind_of(p["cmd"]) not in ("dev", "sdk", "shell")):
+            return f"{pid} is no dev server"
+    return ""
 
 
 def keep_cmd(a):

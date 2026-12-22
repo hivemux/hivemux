@@ -8,6 +8,30 @@ sys.path.insert(0, os.path.join(HERE, "..", "bin"))
 import hivemux_ledger
 
 
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+
+
+def _try_kill(pid):
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
+def _wait_dead(pid, timeout):
+    end = time.time() + (timeout or 10)
+    while time.time() < end:
+        if not _alive(pid):
+            return
+        time.sleep(0.1)
+    raise subprocess.TimeoutExpired("wait", timeout)
+
+
 def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -18,9 +42,9 @@ def free_port():
 
 class Ledger(unittest.TestCase):
     def setUp(self):
-        self.data, self.procs = tempfile.mkdtemp(), []
+        self.data, self.procs, self.servers = tempfile.mkdtemp(), [], []
         self.addCleanup(shutil.rmtree, self.data, True)
-        self.addCleanup(lambda: [p.kill() for p in self.procs])
+        self.addCleanup(lambda: [p.kill() for p in self.procs] + [_try_kill(x.pid) for x in self.servers])
         self.env = dict(os.environ, XDG_DATA_HOME=self.data, HIVEMUX_REAP_FAKE="100 %9", HIVEMUX_AGENT_IDLE="0", HIVEMUX_AGENT_STOP="1",
                         HIVEMUX_REAP_TELL_LOG=os.path.join(self.data, "told"), HIVEMUX_REAP_FAKE_PANES=json.dumps({"%9": ["dev", "claude"]}))
         open(self.env["HIVEMUX_REAP_TELL_LOG"], "w").close()
@@ -31,47 +55,64 @@ class Ledger(unittest.TestCase):
         self.transcript = os.path.join(self.tdir, "s1.jsonl")
         open(self.transcript, "w").close()
 
-    def serve(self, claude="777777"):
+    def serve(self, claude=None):
+        """A server below its own Bash shell, a child of this test process (standing in for Claude): .pid is the server's, .cmd the shell's command"""
         port = free_port()
-        env = dict(os.environ, TMUX_PANE="%9", TMUX="/tmp/x,100,0", CLAUDE_PID=claude)
-        p = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], env=env, cwd=self.data,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.procs.append(p)
+        cmd = f"python3 -m http.server {port} --bind 127.0.0.1 & wait"
+        env = dict(os.environ, TMUX_PANE="%9", TMUX="/tmp/x,100,0", CLAUDE_PID=str(os.getpid()))
+        sh = subprocess.Popen(["sh", "-c", cmd], env=env, cwd=self.data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(sh)
         for _ in range(50):
             with socket.socket() as c:
                 if c.connect_ex(("127.0.0.1", port)) == 0:
                     break
             time.sleep(0.1)
-        return p, port
+        kids = subprocess.run(["pgrep", "-P", str(sh.pid)], capture_output=True, text=True).stdout.split()
+        srv = type("Srv", (), {})()
+        srv.pid, srv.cmd, srv.shell = int(kids[0]), cmd, sh
+        srv.poll = lambda: None if _alive(srv.pid) else 1
+        srv.kill = lambda: (sh.kill(), os.kill(srv.pid, 9))
+        srv.wait = lambda timeout=None: _wait_dead(srv.pid, timeout)
+        self.servers.append(srv)
+        return srv, port
 
     def reap(self, *a):
-        env = dict(self.env, HIVEMUX_REAP_ONLY=",".join(str(p.pid) for p in self.procs))
+        env = dict(self.env, HIVEMUX_REAP_ONLY=",".join(str(x.pid) for x in self.servers))
         return subprocess.run([sys.executable, REAP, *a], env=env, capture_output=True, text=True, timeout=60)
 
-    def stamp(self, agent, cmd, claude="777777"):
-        return self.reap("stamp", claude, agent, self.transcript, str(int(time.time()) - 30), cmd)
+    def stamp(self, agent, srv, claude=None):
+        return self.reap("stamp", claude or str(os.getpid()), agent, self.transcript, str(int(time.time()) - 30), srv.cmd)
 
     def finish(self, agent):
         with open(os.path.join(self.tdir, "s1", "subagents", f"agent-{agent}.meta.json"), "w") as f:
             json.dump({"finished": True}, f)
 
-    def test_a_subagent_start_gets_a_row_with_its_agent_id_other_claudes_none(self):
+    def test_a_subagent_start_gets_a_row_with_its_agent_id(self):
         p, port = self.serve()
-        other, _ = self.serve(claude="888888")
-        self.stamp("A1", f"nohup python3 -m http.server {port} &")
+        self.stamp("A1", p)
         rows = hivemux_ledger.ledger()
-        self.assertEqual([(r["pid"], r["agent"], r["claude"]) for r in rows], [(p.pid, "A1", 777777)])
+        self.assertEqual([(r["pid"], r["agent"], r["claude"]) for r in rows], [(p.pid, "A1", os.getpid())])
+
+    def test_another_claudes_or_another_shells_process_gets_no_row(self):
+        p, port = self.serve()
+        q, _ = self.serve()
+        self.stamp("A1", p, claude="888888")                  # shell is not below that Claude
+        self.assertEqual(hivemux_ledger.ledger(), [])
+        self.stamp("A1", type("C", (), {"cmd": "python3 -m http.server 1 & wait"})())   # no shell runs that command
+        self.assertEqual(hivemux_ledger.ledger(), [])
+        self.stamp("A1", p)                                   # only the shell that ran this command
+        self.assertEqual([r["pid"] for r in hivemux_ledger.ledger()], [p.pid])
 
     def run_step(self):
         code = ("import importlib.machinery, importlib.util, sys; "
                 "l = importlib.machinery.SourceFileLoader('r', %r); m = importlib.util.module_from_spec(importlib.util.spec_from_loader('r', l)); "
                 "l.exec_module(m); sys.exit(m.agent_procs(True))" % os.path.abspath(REAP))
-        env = dict(self.env, HIVEMUX_REAP_ONLY=",".join(str(p.pid) for p in self.procs))
+        env = dict(self.env, HIVEMUX_REAP_ONLY=",".join(str(x.pid) for x in self.servers))
         return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
 
     def test_step_stops_only_an_ended_agents_process(self):
         p, port = self.serve()
-        self.stamp("A1", f"nohup python3 -m http.server {port} &")
+        self.stamp("A1", p)
         self.run_step()
         self.assertIsNone(p.poll())                       # agent not finished
         self.finish("A1")
@@ -82,9 +123,9 @@ class Ledger(unittest.TestCase):
 
     def test_off_by_default_nothing_is_stopped_or_told(self):
         p, port = self.serve()
-        self.stamp("A1", f"nohup python3 -m http.server {port} &")
+        self.stamp("A1", p)
         self.finish("A1")
-        self.env.pop("HIVEMUX_AGENT_STOP")
+        self.env["HIVEMUX_AGENT_STOP"] = "0"
         self.run_step()
         self.assertIsNone(p.poll())
         self.assertEqual(open(self.env["HIVEMUX_REAP_TELL_LOG"]).read(), "")
@@ -93,7 +134,8 @@ class Ledger(unittest.TestCase):
     def test_a_connected_one_is_told_not_stopped_and_a_kept_one_is_left(self):
         p, port = self.serve()
         k, kport = self.serve()
-        self.stamp("A1", f"nohup python3 -m http.server {port} & python3 -m http.server {kport}")
+        self.stamp("A1", p)
+        self.stamp("A1", k)
         start = subprocess.run(["ps", "-p", str(k.pid), "-o", "lstart="], capture_output=True, text=True).stdout
         self.finish("A1")
         c = socket.create_connection(("127.0.0.1", port))
@@ -109,6 +151,51 @@ class Ledger(unittest.TestCase):
         hivemux_ledger.keep_add(4242, "Mon Jan  1 00:00:00 2026", "why")
         self.assertTrue(hivemux_ledger.kept(4242, "Mon Jan  1 00:00:00 2026"))
         self.assertFalse(hivemux_ledger.kept(4242, "Tue Jan  2 00:00:00 2026"))   # a reused pid
+
+
+class Unit(unittest.TestCase):
+    """bin/hivemux-reap loaded in-process with a fake process table"""
+    ST = "Tue Dec 22 12:00:00 2026"
+
+    def setUp(self):
+        import importlib.machinery, importlib.util
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data, True)
+        old = {k: os.environ.get(k) for k in ("XDG_DATA_HOME", "HIVEMUX_AGENT_IDLE", "HIVEMUX_AGENT_STOP")}
+        os.environ.update(XDG_DATA_HOME=self.data, HIVEMUX_AGENT_IDLE="0", HIVEMUX_AGENT_STOP="1")
+        self.addCleanup(lambda: [os.environ.pop(k) if v is None else os.environ.__setitem__(k, v) for k, v in old.items()])
+        l = importlib.machinery.SourceFileLoader("reap_unit", REAP)
+        self.m = importlib.util.module_from_spec(importlib.util.spec_from_loader("reap_unit", l))
+        l.exec_module(self.m)
+        self.m.protected = lambda t: set()
+
+    def test_a_process_of_the_main_session_is_not_stamped(self):
+        m = self.m
+        fake = {990001: {"ppid": 1, "age": 5, "rss": 1, "cmd": "node /x/node_modules/.bin/vite --port 5173", "pane": "%1", "server": "1", "claude": 500},
+                990002: {"ppid": 1, "age": 5, "rss": 1, "cmd": "/usr/bin/python3 /opt/hivemux/bin/hivemux-team watch-loop /x", "pane": "", "server": "", "claude": 500}}
+        m.table = lambda: dict(fake)
+        m.cputimes = lambda: {p: (0.1, self.ST) for p in fake}
+        self.assertEqual(m.stamp(500, "A1", "/x/s.jsonl", int(time.time()) - 60, "cd /x && cargo test 2>&1 | tail -5"), 0)
+        self.assertEqual(hivemux_ledger.ledger(), [])
+
+    def test_a_kept_or_connected_child_keeps_the_whole_tree(self):
+        m, L = self.m, hivemux_ledger
+        for why in ("kept", "connected"):
+            t = {991: {"ppid": 1, "age": 900, "rss": 1, "cmd": "pnpm dev", "pane": "%1", "server": "1", "claude": 500},
+                 992: {"ppid": 991, "age": 900, "rss": 1, "cmd": "node /p/node_modules/.bin/vite", "pane": "%1", "server": "1", "claude": 500}}
+            ended = []
+            m.hivemux_ledger = type("L", (), {"ledger": staticmethod(lambda: [{"pid": 991, "start": self.ST, "pgid": 991, "agent": "A1", "transcript": "/x.jsonl", "claude": 500}]),
+                                              "agent_ended": staticmethod(lambda a, tr: True),
+                                              "kept": staticmethod(lambda pid, st: why == "kept" and pid == 992)})
+            m.tmux_state = lambda: ("1", {"%1"})
+            m.table = lambda: dict(t)
+            m.cputimes = lambda: {p: (0.1, self.ST) for p in t}
+            m.sockets = lambda: ({992: {"5173"}}, {"5173": 1 if why == "connected" else 0})
+            m.pane_info = lambda: {}
+            m.cwd_of = lambda pid: "/p"
+            m.end = lambda pids, tt: ended.append(pids)
+            m.agent_procs(True)
+            self.assertEqual(ended, [], why)
 
 
 if __name__ == "__main__":
