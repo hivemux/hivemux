@@ -52,7 +52,10 @@ if [ "$event" = PreToolUse ]; then
   case "$input" in
     *Bash*|*Edit*|*Write*|*NotebookEdit*)      # no python for the other tools / 다른 도구에는 파이썬을 띄우지 않는다
       deny="$(printf '%s' "$input" | python3 "$(dirname "$0")/hivemux-denylist" 2>/dev/null)"
-      [ -n "$deny" ] && { printf '%s\n' "$deny"; exit 0; } ;;
+      case "$deny" in
+        *permissionDecision*) printf '%s\n' "$deny"; exit 0 ;;
+        ?*) printf '%s\n' "$deny" ;;       # a notice (the list is broken): shown, and the call goes on / 알림만: 호출은 계속
+      esac ;;
   esac
 fi
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"

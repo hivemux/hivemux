@@ -18,7 +18,7 @@ class Deny(unittest.TestCase):
     def ask(self, tool, **ti):
         r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": tool, "tool_input": ti, "cwd": os.path.join(self.d, ".hivemux", "sub")}),
                            capture_output=True, text=True, env=ENV, timeout=30)
-        return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else None
+        return json.loads(r.stdout.strip().splitlines()[0]).get("hookSpecificOutput") if r.stdout.strip() else None
 
     def test_a_matching_command_is_refused_with_the_reason(self):
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "force pushes lose work; ask the lead"\n"\\\\.env$" = "secrets stay out of edits"\n')
@@ -68,6 +68,14 @@ class Deny(unittest.TestCase):
         r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "danger"}, "cwd": wt}),
                            capture_output=True, text=True, env=ENV, timeout=30)
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_broken_list_says_so_in_one_line_with_the_place(self):
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"(" = "broken"\n')
+        r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": os.path.join(self.d, ".hivemux", "sub")}),
+                           capture_output=True, text=True, env=ENV, timeout=30)
+        msg = json.loads(r.stdout.strip().splitlines()[0])["systemMessage"]
+        self.assertIn("line 4", msg)
+        self.assertIn("not a regex", msg)
 
     def test_another_teams_list_is_not_used(self):
         other = tempfile.mkdtemp()

@@ -91,6 +91,19 @@ def command_texts(cmd):
     return out
 
 
+def _broken(path, err):
+    """One clear line (file, line, what) in the person's window; the call itself goes on / 줄과 이유 한 줄을 사람에게 보인다"""
+    try:
+        _module("hivemux-team").load(os.path.dirname(path))
+        msg = str(err or "a [deny] pattern is not a regex")
+    except ValueError as e:
+        msg = str(e)
+    except Exception as e:
+        msg = f"{path}: {e}"
+    print(json.dumps({"systemMessage": "(hivemux) The [deny] list is not applied: " + msg}))
+    return 0
+
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -109,10 +122,15 @@ def main():
         path = team_toml(d.get("cwd"))
         if not path:
             return 0
-        for pat, why in rules(path).items():
+        try:
+            table = rules(path)
+        except Exception as e:                  # the table is off, and the person is told why, once per call / 표가 꺼지면 이유를 알린다
+            return _broken(path, e)
+        for pat, why in table.items():
             try:
                 hit = any(re.search(pat, t) for t in texts)
             except re.error:
+                _broken(path, None)
                 continue
             if hit:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
