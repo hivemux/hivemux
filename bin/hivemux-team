@@ -3186,6 +3186,8 @@ def turn_prompt_text(transcript):
                     found = True
                     break             # the prompt is found; the rows before it are an older turn
             elif m.get("role") == "user" and seen_reply:
+                if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+                    continue          # mid-turn: a tool answer (even with text beside it, e.g. "Tool loaded."), not a prompt
                 blocks = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
                 txt = "\n".join(t for t in blocks if t.strip() and not t.lstrip().startswith(INJECTED))
                 if txt.strip():

@@ -197,6 +197,18 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", f.name)
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
+    def test_tool_loaded_row_mid_turn_is_not_the_prompt(self):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        A = lambda b: {"message": {"role": "assistant", "content": b}}
+        rows = [{"message": {"role": "user", "content": "real prompt"}},
+                A([{"type": "tool_use", "id": "t", "name": "ToolSearch", "input": {}}]),
+                {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"},
+                                                         {"type": "text", "text": "Tool loaded."}]}},
+                A([{"type": "text", "text": "Done: x"}])]
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        f.close()
+        self.assertEqual(team.turn_prompt_text(f.name), "real prompt")
+
     def test_n_l2_done_naming_the_wake_itself_closes_what_it_listed(self):
         folder, ib, (a, b) = self.two()
         w = self.woken(ib, [a])
