@@ -92,6 +92,73 @@ class M(Base):
         i = hook.index("open-deploys")
         self.assertNotIn("case", hook[hook.rindex("\n", 0, hook.rindex("\n", 0, i)):i].split("\n")[-1])
 
+    def test_r1_sh_joins_its_pulse_and_a_beat_never_writes_back_an_old_stage(self):
+        import threading
+        q = self.q()
+        before = threading.active_count()
+        q.stage("test", "x")
+        q.sh("true", self.d, 10)
+        self.assertEqual(threading.active_count(), before)
+        stop = threading.Event()
+        t = threading.Thread(target=lambda: [q.beat() for _ in iter(stop.is_set, True)])
+        t.start()
+        try:
+            for i in range(300):
+                q.stage("ship" if i % 2 else "test", "x")
+            q.stage("verify", "x")
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(q.state()["stage"], "verify")
+
+    def test_r2_two_processes_bump_and_stage_keep_valid_json_and_the_stage(self):
+        import json, subprocess
+        q = self.q()
+        os.makedirs(self.qd(), exist_ok=True)
+        q.save_state({"run_id": f"{os.getpid()}-1"})
+        q.stage("test", "x")
+        code = f"import sys; sys.path.insert(0, {os.path.dirname(hivemux_queue.__file__)!r}); import hivemux_queue as h\nfor _ in range(200): h.bump({self.qd()!r})"
+        p = subprocess.Popen([sys.executable, "-c", code])
+        for i in range(200):
+            q.stage("ship" if i % 2 else "test", "x")
+        q.stage("verify", "x")
+        self.assertEqual(p.wait(), 0)
+        with open(os.path.join(self.qd(), "state.json")) as f:
+            st = json.load(f)
+        self.assertEqual(st["stage"], "verify")
+        self.assertEqual(st["run_id"], f"{os.getpid()}-1")
+
+    def test_r3_a_probe_never_makes_run_busy_and_a_live_pid_is_not_died(self):
+        import threading
+        q = self.q()
+        os.makedirs(self.qd(), exist_ok=True)
+        self.state(alive=False, stage="test", since=1, beat=1)       # no run_id: probed through the lock
+        stop = threading.Event()
+        t = threading.Thread(target=lambda: [hivemux_queue.run_died(self.qd()) for _ in iter(stop.is_set, True)])
+        t.start()
+        try:
+            for _ in range(20):
+                self.assertNotEqual(q.run(), "busy")
+        finally:
+            stop.set()
+            t.join()
+        hivemux_queue._save(self.qd(), {"stage": "test", "beat": 1, "run_id": f"{os.getpid()}-5"})
+        self.assertFalse(hivemux_queue.run_died(self.qd()))           # the pid lives: no lock probe at all
+        hivemux_queue._save(self.qd(), {"stage": "test", "beat": 1, "run_id": "99999999-5"})
+        self.assertTrue(hivemux_queue.run_died(self.qd()))
+
+    def test_l6_time_scale_counts_only_in_tests(self):
+        os.environ["HIVEMUX_TIME_SCALE"] = "50"
+        try:
+            self.assertEqual(team.time_scale(), 50)
+            test = os.environ.pop("HIVEMUX_TEST")
+            try:
+                self.assertEqual(team.time_scale(), 1)
+            finally:
+                os.environ["HIVEMUX_TEST"] = test
+        finally:
+            os.environ.pop("HIVEMUX_TIME_SCALE", None)
+
 
 if __name__ == "__main__":
     unittest.main()

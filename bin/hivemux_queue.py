@@ -41,8 +41,23 @@ STAGE_TIMEOUT = {"test": ("test_timeout", 3600), "ship": ("ship_timeout", 3600),
 DROP = ("stage", "item", "since", "beat")
 
 
+class _StateLock:
+    """One flock around every write of state.json (any process, any thread: each open is its own lock) / state.json 쓰기마다 flock 하나"""
+    def __init__(self, qdir):
+        self.qdir = qdir
+
+    def __enter__(self):
+        self.f = open(os.path.join(self.qdir, "state.lock"), "a")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        self.f.close()
+
+
 def _save(qdir, st):
-    tmp = os.path.join(qdir, "state.json.tmp")
+    """Whole-state write; the caller holds the lock or is a lone writer. The tmp name is its own, so two writers never share it"""
+    tmp = os.path.join(qdir, f"state.json.{os.getpid()}.{threading.get_ident()}.tmp")
     with open(tmp, "w") as f:
         json.dump(st, f)
     os.replace(tmp, os.path.join(qdir, "state.json"))
@@ -58,17 +73,30 @@ def _load(qdir):
 
 
 def bump(qdir, lane=""):
-    """A deploy record of the queue's own lane moved: the stage is alive / 큐의 배포 기록이 움직였다: 단계는 살아 있다"""
-    st = _load(qdir)
-    if st.get("stage") and not run_died(qdir):
-        st["beat"] = int(time.time())
-        _save(qdir, st)
+    """A deploy record of the queue's own lane moved: the stage is alive. Only the beat changes, read fresh under the lock, so a stage change
+    made at the same moment is never written back old / 큐의 배포 기록이 움직였다: 단계는 살아 있다. 하트비트만 새로 읽어 바꾼다"""
+    with _StateLock(qdir):
+        st = _load(qdir)
+        if st.get("stage") and not run_died(qdir, st):
+            st["beat"] = int(time.time())
+            _save(qdir, st)
 
 
-def run_died(qdir):
-    """True when a stage is set but no queue run holds run.lock (killed, reboot): nobody is working on it / 단계는 있는데 도는 큐가 없다"""
-    if not _load(qdir).get("stage"):
+def run_died(qdir, st=None):
+    """True when a stage is set but the run that set it is gone (killed, reboot): its pid is dead, or (no pid known) nobody holds run.lock.
+    The pid is judged first so a run starting at this instant is never met by a lock probe / 단계는 있는데 그 실행이 없다"""
+    st = _load(qdir) if st is None else st
+    if not st.get("stage"):
         return False
+    m = re.match(r"^(\d+)-", str(st.get("run_id") or ""))
+    if m:
+        try:
+            os.kill(int(m[1]), 0)
+            return False
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
     try:
         fd = open(os.path.join(qdir, "run.lock"), "a")
     except OSError:
@@ -94,12 +122,13 @@ def clear_dead(qdir):
         fd.close()
         return ""
     try:
-        st = _load(qdir)
-        old = st.get("stage") or ""
-        if old:
-            for k in DROP:
-                st.pop(k, None)
-            _save(qdir, st)
+        with _StateLock(qdir):
+            st = _load(qdir)
+            old = st.get("stage") or ""
+            if old:
+                for k in DROP:
+                    st.pop(k, None)
+                _save(qdir, st)
         return old
     finally:
         fd.close()
@@ -150,10 +179,8 @@ class Queue:
             return {}
 
     def save_state(self, st):
-        tmp = os.path.join(self.q, "state.json.tmp")
-        with open(tmp, "w") as f:
-            json.dump(st, f)
-        os.replace(tmp, os.path.join(self.q, "state.json"))
+        with _StateLock(self.q):
+            _save(self.q, st)
 
     def sh(self, cmd, cwd, timeout, env=None):
         """sh() with a heartbeat every 30 s while it runs: a live process is not silent / 도는 동안 30초마다 하트비트"""
@@ -171,28 +198,32 @@ class Queue:
             return sh(cmd, cwd, timeout, env)
         finally:
             done.set()
+            t.join()                # a beat in flight ends before the next stage is written / 진행 중인 하트비트는 다음 단계 전에 끝난다
 
     def stage(self, name, item=""):
         """Heartbeat: the queue is in this stage now (an empty name = idle). The time each stage took is kept (last 5) for the stall rule
         하트비트: 이제 이 단계. 빈 이름이면 쉬는 중. 단계마다 걸린 시간 5개를 멈춤 판정에 쓴다"""
-        st, now = self.state(), int(time.time())
-        old = st.get("stage")
-        if old and st.get("since") and (not self.run_id or st.get("run_id") == self.run_id):
-            secs = st.setdefault("stage_secs", {}).setdefault(old, [])
-            secs.append(max(0, now - int(st["since"])))
-            del secs[:-5]
-        if name:
-            st.update({"stage": name, "item": item or st.get("item", ""), "since": now, "beat": now})
-        else:
-            for k in ("stage", "item", "since", "beat"):
-                st.pop(k, None)
-        self.save_state(st)
+        now = int(time.time())
+        with _StateLock(self.q):            # read, change, write as one step: a beat cannot slip in between / 읽고 바꾸고 쓰기를 한 걸음으로
+            st = self.state()
+            old = st.get("stage")
+            if old and st.get("since") and (not self.run_id or st.get("run_id") == self.run_id):
+                secs = st.setdefault("stage_secs", {}).setdefault(old, [])
+                secs.append(max(0, now - int(st["since"])))
+                del secs[:-5]
+            if name:
+                st.update({"stage": name, "item": item or st.get("item", ""), "since": now, "beat": now})
+            else:
+                for k in ("stage", "item", "since", "beat"):
+                    st.pop(k, None)
+            _save(self.q, st)
 
     def beat(self):
-        st = self.state()
-        if st.get("stage"):
-            st["beat"] = int(time.time())
-            self.save_state(st)
+        with _StateLock(self.q):
+            st = self.state()
+            if st.get("stage"):
+                st["beat"] = int(time.time())
+                _save(self.q, st)
 
     def on_main(self, sha):
         """Is sha on the remote base branch, as the remote has it now? None when it cannot be told (no remote, off) / 원격 기준 브랜치에 있나. 모르면 None"""
@@ -383,10 +414,14 @@ class Queue:
 
     def run(self):
         lock = open(os.path.join(self.q, "run.lock"), "a")
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return "busy"
+        for k in range(21):                 # a probe of run_died() may hold the lock for an instant: try for ~2 s before "busy" / 확인용 잠금이 잠깐 잡을 수 있다
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if k == 20:
+                    return "busy"
+                time.sleep(0.1)
         try:
             st = self.state()                       # a stage left by a run that died is dropped, not counted / 죽은 실행이 남긴 단계는 버린다
             for k in DROP:

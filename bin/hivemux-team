@@ -3078,8 +3078,7 @@ def start_note(session, folder, team, role):
              for r in ranked(team) if r["id"] != role["id"]]
     if mates:
         out += ["", tr("## 팀", "## Team")] + mates
-    if role.get("lead"):        # J4: what is still open, so a restart forgets nothing / 열린 배포 기록: 다시 시작해도 잊지 않게
-        out += open_deploy_lines(folder)
+    # the lead's open deploy records come once, from the SessionStart hook (open-deploys), not again here / 열린 배포 기록은 hook 이 한 번 찍는다
     hand = []
     for l in _read(os.path.join(team_dir(folder), "handoffs.log")).splitlines()[-80:]:
         t = (l.split("\t") + [""] * 4)[:4]
@@ -3367,6 +3366,9 @@ def inbox_turn_end(session, folder, rid, transcript):
 
 
 def time_scale():
+    """Shrinks the waits for tests only (HIVEMUX_TEST): a runner started from a shell that has the variable keeps real times / 시험에서만 대기를 줄인다"""
+    if not os.environ.get("HIVEMUX_TEST"):
+        return 1
     try:
         scale = float(os.environ.get("HIVEMUX_TIME_SCALE") or 1)
     except ValueError:

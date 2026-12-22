@@ -116,10 +116,16 @@ class Stall(unittest.TestCase):
         t = team.load(team.team_dir(self.d))
         lead = next(r for r in t["role"] if r.get("lead"))
         other = next(r for r in t["role"] if not r.get("lead"))
-        path, _ = team.start_note("s", self.d, t, lead)
-        self.assertIn("dev r1", open(path).read())
-        path, _ = team.start_note("s", self.d, t, other)
-        self.assertNotIn("dev r1", open(path).read())
+        for r in (lead, other):         # printed once, by the hook; the start note does not repeat it (N1)
+            self.assertNotIn("dev r1", open(team.start_note("s", self.d, t, r)[0]).read())
+        self.assertTrue(any("dev r1" in l for l in team.open_deploy_lines(self.d)))
+        team.role_of = lambda pane: ("s", self.d, t, lead if pane == "%1" else other)
+        import io, contextlib
+        for pane, want in (("%1", True), ("%2", False)):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                team.main(["open-deploys", pane])
+            self.assertEqual("dev r1" in buf.getvalue(), want)
 
 
 class OnMain(unittest.TestCase):

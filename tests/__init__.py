@@ -27,3 +27,4 @@ atexit.register(_cleanup)
 
 # a test never starts a real watch runner (it would live on after the run)
 os.environ["HIVEMUX_NO_RUNNER"] = "1"
+os.environ["HIVEMUX_TEST"] = "1"      # HIVEMUX_TIME_SCALE counts only in tests (bin/hivemux-team time_scale)
