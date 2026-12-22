@@ -1,6 +1,6 @@
 """C ship gate per lane (require commands, blocking watches, override) and J3 follow of an external deploy."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import importlib.machinery, importlib.util, json, os, sys, tempfile, time, unittest
+import importlib.machinery, importlib.util, json, os, shutil, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_queue
@@ -60,6 +60,39 @@ class Gate(test_queue.QueueTest):
         fails[:] = [("smoke", 200, "boom again")]
         self.assertTrue(q.run().startswith("gate blocks"))
 
+    def test_a_hold_before_stacking_costs_nothing_and_keeps_ship_now(self):
+        q = self.gq(ship="true", blocked=lambda lane: [("smoke", 5, "boom")])
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        q.ship_now()
+        self.assertTrue(q.run().startswith("gate blocks"))
+        self.assertTrue(q.run().startswith("gate blocks"))
+        self.assertEqual(self.stages, [])                       # no release card, no restack
+        self.assertIn("ship_now", q.state())
+        self.assertIn("held", q.status_line())
+
+    def test_a_held_require_writes_one_card_for_a_batch(self):
+        q = self.gq(ship="true", lanes={"dev": {"require": ["false"]}})
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        q.run()
+        n = len(self.stages)
+        q.run()
+        self.assertEqual(len(self.stages), n)
+
+    def test_require_runs_in_the_stacked_tip_with_the_ship_env(self):
+        out = os.path.join(self.t, "req.txt")
+        q = self.gq(ship="true", url="http://x", lanes={"dev": {"require": [f'git rev-parse HEAD > {out}; echo $QUEUE_TIP $BASE_URL $QUEUE_LANE >> {out}']}})
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        self.assertTrue(q.run().startswith("shipped"))
+        head, env = open(out).read().splitlines()
+        self.assertEqual(env.split(), [head, "http://x", "dev"])
+
+    def test_an_override_is_kept_on_the_release_line(self):
+        q = self.gq(ship="true", blocked=lambda lane: [("smoke", 5, "boom")])
+        self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
+        q.override("smoke", "known flake")
+        self.assertTrue(q.run().startswith("shipped"))
+        self.assertTrue(any(x[1] == "commit" and "override smoke: known flake" in x[2] for x in self.stages))
+
     def test_another_lane_is_not_held(self):
         q = self.gq(ship="true", lane="stage", blocked=lambda lane: [("smoke", 1, "x")] if lane == "dev" else [])
         self.submit(q, "r1", {"a.txt": "1\n2\nA\n"}, "Fix: a")
@@ -67,8 +100,84 @@ class Gate(test_queue.QueueTest):
 
 
 class Follow(unittest.TestCase):
+    def blocking_watch(self, folder, name="smoke", cmd="exit 1", **kw):
+        w = {"name": name, "role": "lead", "run": cmd, "mark": "", "until": int(time.time()) + 999, "every": 60, "at": "", "days": "", "cwd": folder,
+             "blocks": "dev", "on": True, "made": 1, "due": 0, "last_mark": None, "runs": 0, "last": None, "wake": None}
+        w.update(kw)
+        os.makedirs(team.watch_dir(folder), exist_ok=True)
+        team._watch_write(os.path.join(team.watch_dir(folder), name + ".json"), w)
+
+    def once(self, folder, name="smoke"):
+        path = os.path.join(team.watch_dir(folder), name + ".json")
+        w = team._watch_read(path)
+        w["due"] = 0
+        team._watch_write(path, w)
+        return team._watch_once(folder, path, int(time.time()))
+
+    def test_a_blocking_watch_holds_through_reruns_stop_and_mark_errors_until_a_pass(self):
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        first = team.watch_blocking(self.f, "dev")
+        self.assertEqual([x[0] for x in first], ["smoke"])
+        self.once(self.f)
+        self.assertEqual(team.watch_blocking(self.f, "dev")[0][1], first[0][1])      # the same failure keeps its time: an override holds
+        team.watch_stop(self.f, "smoke")
+        self.assertEqual(len(team.watch_blocking(self.f, "dev")), 1)                 # stopping does not open the lane
+        self.assertEqual(team.watch_blocking(self.f, "other"), [])
+        path = os.path.join(team.watch_dir(self.f), "smoke.json")
+        w = team._watch_read(path)
+        w["last"] = {"at": 1, "how": "mark-error", "line": "x"}
+        team._watch_write(path, w)
+        self.assertEqual(len(team.watch_blocking(self.f, "dev")), 1)                 # nor a mark error
+        self.blocking_watch(self.f, cmd="true", fail_since=first[0][1])
+        self.once(self.f)
+        self.assertEqual(team.watch_blocking(self.f, "dev"), [])
+
+    def test_the_override_of_a_real_watch_survives_its_next_run(self):
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        at = team.watch_blocking(self.f, "dev")[0][1]
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t, True)
+        q = hq.Queue(t, {"lane": "dev", "base": "main"}, os.path.join(t, "tip"), log=lambda s: None, blocked=lambda lane: team.watch_blocking(self.f, lane))
+        q.override("smoke", "known")
+        self.once(self.f)
+        self.assertEqual(q.watch_bad("dev"), [])
+
+    def test_two_teams_do_not_see_each_others_watches_or_follows(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        self.blocking_watch(self.f)
+        self.once(self.f)
+        self.assertEqual(team.watch_blocking(other, "dev"), [])
+        team.deploy_follow_start(self.f, "dev", "r1", "abc")
+        self.assertFalse(os.path.exists(team.watch_dir(other)))
+
+    def test_follow_quotes_the_release_and_two_names_stay_two_watches(self):
+        out = os.path.join(self.f, "rel.txt")
+        team.deploy_lane_conf = lambda folder, lane: {"follow": f'printf %s "$REL" > {out}; touch "{self.f}/$SHA.sha"'}
+        rel = "a'b\";$(touch " + os.path.join(self.f, "X") + ")`touch " + os.path.join(self.f, "X") + "`"
+        name = team.deploy_follow_start(self.f, "dev", rel, "abc")
+        self.run_once(name)
+        self.assertEqual(open(out).read(), rel)
+        self.assertFalse(os.path.exists(os.path.join(self.f, "X")))
+        a = team.deploy_follow_start(self.f, "dev", "v1.2", "abc")
+        b = team.deploy_follow_start(self.f, "dev", "v1-2", "abc")
+        self.assertNotEqual(a, b)
+        self.assertEqual(team.deploy_follow_start(self.f, "dev", "v1.2", "abc"), a)
+        self.assertEqual(len([x for x in self.rec if x[3] == "run"]), 3)
+
+    def test_a_follow_that_runs_out_of_time_is_not_a_failed_deploy(self):
+        name = team.deploy_follow_start(self.f, "dev", "r1", "abc")
+        keep, team._sh = team._sh, lambda *a, **k: (124, "")
+        self.addCleanup(setattr, team, "_sh", keep)
+        self.run_once(name)
+        self.assertEqual(self.rec[-1][3], "run")
+        self.assertTrue(team._watch_read(os.path.join(team.watch_dir(self.f), name + ".json"))["on"])
+
     def setUp(self):
         self.f = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.f, True)
         os.makedirs(os.path.join(self.f, ".hivemux"))
         open(os.path.join(self.f, ".hivemux", "team.toml"), "w").write(
             '[[role]]\nid = "lead"\nlead = true\n[deploy.lanes.dev]\nfollow = \'test "$REL" = r1\'\n')

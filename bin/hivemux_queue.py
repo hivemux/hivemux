@@ -487,37 +487,51 @@ class Queue:
         return "; ".join(f"override {n}: {over[n].get('reason', '')}" for n, at, _ in self.blocked(lane)
                          if n in over and over[n].get("at_fail") == at)[:200]
 
-    def lane_gate(self, lane, batch):
+    def watch_bad(self, lane):
+        """The failing blocking watches of a lane that no override covers / 덮어쓰지 않은 막는 감시"""
+        over = self.state().get("overrides") or {}
+        return [f"{n} fails: {line}" for n, at, line in self.blocked(lane) if not (n in over and over[n].get("at_fail") == at)]
+
+    def hold(self, lane, batch, why, how):
+        """Tell lead and qa once for a batch and reason; the hold is kept in state for the status line / 같은 묶음, 같은 이유는 한 번만 알린다"""
+        with _StateLock(self.q):
+            st = self.state()
+            failed = st.get("gate_failed") or {}
+            first = failed.get("batch") != batch or failed.get("why") != why
+            st["gate_failed"] = {"batch": batch, "why": why, "at": int(time.time()), "how": how}
+            _save(self.q, st)
+        if first:
+            self.tell_leads(f"queue: lane {lane} holds the ship: {why[:300]}. A blocking check is let through only with "
+                            f"`hivemux team queue override <check> --reason '…'`")
+        return first
+
+    def lane_gate(self, lane, batch, env=None):
         """C, ship gate of a lane (off unless the lane has `require` or a watch is marked --blocks <lane>): a failing blocking watch
         (until `queue override <check> --reason`) or a failing `require` command on the stacked tip holds the ship. "" = may ship
         레인의 배포 관문: 막는 감시가 실패 중이거나 require 명령이 실패하면 배포하지 않는다. 빈 문자열이면 나가도 된다"""
-        over = self.state().get("overrides") or {}
-        bad = [f"{n} fails: {line}" for n, at, line in self.blocked(lane) if not (n in over and over[n].get("at_fail") == at)]
+        bad = self.watch_bad(lane)
+        how = "watch"
         req = self.lane_conf(lane).get("require") or []
         req = [req] if isinstance(req, str) else [c for c in req if isinstance(c, str)]
-        st = self.state()
-        failed = st.get("gate_failed") or {}
+        failed = self.state().get("gate_failed") or {}
         if not bad and req:
+            how = "require"
             if failed.get("batch") == batch and failed.get("how") == "require" and time.time() - failed.get("at", 0) < int(self.cfg.get("retry_after", 900)):
                 return failed["why"]            # not every two minutes / 2분마다 되풀이하지 않는다
             for c in req:
-                rc, out = self.sh(c, self.tip, int(self.lane_conf(lane).get("require_timeout", 900)), {"QUEUE_LANE": lane})
+                rc, out = self.sh(c, self.tip, int(self.lane_conf(lane).get("require_timeout", 900)), dict(env or {}, QUEUE_LANE=lane))
                 if rc:
-                    bad = [f"{c}: …{out.strip()[-160:]}"]
+                    bad = [f"{c}: …{out.strip()[-300:]}"]
                     break
         if not bad:
-            if "gate_failed" in st:
-                st.pop("gate_failed")
-                self.save_state(st)
+            if failed:
+                with _StateLock(self.q):
+                    st = self.state()
+                    st.pop("gate_failed", None)
+                    _save(self.q, st)
             return ""
         why = "; ".join(bad)
-        if failed.get("batch") != batch or failed.get("why") != why:       # told once per batch and reason / 같은 이유는 한 번만 알린다
-            note = f"queue: lane {lane} holds the ship: {why[:300]}. A blocking check is let through only with `hivemux team queue override <check> --reason '…'`"
-            for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
-                self.result(r, note)
-            st = self.state()
-            st["gate_failed"] = {"batch": batch, "why": why, "at": int(time.time()), "how": "watch" if self.blocked(lane) and not req else "require"}
-            self.save_state(st)
+        self.hold(lane, batch, why, how)
         return why
 
     def override(self, name, reason, who=""):
@@ -577,6 +591,12 @@ class Queue:
         wait = self.gate(entries)
         if wait:
             return wait
+        lane = self.cfg.get("lane", "dev")
+        bad = self.watch_bad(lane)
+        if bad:                       # held before stacking: no build, no test, no card every two minutes / 쌓기 전에 막는다
+            why = "; ".join(bad)
+            self.hold(lane, "", why, "watch")
+            return "gate blocks: " + why[:120]
         if self.cfg.get("sync"):
             self.sh(self.cfg["sync"], self.folder, 300)
         start = self.tip_base()
@@ -604,25 +624,33 @@ class Queue:
             return "waiting after a failed ship"      # not every two minutes / 2분마다 되풀이하지 않는다
         lane = self.cfg.get("lane", "dev")
         rel = tip[:8]
-        st = self.state()
-        st["last_start"] = int(time.time())
-        st.pop("ship_now", None)
-        self.save_state(st)
-        self.deploy(lane, rel, "commit", "done", items=[a["subject"] for a in applied])
         env = {"QUEUE_TIP": tip, "QUEUE_BASE": start, "QUEUE_SUBJECTS": "\n".join(a["subject"] for a in applied)}
         if self.cfg.get("url"):
             env["BASE_URL"] = self.cfg["url"]
+        why = self.lane_gate(lane, batch, env)
+        if why:                       # one card per batch and reason; ship_now and the clock stay / 묶음과 이유마다 카드 하나
+            st = self.state()
+            if st.get("gate_card") != [batch, why]:
+                self.deploy(lane, rel, "commit", "done", items=[a["subject"] for a in applied])
+                self.deploy(lane, rel, "deploy", "fail", detail="gate: " + why[:150])
+                st = self.state()
+                st["gate_card"] = [batch, why]
+                self.save_state(st)
+            return "gate blocks: " + why[:120]
+        st = self.state()
+        st["last_start"] = int(time.time())
+        st.pop("ship_now", None)
+        st.pop("gate_card", None)
+        self.save_state(st)
+        ov = self.overridden(lane)
+        self.deploy(lane, rel, "commit", "done", items=[a["subject"] for a in applied], detail=ov)      # an override stays on the release / 덮어쓴 사실은 기록에 남는다
         branches_out = os.path.join(self.q, "branches.txt")
         if os.path.exists(branches_out):
             os.remove(branches_out)
         env["QUEUE_BRANCHES"] = branches_out
-        why = self.lane_gate(lane, batch)
-        if why:
-            self.deploy(lane, rel, "deploy", "fail", detail="gate: " + why[:150])
-            return "gate blocks: " + why[:120]
         if self.cfg.get("ship"):
             self.stage("ship")
-            self.deploy(lane, rel, "deploy", "run", detail=self.overridden(lane))
+            self.deploy(lane, rel, "deploy", "run", detail=ov)
             rc, out = self.sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
             if rc:
                 self.deploy(lane, rel, "deploy", "fail", detail=out.strip()[-160:])
@@ -791,6 +819,8 @@ class Queue:
         n = len(self.pending())
         rej = len(self.open_rejects())
         line = f"queued {n}, rejected {rej}, last build {st.get('build', '-')}" + (", last ship FAILED" if st.get("ship_failed") else "")
+        if st.get("gate_failed"):
+            line += f", held: {st['gate_failed'].get('why', '')[:80]}"
         b = self.batch_cfg()
         if b:
             nxt = self.next_ship(self.pending())
