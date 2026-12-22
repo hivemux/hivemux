@@ -7,6 +7,8 @@
 // 더 묻는다: 서버는 페이지가 열려야 확장에 묻기 시작하므로 첫 답이 늦을 수 있다.
 'use strict';
 (() => {
+  // the phone app's shell never shows an extension's entry: they run on the computer, not through the shell
+  if (new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell') return;
   const here = (location.pathname.match(/^\/x\/([a-z][a-z0-9-]*)$/) || [])[1];
   let tries = 0;
   // the entries seen last are drawn at once, so the menu does not change under the person's eyes on every page (the

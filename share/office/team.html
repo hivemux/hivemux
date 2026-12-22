@@ -114,6 +114,7 @@ input.teamname { font: 800 26px/1.25 var(--f-body); letter-spacing: -.01em; colo
 input.teamname:hover { border-color: var(--line); }
 input.teamname:focus { border-color: var(--fg); background: var(--panel); outline: none; }
 .tabs { display: flex; gap: 4px; }
+body.hm-caps [data-ext], body.hm-caps .navlabel { display: none !important; }   /* the shell shows no extension entries */
 .tab { font-size: 14px; font-weight: 700; padding: 0 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); min-height: 44px; }
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--honey); }
 .tab:hover { color: var(--fg); }

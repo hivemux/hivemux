@@ -50,5 +50,23 @@ class ExtensionPagesTest(unittest.TestCase):
             self.assertIn("page /some/project", f.read())
 
 
+class ShellHidesExtensionsTest(unittest.TestCase):
+    """In the phone app's shell no extension entry is drawn: ext.js stays out and the page hides any left over."""
+
+    def test_ext_js_does_nothing_in_the_shell(self):
+        import subprocess
+        share = os.path.join(_BIN, "..", "share", "office")
+        js = ("const vm=require('vm'),fs=require('fs');let used=0;const sb={URLSearchParams,location:{search:'?shell=1',pathname:'/team'},window:{name:''},"
+              "document:{documentElement:{lang:'en'},querySelector(){used++;return null}},localStorage:{getItem(){used++;return null},setItem(){}},"
+              "fetch(){used++;return Promise.reject()},setTimeout(){used++}};sb.globalThis=sb;vm.createContext(sb);"
+              "vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sb);console.log(used)")
+        r = subprocess.run(["node", "-e", js, os.path.join(share, "ext.js")], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout.strip(), "0", r.stderr)
+
+    def test_the_page_hides_extension_entries_in_caps_mode(self):
+        with open(os.path.join(_BIN, "..", "share", "office", "team.html"), encoding="utf-8") as f:
+            self.assertIn("body.hm-caps [data-ext]", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()
