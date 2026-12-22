@@ -138,7 +138,7 @@ class AskRepeat(unittest.TestCase):
         saved = {n: getattr(team, n) for n in names}
         self.addCleanup(lambda: [setattr(team, n, v) for n, v in saved.items()])
         team.project = lambda s: ("p", self.d)
-        team.load = lambda d: {"role": [{"id": "lead", "lead": True}, {"id": "plan"}]}
+        team.load = lambda d, **k: {"role": [{"id": "lead", "lead": True}, {"id": "plan"}]}
         team.tmux = lambda *a: ""
         team.lang = lambda: "en"
         team.send_msg = lambda *a, **k: (1, True)
@@ -209,7 +209,7 @@ class OverrideWho(unittest.TestCase):
         self.keep = {k: getattr(team, k) for k in ("queue_of", "_my_pane", "role_of", "load", "team_dir", "die")}
         team.queue_of = lambda s: (Q(), "mine", "/x")
         team.team_dir = lambda f: f
-        team.load = lambda d: {"role": [{"id": "lead"}, {"id": "qa"}]}
+        team.load = lambda d, **k: {"role": [{"id": "lead"}, {"id": "qa"}]}
         team.die = lambda m: (_ for _ in ()).throw(SystemExit(m))
         self.found = None
         team._my_pane = lambda: "%1" if self.found else ""

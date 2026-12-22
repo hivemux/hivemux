@@ -20,7 +20,7 @@ class Answers(unittest.TestCase):
         self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
         self.typed = []
         T.project = lambda s: ("p", self.d)
-        T.load = lambda d: {"role": [{"id": "lead", "name": "리더", "lead": True}, {"id": "dev", "name": "개발"}]}
+        T.load = lambda d, **k: {"role": [{"id": "lead", "name": "리더", "lead": True}, {"id": "dev", "name": "개발"}]}
         T.tmux = lambda *a: "1\n" if a[-1] == "#{pid}" else "dev\n"
         T.lang = lambda: "ko"
         T.panes = lambda s: [{"role": "dev", "pane": "%2", "cmd": "claude"}]

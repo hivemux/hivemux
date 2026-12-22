@@ -17,7 +17,7 @@ class RoleWindows(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         self.closed = []
         T.project = lambda s: ("p", self.d)
-        T.load = lambda d: {"role": [{"id": "planner"}, {"id": "dev"}]}
+        T.load = lambda d, **k: {"role": [{"id": "planner"}, {"id": "dev"}]}
         T.panes = lambda s: [{"pane": "%1", "window": "기획", "role": "planner", "cmd": "claude"},
                              {"pane": "%2", "window": "마케팅", "role": "marketer", "cmd": "claude"},
                              {"pane": "%3", "window": "마케팅2", "role": "marketer", "cmd": "zsh"},

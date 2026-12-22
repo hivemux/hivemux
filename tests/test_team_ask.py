@@ -17,7 +17,7 @@ class Ask(unittest.TestCase):
         self.saved = (T.project, T.load, T.tmux, T.lang)
         self.addCleanup(lambda: setattr(T, "project", self.saved[0]) or setattr(T, "load", self.saved[1]) or setattr(T, "tmux", self.saved[2]) or setattr(T, "lang", self.saved[3]))
         T.project = lambda s: ("p", self.d)
-        T.load = lambda d: {"role": [{"id": "planner", "name": "기획"}, {"id": "dev", "name": "개발"}]}
+        T.load = lambda d, **k: {"role": [{"id": "planner", "name": "기획"}, {"id": "dev", "name": "개발"}]}
         T.tmux = lambda *a: "1\n" if a[-1] == "#{pid}" else "planner\n"
         T.lang = lambda: "ko"
 

@@ -16,7 +16,7 @@ class Named(unittest.TestCase):
         role = {"id": "lead", "worktree": False}
         team.role_of = lambda pane: ("A", self.a, {"role": [role]}, role)
         team.project = lambda s: (s, {"A": self.a, "B": self.b}[s])
-        team.load = lambda d: {"role": [role]}
+        team.load = lambda d, **k: {"role": [role]}
         team.watch_runner = lambda f: None
 
     def tearDown(self):

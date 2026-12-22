@@ -24,7 +24,7 @@ class Base(unittest.TestCase):
         os.environ["HOME"], os.environ["XDG_DATA_HOME"] = self.home, os.path.join(self.d, "data")
         self.saved = (T.project, T.tmux, T.load, T.pane_sids, T.team_folders)
         T.project = lambda s: (s, self.folder)
-        T.load = lambda d: {"role": [{"id": "dev"}, {"id": "qa"}]}
+        T.load = lambda d, **k: {"role": [{"id": "dev"}, {"id": "qa"}]}
         self.live = sid(999)            # some pane holds some other conversation / 다른 대화를 잡은 칸
         T.tmux = lambda *a: ""
         T.pane_sids = lambda: self.live
@@ -93,7 +93,7 @@ class Prune(Base):
         self.assertEqual(len(os.listdir(enc)), 6)
 
     def test_unreadable_team_removes_nothing(self):
-        T.load = lambda d: (_ for _ in ()).throw(OSError("unreadable"))
+        T.load = lambda d, **k: (_ for _ in ()).throw(OSError("unreadable"))
         self.assertEqual(T.prune_sessions("p"), (0, 0))
         self.assertEqual(len(self.left()), 12)
 

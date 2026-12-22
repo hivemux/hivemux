@@ -233,7 +233,7 @@ class Follow(unittest.TestCase):
         self.addCleanup(lambda: [setattr(team, k, v) for k, v in keep.items()])
         team.project = lambda s=None: ("s", self.f)
         team.team_dir = lambda folder: os.path.join(folder, ".hivemux")
-        team.load = lambda d: {"role": [{"id": "lead", "lead": True, "worktree": False}], "queue": {"lane": "dev"}}
+        team.load = lambda d, **k: {"role": [{"id": "lead", "lead": True, "worktree": False}], "queue": {"lane": "dev"}}
         team.watch_runner = lambda folder: None
         with contextlib.redirect_stdout(io.StringIO()):
             team.watch_add(None, "smoke", "exit 1", rid="lead")                 # re-add without --blocks
@@ -315,7 +315,7 @@ class Follow(unittest.TestCase):
         team.deploy_record = lambda folder, lane, rel, stage="", state="", **k: self.rec.append((lane, rel, stage, state, k.get("detail", "")))
         team.watch_runner = lambda folder: None
         team.team_dir = lambda folder: os.path.join(folder, ".hivemux")
-        team.load = lambda d: {"role": [{"id": "lead", "lead": True}]}
+        team.load = lambda d, **k: {"role": [{"id": "lead", "lead": True}]}
         self.keep["deploy_lane_conf"] = team.deploy_lane_conf
         self.keep["deploy_stages_of"] = team.deploy_stages_of
         team.deploy_lane_conf = lambda folder, lane: {"follow": 'test "$REL" = r1 && test "$SHA" = abc'}
