@@ -12,6 +12,18 @@ team = importlib.util.module_from_spec(importlib.util.spec_from_loader("hivemux_
 loader.exec_module(team)
 
 
+class Timeout(unittest.TestCase):
+    def test_a_command_that_times_out_loses_its_whole_process_group(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        mark = os.path.join(d, "late")
+        rc, out = hq.sh(f"(sleep 3; echo x > {mark}) & sleep 30", d, 1)
+        self.assertEqual(rc, 124)
+        self.assertIn("timed out", out)
+        time.sleep(4)
+        self.assertFalse(os.path.exists(mark))      # the background child died with the group, it did not write
+
+
 class Gate(test_queue.QueueTest):
     def gq(self, blocked=None, **cfg):
         cfg.setdefault("base", "main")
