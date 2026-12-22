@@ -528,7 +528,9 @@ def stamp(claude, agent, transcript, since, command):
     t, now = table(), time.time()
     skip = protected(t)
     shells = bash_shells(t, claude, since, command, now)
-    if not shells:
+    if len(shells) != 1:
+        if shells:
+            log(f"stamp skipped: {len(shells)} shells ran the same command, owner unclear (agent {agent[:8]})")
         return 0
     cpu = cputimes()
     pg = {}

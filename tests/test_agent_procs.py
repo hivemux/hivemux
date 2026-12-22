@@ -178,6 +178,20 @@ class Unit(unittest.TestCase):
         self.assertEqual(m.stamp(500, "A1", "/x/s.jsonl", int(time.time()) - 60, "cd /x && cargo test 2>&1 | tail -5"), 0)
         self.assertEqual(hivemux_ledger.ledger(), [])
 
+    def test_two_shells_with_the_same_command_in_the_window_ledger_nothing(self):
+        m = self.m
+        cmd = "npm run dev"
+        fake = {10: {"ppid": 500, "age": 5, "rss": 1, "cmd": f"/bin/zsh -c eval {cmd}", "pane": "%1", "server": "1", "claude": 500},
+                11: {"ppid": 500, "age": 4, "rss": 1, "cmd": f"/bin/zsh -c eval {cmd}", "pane": "%1", "server": "1", "claude": 500},
+                12: {"ppid": 10, "age": 3, "rss": 1, "cmd": "node vite", "pane": "%1", "server": "1", "claude": 500},
+                13: {"ppid": 11, "age": 3, "rss": 1, "cmd": "node vite", "pane": "%1", "server": "1", "claude": 500}}
+        m.table = lambda: dict(fake)
+        m.cputimes = lambda: {p: (0.1, self.ST) for p in fake}
+        self.assertEqual(m.stamp(500, "A1", "/x/s.jsonl", int(time.time()) - 60, cmd), 0)
+        self.assertEqual(hivemux_ledger.ledger(), [])
+        del fake[11], fake[13]
+        self.assertEqual(m.stamp(500, "A1", "/x/s.jsonl", int(time.time()) - 60, cmd), 1)   # one shell: its child is ledgered
+
     def test_a_kept_or_connected_child_keeps_the_whole_tree(self):
         m, L = self.m, hivemux_ledger
         for why in ("kept", "connected"):
