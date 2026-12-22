@@ -1,11 +1,11 @@
-"""The keep record, the subagent process ledger and the stop at a subagent's end (bin/hivemux-reap, bin/hivemux_procs.py)."""
+"""The keep record, the subagent process ledger and the stop at a subagent's end (bin/hivemux-reap, bin/hivemux_ledger.py)."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import json, os, shutil, socket, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REAP = os.path.join(HERE, "..", "bin", "hivemux-reap")
 sys.path.insert(0, os.path.join(HERE, "..", "bin"))
-import hivemux_procs
+import hivemux_ledger
 
 
 def free_port():
@@ -59,7 +59,7 @@ class Ledger(unittest.TestCase):
         p, port = self.serve()
         other, _ = self.serve(claude="888888")
         self.stamp("A1", f"nohup python3 -m http.server {port} &")
-        rows = hivemux_procs.ledger()
+        rows = hivemux_ledger.ledger()
         self.assertEqual([(r["pid"], r["agent"], r["claude"]) for r in rows], [(p.pid, "A1", 777777)])
 
     def run_step(self):
@@ -88,7 +88,7 @@ class Ledger(unittest.TestCase):
         self.finish("A1")
         c = socket.create_connection(("127.0.0.1", port))
         self.addCleanup(c.close)
-        hivemux_procs.keep_add(k.pid, " ".join(start.split()), "test")
+        hivemux_ledger.keep_add(k.pid, " ".join(start.split()), "test")
         time.sleep(1)                                     # the server has taken the connection
         self.run_step()
         self.assertIsNone(p.poll())
@@ -96,9 +96,9 @@ class Ledger(unittest.TestCase):
         self.assertIn(f"pid {p.pid}", open(self.env["HIVEMUX_REAP_TELL_LOG"]).read())
 
     def test_keep_record_is_pid_plus_start(self):
-        hivemux_procs.keep_add(4242, "Mon Jan  1 00:00:00 2026", "why")
-        self.assertTrue(hivemux_procs.kept(4242, "Mon Jan  1 00:00:00 2026"))
-        self.assertFalse(hivemux_procs.kept(4242, "Tue Jan  2 00:00:00 2026"))   # a reused pid
+        hivemux_ledger.keep_add(4242, "Mon Jan  1 00:00:00 2026", "why")
+        self.assertTrue(hivemux_ledger.kept(4242, "Mon Jan  1 00:00:00 2026"))
+        self.assertFalse(hivemux_ledger.kept(4242, "Tue Jan  2 00:00:00 2026"))   # a reused pid
 
 
 if __name__ == "__main__":

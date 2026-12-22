@@ -29,7 +29,7 @@ tmux 가 답하지 않으면 아무것도 하지 않는다 (닿지 않는 서버
 import json, os, re, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import hivemux_procs
+import hivemux_ledger
 
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "hivemux")
 SEEN = os.path.join(DATA, "reap-seen.json")
@@ -445,7 +445,7 @@ def servers(apply=False):
     folders = team_folders() if (stop or tell) and not os.environ.get("HIVEMUX_REAP_FAKE_PANES") else set()
     kept = {}
     for k in stop + tell:
-        kept[k] = "keep record" if hivemux_procs.kept(info[k][0], k.split(":", 1)[1]) else noted(info[k][0], folders)
+        kept[k] = "keep record" if hivemux_ledger.kept(info[k][0], k.split(":", 1)[1]) else noted(info[k][0], folders)
     stop = [k for k in stop if not kept[k]]
     tell = [k for k in tell if not kept[k]]
     for k in tell if apply else []:
@@ -489,7 +489,7 @@ def stamp(claude, agent, transcript, since, command):
     words = {w for w in re.findall(r"[\w./-]{4,}", command) if w not in ("nohup", "setsid", "true", "false", "echo", "sleep")}
     cpu = cputimes()
     pg = {}
-    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,pgid="], capture_output=True, text=True).stdout.splitlines():
+    for l in subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid=,pgid="], capture_output=True, text=True, errors="replace").stdout.splitlines():
         f = l.split()
         if len(f) == 2 and f[0].isdigit():
             pg[int(f[0])] = int(f[1])
@@ -497,10 +497,10 @@ def stamp(claude, agent, transcript, since, command):
     for pid, p in t.items():
         if pid in skip or p["claude"] != claude or pid not in cpu or p["age"] > now - since + 3:
             continue
-        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux-hook" in p["cmd"] or hivemux_procs.ledgered(pid, cpu[pid][1]):
+        if kind_of(p["cmd"]) in ("claude", "sdk", "shell") or "hivemux-hook" in p["cmd"] or hivemux_ledger.ledgered(pid, cpu[pid][1]):
             continue
         if any(w in p["cmd"] for w in words):
-            hivemux_procs.ledger_add(pid, cpu[pid][1], pg.get(pid, 0), agent, transcript, claude)
+            hivemux_ledger.ledger_add(pid, cpu[pid][1], pg.get(pid, 0), agent, transcript, claude)
             n += 1
     return n
 
@@ -512,7 +512,7 @@ def agent_procs(apply=False):
     if st is None:
         return 1
     server, _ = st
-    rows = hivemux_procs.ledger()
+    rows = hivemux_ledger.ledger()
     if not rows:
         return 0
     t, cpu, (listen, inbound), panes = table(), cputimes(), sockets(), pane_info()
@@ -521,7 +521,7 @@ def agent_procs(apply=False):
         pid = r["pid"]
         if pid not in t or pid not in cpu or cpu[pid][1] != r["start"] or (ONLY and pid not in ONLY):
             continue
-        if hivemux_procs.kept(pid, r["start"]) or not hivemux_procs.agent_ended(r["agent"], r["transcript"]):
+        if hivemux_ledger.kept(pid, r["start"]) or not hivemux_ledger.agent_ended(r["agent"], r["transcript"]):
             continue
         key = "%d:%s" % (pid, r["start"])
         ports = sorted(listen.get(pid, ()))
@@ -579,7 +579,7 @@ def keep_cmd(a):
     if pid not in cpu:
         print(tr(f"{a[0]}: 그런 프로세스도 포트도 없습니다", f"{a[0]}: no such process or port"), file=sys.stderr)
         return 1
-    hivemux_procs.keep_add(pid, cpu[pid][1], " ".join(a[1:]))
+    hivemux_ledger.keep_add(pid, cpu[pid][1], " ".join(a[1:]))
     print(tr(f"pid {pid} 은 그대로 둡니다", f"pid {pid} is kept"))
     return 0
 
