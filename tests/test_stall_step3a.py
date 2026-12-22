@@ -23,12 +23,26 @@ class Stall(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop("HIVEMUX_TIME_SCALE", None)
+        self.release()
+
+    def release(self):
+        lk, self._lk = getattr(self, "_lk", None), None
+        if lk:
+            lk.close()
 
     def conf(self, extra):
         open(os.path.join(self.d, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "lead"\nlead = true\n[[role]]\nid = "qa"\n' + extra)
 
-    def state(self, **kw):
+    def state(self, alive=True, **kw):
+        """A stage is set by a run that holds run.lock (alive=False: a dead run); two samples unless given, so the 5 min floor applies"""
+        if kw.get("stage") and "stage_secs" not in kw:
+            kw["stage_secs"] = {kw["stage"]: [1, 1]}
         json.dump(kw, open(os.path.join(self.d, ".hivemux", "queue", "state.json"), "w"))
+        self.release()
+        if kw.get("stage") and alive:
+            import fcntl
+            self._lk = open(os.path.join(self.d, ".hivemux", "queue", "run.lock"), "a")
+            fcntl.flock(self._lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def q(self):
         return hivemux_queue.Queue(self.d, {}, os.path.join(self.d, "tip"))

@@ -352,6 +352,8 @@ case "$event" in
     # pages to show as HTML files (bin/hivemux-team pages_rule): what it prints goes into the conversation
     # 보여 줄 페이지를 HTML 파일로 (bin/hivemux-team pages_rule): 찍은 글이 대화에 들어간다
     case "$(field source)" in startup|clear|compact) "$(dirname "$0")/hivemux-team" pages-rule "$TMUX_PANE" 2>/dev/null ;; esac
+    # the lead's open deploy records, whatever the source (clear, compact, resume, startup) / 리드의 열린 배포 기록: 어느 시작이든
+    "$(dirname "$0")/hivemux-team" open-deploys "$TMUX_PANE" 2>/dev/null
     case "$(field source)" in
       startup|resume)
         # a new process makes its Remote Control connection with the name: start counting connections afresh

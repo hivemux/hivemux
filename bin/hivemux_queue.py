@@ -20,7 +20,7 @@ its changes committed as "Regenerate generated files" (a failing regen counts as
 A failing test pulls the piece it points at (else the newest); a failing ship pulls the one piece whose file the end of its
 output names and ships the rest, only when `sync` + `base` show the base has not moved (nothing went out); else the batch waits (retry_after).
 """
-import fcntl, json, os, re, shlex, shutil, subprocess, sys, time
+import fcntl, json, os, re, shlex, shutil, subprocess, sys, threading, time
 
 CHECK = re.compile(r"^\s*Check:\s*(.+?)\s*$")
 
@@ -34,6 +34,75 @@ def sh(cmd, cwd, timeout, env=None):
         return 124, (e.stdout or b"").decode("utf-8", "replace") + "\n(timed out)"
     except OSError as e:
         return 127, str(e)
+
+
+STAGE_TIMEOUT = {"test": ("test_timeout", 3600), "ship": ("ship_timeout", 3600), "ready": ("ready_timeout", 1200),
+                 "verify": ("check_timeout", 900), "regen": ("regen_timeout", 1800), "stack": ("regen_timeout", 1800)}
+DROP = ("stage", "item", "since", "beat")
+
+
+def _save(qdir, st):
+    tmp = os.path.join(qdir, "state.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, os.path.join(qdir, "state.json"))
+
+
+def _load(qdir):
+    try:
+        with open(os.path.join(qdir, "state.json")) as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def bump(qdir, lane=""):
+    """A deploy record of the queue's own lane moved: the stage is alive / 큐의 배포 기록이 움직였다: 단계는 살아 있다"""
+    st = _load(qdir)
+    if st.get("stage") and not run_died(qdir):
+        st["beat"] = int(time.time())
+        _save(qdir, st)
+
+
+def run_died(qdir):
+    """True when a stage is set but no queue run holds run.lock (killed, reboot): nobody is working on it / 단계는 있는데 도는 큐가 없다"""
+    if not _load(qdir).get("stage"):
+        return False
+    try:
+        fd = open(os.path.join(qdir, "run.lock"), "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+    finally:
+        fd.close()
+
+
+def clear_dead(qdir):
+    """Drop the stage a dead run left, under run.lock so a starting run is not hit; the stage's name, or "" / 죽은 실행이 남긴 단계를 지운다"""
+    try:
+        fd = open(os.path.join(qdir, "run.lock"), "a")
+    except OSError:
+        return ""
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fd.close()
+        return ""
+    try:
+        st = _load(qdir)
+        old = st.get("stage") or ""
+        if old:
+            for k in DROP:
+                st.pop(k, None)
+            _save(qdir, st)
+        return old
+    finally:
+        fd.close()
 
 
 def git(d, *a, check=False, env=None):
@@ -67,6 +136,7 @@ class Queue:
         self.q = os.path.join(folder, ".hivemux", "queue")
         self.say = say or (lambda role, text: None)          # tell a role / 역할에게 알림
         self.deploy = deploy or (lambda *a, **k: None)       # record a stage / 단계 기록
+        self.run_id = ""
         self.logf = log or (lambda s: print(s, flush=True))
         for d in ("rejected", "done", "results"):
             os.makedirs(os.path.join(self.q, d), exist_ok=True)
@@ -85,12 +155,29 @@ class Queue:
             json.dump(st, f)
         os.replace(tmp, os.path.join(self.q, "state.json"))
 
+    def sh(self, cmd, cwd, timeout, env=None):
+        """sh() with a heartbeat every 30 s while it runs: a live process is not silent / 도는 동안 30초마다 하트비트"""
+        done = threading.Event()
+
+        def pulse():
+            while not done.wait(30):
+                try:
+                    self.beat()
+                except Exception:
+                    pass
+        t = threading.Thread(target=pulse, daemon=True)
+        t.start()
+        try:
+            return sh(cmd, cwd, timeout, env)
+        finally:
+            done.set()
+
     def stage(self, name, item=""):
         """Heartbeat: the queue is in this stage now (an empty name = idle). The time each stage took is kept (last 5) for the stall rule
         하트비트: 이제 이 단계. 빈 이름이면 쉬는 중. 단계마다 걸린 시간 5개를 멈춤 판정에 쓴다"""
         st, now = self.state(), int(time.time())
         old = st.get("stage")
-        if old and st.get("since"):
+        if old and st.get("since") and (not self.run_id or st.get("run_id") == self.run_id):
             secs = st.setdefault("stage_secs", {}).setdefault(old, [])
             secs.append(max(0, now - int(st["since"])))
             del secs[:-5]
@@ -232,7 +319,7 @@ class Queue:
         cmd = self.cfg.get("regen")
         if not cmd:
             return 0, ""
-        rc, out = sh(cmd, self.tip, int(self.cfg.get("regen_timeout", 1800)))
+        rc, out = self.sh(cmd, self.tip, int(self.cfg.get("regen_timeout", 1800)))
         if rc:
             return rc, out
         for spec in [":(glob)" + x for x in self.generated()] or ["."]:   # one by one: a glob that matches nothing fails the whole add
@@ -260,7 +347,7 @@ class Queue:
         b = self.cfg.get("base")
         if not b or not self.cfg.get("sync"):
             return None
-        sh(self.cfg["sync"], self.folder, 300)
+        self.sh(self.cfg["sync"], self.folder, 300)
         rc, sha = git(self.folder, "rev-parse", b)
         return None if rc else sha != start
 
@@ -286,7 +373,7 @@ class Queue:
             rc, out = self.regen()
             if rc == 0 and self.cfg.get("test"):
                 self.stage("test")
-                rc, out = sh(self.cfg["test"], self.tip, int(self.cfg.get("test_timeout", 3600)))
+                rc, out = self.sh(self.cfg["test"], self.tip, int(self.cfg.get("test_timeout", 3600)))
             if rc == 0:
                 return applied, entries, ""
             entries = self.pull(self.culprit(applied, out), entries, out, "the tip test failed with it")
@@ -301,6 +388,12 @@ class Queue:
         except OSError:
             return "busy"
         try:
+            st = self.state()                       # a stage left by a run that died is dropped, not counted / 죽은 실행이 남긴 단계는 버린다
+            for k in DROP:
+                st.pop(k, None)
+            self.run_id = f"{os.getpid()}-{int(time.time() * 1000)}"
+            st["run_id"] = self.run_id
+            self.save_state(st)
             self.recheck_unseen()
             return self._run()
         finally:
@@ -346,7 +439,7 @@ class Queue:
         if wait:
             return wait
         if self.cfg.get("sync"):
-            sh(self.cfg["sync"], self.folder, 300)
+            self.sh(self.cfg["sync"], self.folder, 300)
         start = self.tip_base()
         if start == "HEAD":
             start = git(self.folder, "rev-parse", "HEAD")[1]
@@ -387,7 +480,7 @@ class Queue:
         if self.cfg.get("ship"):
             self.stage("ship")
             self.deploy(lane, rel, "deploy", "run")
-            rc, out = sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
+            rc, out = self.sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
             if rc:
                 self.deploy(lane, rel, "deploy", "fail", detail=out.strip()[-160:])
                 # the error is at the end; a log listing every uploaded file must not blame anyone
@@ -433,7 +526,7 @@ class Queue:
             self.stage("ready")
             end = time.time() + int(self.cfg.get("ready_timeout", 1200))
             while True:
-                rc, out = sh(self.cfg["ready"], self.tip, 120, env)
+                rc, out = self.sh(self.cfg["ready"], self.tip, 120, env)
                 if rc == 0:
                     build = out.strip().splitlines()[-1].strip() if out.strip() else rel
                     break
@@ -449,7 +542,7 @@ class Queue:
         env.update({"BUILD": build})
         for a in applied:
             for c in a["checks"]:
-                rc, out = sh(c, self.tip, int(self.cfg.get("check_timeout", 900)), env)
+                rc, out = self.sh(c, self.tip, int(self.cfg.get("check_timeout", 900)), env)
                 if rc:
                     fails += 1
                     msg = f"queue: build {build}: the check of {a['e'][1]} failed ({c}): …{out.strip()[-240:]}"
@@ -523,7 +616,7 @@ class Queue:
                 return None
             keep.add(m.group(1))
         if shutil.which("gh"):
-            rc, out = sh("gh api 'repos/{owner}/{repo}/branches?protected=true' --paginate --jq '.[].name'", self.folder, 30)
+            rc, out = self.sh("gh api 'repos/{owner}/{repo}/branches?protected=true' --paginate --jq '.[].name'", self.folder, 30)
             if rc == 0:
                 keep.update(x.strip() for x in out.splitlines() if x.strip())
         return keep

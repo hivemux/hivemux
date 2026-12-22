@@ -83,6 +83,7 @@ from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, prompt_t
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_records       # role records in SQLite (ref add/search/show/export)
 import hivemux_testing       # panes a test still runs for (state "test")
+import hivemux_queue         # the integration queue (stall checks read its lock)
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
 
@@ -3034,6 +3035,23 @@ def fresh_ask(files, again=False):
 START_QUESTIONS = 6000                  # letters of open questions carried over / 넘겨주는 열린 질문의 글자 수
 
 
+def open_deploy_lines(folder, cap=25):
+    """J4: the open deploy records as lines, failing and stalled first, at most cap; [] when none / 열린 배포 기록, 실패·멈춤 먼저, 최대 cap줄"""
+    opens = [r for r in (deploys_of(folder) or {}).get("releases") or []
+             if not r.get("closed") and any(r["stages"].get(k, {}).get("state") != "done" for k in deploy_stages_of(folder, r["lane"]))]
+    if not opens:
+        return []
+    stuck = {x["key"] for x in stalls(folder)}
+    bad = lambda r: any(v.get("state") == "fail" for v in r["stages"].values())
+    rank = lambda r: (not bad(r), f"deploy:{r['lane']}:{r['id']}" not in stuck, -(r.get("start") or 0))
+    out = ["", tr("## 열린 배포 기록", "## Open deploy records")]
+    for r in sorted(opens, key=rank)[:cap]:
+        cur = next((k for k in deploy_stages_of(folder, r["lane"]) if r["stages"].get(k, {}).get("state") != "done"), "")
+        tag = " · " + tr("실패", "failed") if bad(r) else (" · " + tr("멈춘 듯", "stalled") if f"deploy:{r['lane']}:{r['id']}" in stuck else "")
+        out.append(f"- {r['lane']} {r['id']} · {cur} {(r['stages'].get(cur) or {}).get('state', '')} · {time.strftime('%m-%d %H:%M', time.localtime(r.get('at') or 0))}{tag}")
+    return out
+
+
 def start_note(session, folder, team, role):
     """What a fresh start would otherwise open files for, as run/<role>.start.md: the answer that was on screen, the
     role's open questions, what the team is doing, its hand-offs of the last hour. Returns (path, answer to show)
@@ -3061,13 +3079,7 @@ def start_note(session, folder, team, role):
     if mates:
         out += ["", tr("## 팀", "## Team")] + mates
     if role.get("lead"):        # J4: what is still open, so a restart forgets nothing / 열린 배포 기록: 다시 시작해도 잊지 않게
-        opens = [r for r in (deploys_of(folder) or {}).get("releases") or []
-                 if not r.get("closed") and any(r["stages"].get(k, {}).get("state") != "done" for k in deploy_stages_of(folder, r["lane"]))]
-        if opens:
-            out += ["", tr("## 열린 배포 기록", "## Open deploy records")]
-            for r in sorted(opens, key=lambda x: x.get("start", 0))[-10:]:
-                cur = next((k for k in deploy_stages_of(folder, r["lane"]) if r["stages"].get(k, {}).get("state") != "done"), "")
-                out.append(f"- {r['lane']} {r['id']} · {cur} {(r['stages'].get(cur) or {}).get('state', '')} · {time.strftime('%m-%d %H:%M', time.localtime(r.get('at') or 0))}")
+        out += open_deploy_lines(folder)
     hand = []
     for l in _read(os.path.join(team_dir(folder), "handoffs.log")).splitlines()[-80:]:
         t = (l.split("\t") + [""] * 4)[:4]
@@ -3437,10 +3449,18 @@ def stalls(folder, now=None):
     except ValueError:
         st = {}
     if st.get("stage") and st.get("beat"):
-        thr = max(conf["queue"] / scale, 2 * _median((st.get("stage_secs") or {}).get(st["stage"]) or []))
-        if now - st["beat"] > thr:
+        qd = os.path.join(team_dir(folder), "queue")
+        if hivemux_queue.run_died(qd):          # no queue run holds the lock: a killed run left the stage / 도는 큐가 없다
             out.append({"kind": "queue", "key": "queue", "stamp": st["beat"], "mins": max(1, int((now - st["beat"]) * scale // 60)),
-                        "what": f"{st['stage']}" + (f" ({st['item']})" if st.get("item") else "")})
+                        "what": f"queue run died in {st['stage']}", "dead": True})
+        else:
+            samples = (st.get("stage_secs") or {}).get(st["stage"]) or []
+            key, dflt = hivemux_queue.STAGE_TIMEOUT.get(st["stage"], ("", 0))
+            own = float((team.get("queue") or {}).get(key, dflt) or dflt) if len(samples) < 2 and key else 0     # no history: the stage's own timeout is the floor / 표본이 적으면 그 단계의 제한 시간
+            thr = max(conf["queue"] / scale, 2 * _median(samples), own / scale)
+            if now - st["beat"] > thr:
+                out.append({"kind": "queue", "key": "queue", "stamp": st["beat"], "mins": max(1, int((now - st["beat"]) * scale // 60)),
+                            "what": f"{st['stage']}" + (f" ({st['item']})" if st.get("item") else "")})
     data = deploys_of(folder) or {}
     rels, lanes = data.get("releases") or [], data.get("lanes") or {}
     gaps = {}
@@ -3516,6 +3536,9 @@ def _stall_follow(session, folder):
         with open(path + ".tmp", "w") as f:
             json.dump(marks, f)
         os.replace(path + ".tmp", path)
+    if any(x.get("dead") for x in now_stalls):      # reported (or marked) above; the stage is cleared so nothing watches a dead run
+        hivemux_queue.clear_dead(os.path.join(team_dir(folder), "queue"))
+        now_stalls = [x for x in now_stalls if not x.get("dead")]
     return bool(now_stalls or watching_stalls(folder)) and stall_conf(team)["wake"]
 
 
@@ -3525,7 +3548,8 @@ def watching_stalls(folder):
         team = load(team_dir(folder))
         if not stall_conf(team)["wake"]:
             return False
-        if team.get("queue") and (json.loads(_read(os.path.join(team_dir(folder), "queue", "state.json")) or "{}") or {}).get("stage"):
+        qd = os.path.join(team_dir(folder), "queue")
+        if team.get("queue") and (json.loads(_read(os.path.join(qd, "state.json")) or "{}") or {}).get("stage") and not hivemux_queue.run_died(qd):
             return True
         return bool(watched_records(folder, team))
     except Exception:
@@ -4147,6 +4171,13 @@ def deploy_record(folder, lane, rel, stage="", state="", progress="", detail="",
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
+    if stage and st in ("run", "done"):         # the queue's own stage is alive while its ship reports progress / 큐 단계가 진행 보고를 하는 동안은 살아 있다
+        try:
+            qc = (load(team_dir(folder)).get("queue") or {})
+            if qc and qc.get("lane", "dev") == lane:
+                hivemux_queue.bump(os.path.join(team_dir(folder), "queue"))
+        except Exception:
+            pass
     try:
         watch_runner(folder)            # an open record is watched for a stall / 열린 기록은 멈춤을 지켜본다
     except Exception:
@@ -6616,6 +6647,10 @@ def main(argv):
         set_notify(session, args[0])
     elif cmd == "pages" and args and args[0] in (*PAGES, "default"):
         set_pages(session, args[0])
+    elif cmd == "open-deploys" and len(args) == 1:      # bin/hivemux-hook, every SessionStart source: the lead's open records
+        found = role_of(args[0])
+        if found and found[3].get("lead"):
+            print("\n".join(open_deploy_lines(found[1])).lstrip("\n"))
     elif cmd == "pages-rule" and len(args) == 1:
         print("\n".join(x for x in (pages_rule(args[0]), WORKTREE_RULE, KILL_RULE) if x), end="")
     elif cmd == "move" and len(args) == 2:
