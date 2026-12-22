@@ -678,7 +678,9 @@ def _check_deny(folder, team, text):
     if not isinstance(dn, dict):
         raise ValueError(f"{folder}/team.toml: [deny] must be a table of \"<regex>\" = \"<reason>\"")
     for pat, why in dn.items():
-        at = next((i + 1 for i, l in enumerate(text.splitlines()) if pat in l or json.dumps(pat)[1:-1] in l), 0)
+        lines = text.splitlines()
+        start = next((i for i, l in enumerate(lines) if l.strip() == "[deny]"), 0)
+        at = next((i + 1 for i, l in enumerate(lines) if i >= start and (pat in l or json.dumps(pat)[1:-1] in l)), 0)      # the key inside [deny] / [deny] 안의 줄
         if not isinstance(why, str) or not why.strip():
             raise ValueError(f"{folder}/team.toml line {at}: [deny] {pat!r} needs a reason (a string)")
         try:
@@ -4816,7 +4818,8 @@ def _ask_words(text):
 def open_same_question(text, question, near=False):
     """The heading of an open question that is the same text (spaces, case and punctuation aside), or with near the same but for a
     few words (Jaccard >= 0.8: a number or a name that differs makes it another question); "" when none / 열린 같은 질문의 제목"""
-    new = re.sub(r"[\W_]+", "", question.lower())
+    norm = lambda t: " ".join(re.sub(r"[\W_]+", " ", t.lower()).split())      # punctuation splits words: "1.2" is not "12" / 문장 부호는 낱말을 가른다
+    new = norm(question)
     words = _ask_words(question)
     if not new:
         return ""
@@ -4825,7 +4828,7 @@ def open_same_question(text, question, near=False):
             continue
         said = " ".join(l for l in body if l.strip() and not l.startswith("<!--") and not re.match(r"^(\(recommended\) )?[A-F]\. |^\[", l))
         title = WAITING_RE.sub("", head.replace("## ", "", 1)).strip()
-        if re.sub(r"[\W_]+", "", said.lower()) == new:
+        if norm(said) == new:
             return title
         old = _ask_words(said)
         if near and old and words and len(old & words) / len(old | words) >= 0.8:

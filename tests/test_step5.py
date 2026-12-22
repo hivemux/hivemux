@@ -54,6 +54,9 @@ class Step5(unittest.TestCase):
         self.assertIn("Dev", team.open_same_question(text, "should the deploy lane require the SMOKE test before every ship"))
         self.assertEqual(team.open_same_question(text, "Should the deploy lane require smoke test before every ship"), "")      # a word fewer is not a repeat
         self.assertIn("Dev", team.open_same_question(text, "Should the deploy lane require smoke test before every ship", near=True))
+        rel = "## Dev · 10:00 (waiting for an answer)\n\nShip release 1.2 today?\n\n<!--hx id=rl-->\n"
+        self.assertEqual(team.open_same_question(rel, "Ship release 12 today?"), "")        # punctuation is not nothing
+        self.assertIn("Dev", team.open_same_question(rel, "ship release 1.2 today"))
         pr = "## Dev · 10:00 (waiting for an answer)\n\nMerge PR 412 into main now?\n\n<!--hx id=pr-->\n"
         for other in ("Merge PR 413 into main now?", "Merge PR 412 into prod now?"):
             self.assertEqual(team.open_same_question(pr, other), "")
