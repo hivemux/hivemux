@@ -52,12 +52,12 @@ When the page runs in the shell (`?shell=1` or `window.name === "hm-shell"`), `h
 
 ```
 page  -> shell : {t:"hm-req", id, method, path, body}          id: page-unique string
-shell -> page  : {t:"hm-res", id, ok, status, json | text | b64}
+shell -> page  : {t:"hm-res", id, ok, status, json | text}
 shell -> page  : {t:"hm-init", lang, w, h, touch}               once after load
 page  -> shell : {t:"hm-open", url}                             a link: the shell decides, the page never navigates
 ```
 
-Paths the page uses (unchanged from today): GET `/team/state`, `/team/report`, `/team/honey`, `/team/answers`, `/team/prompt`, `/team/file`; POST `/team/<action>`. In the shell, GET `/team/state` is answered from the shell's mirror.
+Paths the page uses (unchanged from today): GET `/team/state`, `/team/report`, `/team/honey`, `/team/answers`, `/team/prompt`, `/team/file`; POST `/team/<action>`. In the shell, GET `/team/state` is answered from the shell's mirror. A `/team/file` answer is json `{ok, b64, ctype}` (the page reads `r.json()`; `hmNet` has no separate b64 field).
 Extra path `/caps` (shell only): answers `{"actions":[...]}`, the allow-list of §4 for this project. The page shows only what `/caps` lists, hides the extension tabs (Swarm, Autopilot), and hides "open on Mac", disband, role edit, assist.
 Without `/caps` (local page) nothing is hidden; local behaviour does not change.
 
