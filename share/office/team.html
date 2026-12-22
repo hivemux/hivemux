@@ -147,7 +147,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 @media (max-width: 960px) { .start { grid-template-columns: minmax(0, 1fr); } }
 /* a phone: the 16px gutter, nothing wider than the screen / 휴대폰: 16px 여백, 화면보다 넓은 것 없음 */
 @media (max-width: 640px) {
-  .top { padding: 10px 16px; gap: 10px; } .titlerow { padding: 16px 16px 0; } main { padding: 18px 16px 72px; }
+  .top { padding: 10px 16px; gap: 10px; } .titlerow { padding: 16px 16px 0; } main { padding: 18px 16px calc(72px + env(safe-area-inset-bottom)); }
   .picker > span { display: none; } select.project { max-width: calc(100vw - 32px); }
   /* phone: the tabs sit at the bottom of the screen, every target is 44 px, nothing waits for a hover */
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; width: 100%; gap: 0; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }

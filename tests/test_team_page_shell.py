@@ -100,5 +100,8 @@ class TeamPageLayoutTest(unittest.TestCase):
         self.assertIn("min-height: 48px", css)
         self.assertIn("min-height: 44px", SRC[SRC.index(".btn {"):SRC.index(".btn {") + 200])
 
+    def test_last_row_clears_the_fixed_bar(self):
+        self.assertIn("calc(72px + env(safe-area-inset-bottom))", self.phone_css())
+
     def test_no_hover_only_action(self):
         self.assertNotRegex(SRC, r":hover\s*\{[^}]*display:\s*(?!none)")
