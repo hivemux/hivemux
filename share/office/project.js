@@ -24,7 +24,7 @@
   const optAttrs = p => ` data-name="${esc(p.name)}" data-team="${p.team ? 1 : 0}" data-mac="${esc(p.mac || '')}" data-marks="${esc((p.marks || []).join('\u0001'))}" data-turn="${+p.turn || 0}"`;
   // Fills a <select> with the projects to pick from and keeps it in step with the shared choice; `pick(name, ssh)` is called
   // when the person chooses. 프로젝트를 고르는 <select> 를 채우고 공유된 선택과 맞춘다. 고르면 `pick(name, ssh)` 를 부른다
-  const SHELL = new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell';   // the app shell: no network or navigation of its own / 앱 셸
+  const SHELL = typeof window !== 'undefined' && (new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell');   // the app shell: no network or navigation of its own / 앱 셸
   const picker = async (sel, pick) => {
     if (SHELL) return;
     let list = [];
