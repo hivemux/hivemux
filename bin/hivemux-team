@@ -670,12 +670,31 @@ KILL_RULE = ("(hivemux) Stopping processes: stop only what you started, with `ki
 
 
 # ── teams ──────────────────────────────────────────────────────────────────────────────────────────────
+def _check_deny(folder, team, text):
+    """A [deny] entry that is not "<regex>" = "<reason>" is an error with its line, never a list that is silently off / 틀린 [deny] 는 줄과 함께 알린다"""
+    dn = team.get("deny")
+    if dn is None:
+        return
+    if not isinstance(dn, dict):
+        raise ValueError(f"{folder}/team.toml: [deny] must be a table of \"<regex>\" = \"<reason>\"")
+    for pat, why in dn.items():
+        at = next((i + 1 for i, l in enumerate(text.splitlines()) if pat in l or json.dumps(pat)[1:-1] in l), 0)
+        if not isinstance(why, str) or not why.strip():
+            raise ValueError(f"{folder}/team.toml line {at}: [deny] {pat!r} needs a reason (a string)")
+        try:
+            re.compile(pat)
+        except re.error as e:
+            raise ValueError(f"{folder}/team.toml line {at}: [deny] {pat!r} is not a regex: {e}")
+
+
 def load(folder):
     """team.toml of a template or a project's .hivemux/, with each role's defaults filled in
     템플릿이나 프로젝트 .hivemux/ 의 team.toml. 역할마다 기본값을 채운다"""
     with open(os.path.join(folder, "team.toml"), encoding="utf-8") as f:
-        team = toml_loads(f.read())
+        text = f.read()
+    team = toml_loads(text)
     team = _settle_guesses(folder, team)
+    _check_deny(folder, team, text)
     # diet.at: thousands of tokens of context (every request reads them again) / 컨텍스트 천 토큰 단위 (매 요청이 다시 읽는다)
     # diet.notes: the notes' size in letters (a fresh start reads all of them) / 노트 글자 수 (새로 시작하면 다 읽는다)
     diet = {"at": 120, "how": "renew", "notes": NOTES_MAX, **(team.get("diet") or {})}
@@ -4581,7 +4600,13 @@ def deploy_follow_start(folder, lane, rel, sha, cmd=""):
          "follow": {"lane": lane, "rel": rel, "stage": stage}, "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
     os.makedirs(watch_dir(folder), exist_ok=True)
     _watch_write(path, w)
-    deploy_record(folder, lane, rel, stage, "run")
+    try:
+        data = json.loads(_read(deploys_path(folder)))
+    except ValueError:
+        data = {}
+    cur = next((x for x in (data.get("releases") or []) if x.get("lane") == lane and x.get("id") == rel), None) if isinstance(data, dict) else None
+    if ((cur or {}).get("stages") or {}).get(stage, {}).get("state") not in ("done", "fail"):      # the queue may have finished it already: not a second try / 큐가 이미 끝낸 단계는 다시 달리지 않는다
+        deploy_record(folder, lane, rel, stage, "run")
     watch_runner(folder)
     return name
 
@@ -4768,20 +4793,26 @@ def question_refresh(session, keys=None, auto=False):
 
 
 def _ask_words(text):
-    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 1}
+    return set(re.findall(r"\w+", text.lower()))
 
 
-def open_same_question(text, question, share=0.7):
-    """The heading of an open question that says the same (most of the shorter one's words are in the other), or "" / 이미 열린 같은 질문의 제목"""
-    new = _ask_words(question)
+def open_same_question(text, question, near=False):
+    """The heading of an open question that is the same text (spaces, case and punctuation aside), or with near the same but for a
+    few words (Jaccard >= 0.8: a number or a name that differs makes it another question); "" when none / 열린 같은 질문의 제목"""
+    new = re.sub(r"[\W_]+", "", question.lower())
+    words = _ask_words(question)
     if not new:
         return ""
     for _, head, body in question_sections(text)[1]:
         if ANSWERED_RE.search(head):
             continue
-        old = _ask_words(" ".join(l for l in body if l.strip() and not l.startswith("<!--") and not re.match(r"^(\(recommended\) )?[A-F]\. |^\[", l)))
-        if old and len(old & new) >= share * min(len(old), len(new)):
-            return WAITING_RE.sub("", head.replace("## ", "", 1)).strip()
+        said = " ".join(l for l in body if l.strip() and not l.startswith("<!--") and not re.match(r"^(\(recommended\) )?[A-F]\. |^\[", l))
+        title = WAITING_RE.sub("", head.replace("## ", "", 1)).strip()
+        if re.sub(r"[\W_]+", "", said.lower()) == new:
+            return title
+        old = _ask_words(said)
+        if near and old and words and len(old & words) / len(old | words) >= 0.8:
+            return title
     return ""
 
 
@@ -4850,6 +4881,9 @@ def ask_cmd(session, args):
         if same:
             die(tr(f"같은 질문이 이미 열려 있습니다: {same}. 그 질문을 고치려면 --update '{same[:40]}', 다른 질문이면 --again 을 붙이십시오",
                    f"The same question is already open: {same}. Change it with --update '{same[:40]}', or add --again if it is a different one"))
+        like = open_same_question(old, question, near=True)
+        if like:
+            print(tr(f"참고: 비슷한 질문이 열려 있습니다: {like}. 다른 질문이라 올립니다", f"Note: a similar question is open: {like}. Asked anyway, it differs"))
         with open(path, "a" if old else "w", encoding="utf-8") as f:
             f.write(("\n" if old and not old.endswith("\n\n") else "") + "\n".join(body) + "\n")
     print(tr(f"질문 1개를 내 차례에 올렸습니다: {head[3:]}", f"Question put on My turn: {head[3:]}"))
@@ -5546,8 +5580,11 @@ def watch_result(folder, w):
 def _watch_keep_fail(res, n, keep=5):
     """A failing run's output kept as <name>.fail.<n>.txt next to the result, the last `keep` of them; the path / 실패한 실행의 출력을 최근 5개 남긴다"""
     base = res[:-4]
-    dst = f"{base}.fail.{n}.txt"
+    pre = os.path.basename(base) + ".fail."
     try:
+        # numbered past the files there are, so a watch added again under the same name never gets a number the cleanup removes at once
+        nums = [int(x[len(pre):-4]) for x in os.listdir(os.path.dirname(res)) if x.startswith(pre) and x[len(pre):-4].isdigit()]
+        dst = f"{base}.fail.{max(nums, default=0) + 1}.txt"
         shutil.copyfile(res, dst)
         old = sorted((x for x in os.listdir(os.path.dirname(res)) if x.startswith(os.path.basename(base) + ".fail.")),
                      key=lambda x: int(x[len(os.path.basename(base)) + 6:-4] or 0) if x[len(os.path.basename(base)) + 6:-4].isdigit() else 0)
@@ -5924,8 +5961,10 @@ def queue_cmd(session, args):
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
-        if found and found[0] != sess:
-            found = None                    # a pane of another team is no role of this one / 다른 팀의 칸은 이 팀의 역할이 아니다
+        if found and found[0] != sess:      # a pane of another team is no role of this one, and not "user" either / 다른 팀의 칸은 이 팀의 역할도 사용자도 아니다
+            die(tr(f"이 칸은 팀 {found[0]} 의 역할입니다: 팀 {sess} 의 확인을 덮어쓸 수 없습니다", f"This pane is a role of team {found[0]}: it cannot override a check of team {sess}"))
+        if found and o.get("role") and o["role"] != found[3]["id"]:
+            die(tr(f"이 칸은 {found[3]['id']} 입니다: --role {o['role']} 로 적을 수 없습니다", f"This pane is {found[3]['id']}: it cannot be recorded as --role {o['role']}"))
         who = o.get("role") or (found[3]["id"] if found else "user")
         if who != "user" and not any(r["id"] == who for r in load(team_dir(folder))["role"]):
             die(tr(f"이 팀에 없는 역할입니다: {who}", f"Not a role of this team: {who}"))

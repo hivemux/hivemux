@@ -1,49 +1,113 @@
 #!/usr/bin/env python3
 """PreToolUse deny list (bin/hivemux-hook): the team's own `[deny]` table in .hivemux/team.toml, `"<regex>" = "<reason>"`.
-A Bash command, or the file of an Edit/Write, that matches a pattern is refused and the reason is shown to the role.
-Off without the table; a pattern that is not a regex, an unreadable file, anything unexpected: allowed. Always exits 0.
-팀 설정의 [deny] 표: 패턴에 맞는 명령/파일은 이유와 함께 거절한다. 표가 없으면 아무 일도 없다"""
+A Bash command (each simple command on its own, quoted text left out), or the file of an Edit/Write/MultiEdit/NotebookEdit,
+that matches a pattern is refused and the reason is shown to the role.
+The team is the pane's own (@hivemux-teamdir), else the team folder of the cwd (in a worktree: its main checkout); never just the
+nearest team.toml above the cwd. Off without the table. A bad file or pattern is told by `load()` of the team commands; here: allowed.
+팀 설정의 [deny] 표: 패턴에 맞는 명령/파일은 이유와 함께 거절한다. 팀은 칸의 팀이다. 표가 없으면 아무 일도 없다"""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+FILE_KEY = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 
-def _str(x):
-    return x[1:-1] if x[0] == "'" else json.loads(x)
+
+def _module(name):
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), os.path.join(HERE, name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
 
 
-def rules(cwd):
-    """The [deny] table of the nearest team.toml, read line by line (no toml module before Python 3.11) / 가장 가까운 team.toml 의 [deny] 표"""
-    d = os.path.abspath(cwd or ".")
+def _walk(d):
+    d = os.path.abspath(d or ".")
     while True:
         p = os.path.join(d, ".hivemux", "team.toml")
         if os.path.isfile(p):
-            out, on = {}, False
-            for line in open(p, encoding="utf-8"):
-                t = line.strip()
-                if t.startswith("["):
-                    on = t.split("#")[0].strip() == "[deny]"
-                elif on:
-                    m = re.match(r'("(?:[^"\\]|\\.)*"|\'[^\']*\')\s*=\s*("(?:[^"\\]|\\.)*"|\'[^\']*\')', t)
-                    if m:
-                        out[_str(m.group(1))] = _str(m.group(2))
-            return out
+            return p
         if os.path.dirname(d) == d:
-            return {}
+            return ""
         d = os.path.dirname(d)
+
+
+def team_toml(cwd):
+    """Path of the team.toml of the pane's team, "" when there is none / 칸의 팀의 team.toml"""
+    import hivemux_ident
+    pane = hivemux_ident.my_pane()
+    if pane:
+        try:
+            d = subprocess.run(["tmux", "show", "-pqv", "-t", pane, "@hivemux-teamdir"], capture_output=True, text=True, timeout=5,
+                               stdin=subprocess.DEVNULL).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            d = ""
+        if d and os.path.isfile(os.path.join(d, "team.toml")):
+            return os.path.join(d, "team.toml")
+    cwd = os.path.abspath(cwd or ".")
+    try:
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+        gd, common = (r.stdout.split("\n") + ["", ""])[:2]
+    except (OSError, subprocess.SubprocessError):
+        gd = common = ""
+    if r.returncode == 0 and gd and common and os.path.realpath(gd) != os.path.realpath(common):
+        return _walk(os.path.dirname(common))         # a linked worktree: its main checkout's team / 워크트리는 주 체크아웃의 팀
+    return _walk(cwd)
+
+
+def rules(path):
+    """{regex: reason} of [deny], read with the team's own TOML reader / [deny] 표"""
+    text = open(path, encoding="utf-8").read()
+    if "deny" not in text:
+        return {}                                      # the common case costs no parsing / 흔한 경우는 파싱하지 않는다
+    t = _module("hivemux-team").toml_loads(text).get("deny")
+    return {k: v for k, v in t.items() if isinstance(v, str)} if isinstance(t, dict) else {}
+
+
+def command_texts(cmd):
+    """What a Bash command is matched against: each simple command with its quoted text emptied (a commit message, a grep pattern or
+    a `team send` text that only mentions the command is not the command), and the command of `sh -c` / 명령마다, 따옴표 안은 비운다"""
+    kg = _module("hivemux-killguard")
+    segs = kg.segments(cmd)
+    if segs is None:
+        return [re.sub(r"\s+", " ", cmd)]
+    out = []
+    for s in segs:
+        out.append(re.sub(r"\s+", " ", QUOTED.sub('""', s)).strip())
+        w = kg.words(s)
+        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash") else None
+        if inner:
+            out += command_texts(inner)
+    return out
 
 
 def main():
     try:
         d = json.load(sys.stdin)
         ti = d.get("tool_input") or {}
-        text = ti.get("command") if d.get("tool_name") == "Bash" else ti.get("file_path") if d.get("tool_name") in ("Edit", "Write", "NotebookEdit") else ""
-        if not isinstance(text, str) or not text:
+        tool = d.get("tool_name")
+        if tool == "Bash":
+            cmd = ti.get("command")
+            texts = command_texts(cmd) if isinstance(cmd, str) and cmd else []
+        elif tool in FILE_KEY:
+            f = ti.get(FILE_KEY[tool])
+            texts = [f] if isinstance(f, str) and f else []
+        else:
+            texts = []
+        if not texts:
             return 0
-        for pat, why in rules(d.get("cwd")).items():
+        path = team_toml(d.get("cwd"))
+        if not path:
+            return 0
+        for pat, why in rules(path).items():
             try:
-                hit = re.search(pat, text)
+                hit = any(re.search(pat, t) for t in texts)
             except re.error:
                 continue
             if hit:

@@ -49,8 +49,11 @@ if [ "$event" = PreToolUse ]; then
 fi
 # the team's own [deny] list (.hivemux/team.toml): a command or file that matches is refused with the team's reason
 if [ "$event" = PreToolUse ]; then
-  deny="$(printf '%s' "$input" | python3 "$(dirname "$0")/hivemux-denylist" 2>/dev/null)"
-  [ -n "$deny" ] && { printf '%s\n' "$deny"; exit 0; }
+  case "$input" in
+    *Bash*|*Edit*|*Write*|*NotebookEdit*)      # no python for the other tools / 다른 도구에는 파이썬을 띄우지 않는다
+      deny="$(printf '%s' "$input" | python3 "$(dirname "$0")/hivemux-denylist" 2>/dev/null)"
+      [ -n "$deny" ] && { printf '%s\n' "$deny"; exit 0; } ;;
+  esac
 fi
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 JQ="$(command -v jq || echo /usr/bin/jq)"
