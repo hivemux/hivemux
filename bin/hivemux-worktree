@@ -779,6 +779,19 @@ def team_of_pane():
     return os.path.realpath(t) if t else ""
 
 
+def lead_of(team):
+    """The id of the lead role of the team folder (lead = true), "lead" when none says / 팀의 리드 역할 id"""
+    try:
+        import importlib.machinery, importlib.util
+        l = importlib.machinery.SourceFileLoader("hivemux_team_wt", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(l.name, l))
+        l.exec_module(mod)
+        t = mod.toml_loads(open(os.path.join(team, "team.toml"), encoding="utf-8").read())
+        return next((r["id"] for r in t.get("role", []) if r.get("lead")), "lead")
+    except Exception:
+        return "lead"
+
+
 def cmd_add(args):
     name, base, folder, i, share = "", "", "", 0, True
     while i < len(args):
@@ -870,8 +883,8 @@ def cmd_keep(args):
         if k.get("team", team) != team:
             print(tr("다른 팀이 둔 것입니다", "Kept by another team"))
             return 1
-        if role not in (k["role"], "lead"):
-            print(tr(f"{k['role']} 또는 lead 만 풀 수 있습니다", f"Only {k['role']} or lead can unkeep it"))
+        if role not in (k["role"], lead_of(team)):
+            print(tr(f"{k['role']} 또는 {lead_of(team)} 만 풀 수 있습니다", f"Only {k['role']} or {lead_of(team)} can unkeep it"))
             return 1
         del keeps[d]
         keep_write(keeps)
@@ -893,10 +906,10 @@ def cmd_keep(args):
     if old and old["until"] > time.time() and old.get("team", team) != team:
         print(tr("다른 팀이 두는 것입니다", "Already kept by another team"))
         return 1
-    if old and old["until"] > time.time() and role not in (old["role"], "lead"):
+    if old and old["until"] > time.time() and role not in (old["role"], lead_of(team)):
         print(tr(f"{old['role']} 가 두는 것입니다", f"Already kept by {old['role']}"))
         return 1
-    keeps[d] = {"role": old["role"] if old and role == "lead" else role, "until": end, "reason": reason, "team": team}
+    keeps[d] = {"role": old["role"] if old and role == lead_of(team) else role, "until": end, "reason": reason, "team": team}
     keep_write(keeps)
     print(tr(f"{until} 까지 둡니다 ({keeps[d]['role']}): ", f"Kept until {until} ({keeps[d]['role']}): ") + d)
     return 0
@@ -1042,6 +1055,11 @@ def main(argv):
         if not os.path.isfile(os.path.join(d, ".git")):
             print(tr("워크트리가 아닙니다 (주 저장소는 지우지 않습니다)", "Not a worktree (the main repository is never removed)"))
             return 1
+        k = kept_now(d)
+        if k:
+            print(tr(f"지우지 않았습니다: {k['role']} 가 일부러 두는 것입니다. 풀려면 hivemux worktree keep {d} --off",
+                     f"Not removed: kept on purpose by {k['role']}. To release it: hivemux worktree keep {d} --off"))
+            return 1
         busy = busy_paths()
         st = state(d, busy)
         mine = own_idle(d, busy) if not st["safe"] and not [w for b, who in (busy or {}).items() if inside(d, [b]) for w in who if isinstance(w, str)] else []
@@ -1071,6 +1089,10 @@ def main(argv):
             log(os.path.dirname(os.path.dirname(d)) if "/worktrees/" in d else HOME, f"pooled\t{d}")
             return 0
         ok, what = remove(d)
+        if ok and d in keep_read():             # an expired record goes with the folder, or the next worktree here would show kept / 지난 기록도 같이
+            keeps = keep_read()
+            del keeps[d]
+            keep_write(keeps)
         for l in links if ok else []:
             try:
                 os.remove(l)                    # the link `noindex` left at the old path would dangle / noindex 가 옛 경로에 둔 링크
@@ -1089,7 +1111,7 @@ def main(argv):
             if js:
                 print(json.dumps(rows, ensure_ascii=False))
             for r in rows if not js else []:
-                print(f"{r['size']:5.1f}G {r['days']:4d}d {'safe ' if r['safe'] else 'check'} {r['branch']:30} {os.path.relpath(r['path'], folder)}"
+                print(f"{r['size']:5.1f}G {r['days']:4d}d {'kept ' if kept_now(r['path']) else 'safe ' if r['safe'] else 'check'} {r['branch']:30} {os.path.relpath(r['path'], folder)}"
                       + ("" if r["safe"] else "  — " + "; ".join(r["why"])))
             return 0
         if cmd == "sweep":
@@ -1111,7 +1133,7 @@ def main(argv):
                  tr("| 크기 | 며칠 | 브랜치 | 경로 | 상태 |", "| size | days | branch | path | state |"), "|---|---|---|---|---|"]
         for r in rows:
             lines.append(f"| {r['size']:.1f}G | {r['days']} | {r['branch']} | {r['path']} | "
-                         + (tr("지워도 안전", "safe to remove") if r["safe"] else "; ".join(r["why"])) + " |")
+                         + (tr("두는 중 (지우지 마세요)", "kept on purpose (do not remove)") if kept_now(r["path"]) else tr("지워도 안전", "safe to remove") if r["safe"] else "; ".join(r["why"])) + " |")
         path = os.path.join(folder, ".hivemux", "worktree-report.md")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "w").write("\n".join(lines) + "\n")

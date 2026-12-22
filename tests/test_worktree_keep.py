@@ -50,6 +50,17 @@ class WorktreeKeep(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(self.run_("lead", self.wt, "--off").returncode, 0)
 
+    def test_done_and_list_respect_a_keep_and_the_teams_own_lead_role_may_unkeep(self):
+        os.makedirs(os.path.join(self.repo, ".hivemux"), exist_ok=True)
+        open(os.path.join(self.repo, ".hivemux", "team.toml"), "w").write('[[role]]\nid = "boss"\nlead = true\n[[role]]\nid = "dev"\n')
+        self.assertEqual(self.run_("dev", self.wt, "--until", day(5)).returncode, 0)
+        env = dict(self.env, HIVEMUX_TEST="1")
+        r = subprocess.run([sys.executable, BIN, "done", self.wt], env=env, capture_output=True, text=True, cwd="/")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(os.path.isdir(self.wt))
+        self.assertEqual(self.run_("lead", self.wt, "--off").returncode, 1)         # "lead" is not this team's lead role
+        self.assertEqual(self.run_("boss", self.wt, "--off").returncode, 0)
+
     def test_env_role_does_not_count_outside_tests(self):
         env = {k: v for k, v in self.env.items() if k != "HIVEMUX_TEST"}
         r = subprocess.run([sys.executable, BIN, "keep", self.wt, "--until", day(5)], env=dict(env, HIVEMUX_ROLE="lead"), capture_output=True, text=True, cwd="/")
