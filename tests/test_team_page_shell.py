@@ -85,19 +85,16 @@ if __name__ == "__main__":
 
 
 class TeamPageLayoutTest(unittest.TestCase):
-    """Check 8c, the parts a file can show: on a phone the tabs are a bottom bar and every target is 44 px"""
+    """Check 8c, the parts a file can show: on a phone the tabs scroll in the header and every target is 44 px"""
 
     def phone_css(self):
         i = SRC.index("@media (max-width: 640px) {\n  .top")
         return SRC[i:SRC.index("/* ── progress", i)]
 
-    def test_phone_tabs_at_the_bottom_with_44px_targets(self):
+    def test_phone_tabs_stay_in_the_header_and_targets_are_44px(self):
         css = self.phone_css()
-        self.assertIn("position: fixed", css)
-        self.assertIn("bottom: 0", css)
-        self.assertIn("clip-path: none", css)                     # the title row's clip would cut the fixed bar
-        self.assertIn(".btn.small { min-height: 44px; }", css)
-        self.assertIn("min-height: 48px", css)
+        self.assertNotIn(".tabs { position: fixed", css)              # the office rail owns the bottom edge: fixed tabs sat under it (qa 4aada27)
+        self.assertIn("body .btn.small { min-height: 44px; }", css)    # beats design.css's 36 px small button
         self.assertIn("min-height: 44px", SRC[SRC.index(".btn {"):SRC.index(".btn {") + 200])
 
     def test_last_row_clears_the_fixed_bar(self):
