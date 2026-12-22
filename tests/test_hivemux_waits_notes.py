@@ -106,6 +106,37 @@ class FyiDelivered(unittest.TestCase):
             self.assertEqual([m["id"] for m in ib.waiting("lead", "fyi")], [b])
             self.assertEqual(ib.promote_fyi("lead", "dev"), [])
 
+    def test_many_fyis_are_one_turn_the_newest_carries_the_older_and_is_not_followed_up(self):
+        spec = importlib.util.spec_from_file_location("hivemux_inbox", os.path.join(ROOT, "bin", "hivemux_inbox.py"))
+        hi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hi)
+        with tempfile.TemporaryDirectory() as d:
+            ib = hi.Inbox(d)
+            a = ib.send("lead", "dev", "fyi one", "fyi"); time.sleep(0.01)
+            b = ib.send("lead", "dev", "fyi two", "fyi")
+            self.assertEqual(ib.promote_fyi("lead", "dev"), [b])
+            typed = []
+            self.assertEqual(ib.deliver("lead", lambda r, t: typed.append(t) or True, now=1e10), "typed")
+            self.assertIn(ib.path("lead", a, "msg"), typed[0])          # the older rides on it
+            ib.ack("lead", typed[0], now=1e10)
+            self.assertEqual(ib.deliver("lead", lambda r, t: typed.append(t) or True, now=1e10 + 1), "idle")
+            self.assertEqual(len(typed), 1)                              # one turn
+            self.assertEqual(ib.open_items("lead"), [])                  # nothing to follow up
+
+    def test_a_fyi_riding_on_a_typed_carrier_is_not_promoted(self):
+        spec = importlib.util.spec_from_file_location("hivemux_inbox", os.path.join(ROOT, "bin", "hivemux_inbox.py"))
+        hi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hi)
+        with tempfile.TemporaryDirectory() as d:
+            ib = hi.Inbox(d)
+            ib.send("lead", "dev", "riding", "fyi"); time.sleep(0.01)
+            ib.send("lead", "planner", "an action", "action")
+            typed = []
+            ib.deliver("lead", lambda r, t: typed.append(t) or True, now=1e10)
+            self.assertEqual(ib.promote_fyi("lead", "dev"), [])          # before the carrier is acked
+            ib.deliver("lead", lambda r, t: typed.append(t) or True, now=1e10 + 1)
+            self.assertEqual(len(typed), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

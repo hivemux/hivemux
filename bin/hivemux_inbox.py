@@ -101,18 +101,31 @@ class Inbox:
         return out
 
     def promote_fyi(self, role, frm):
-        """Undelivered fyi messages from `frm` become actions (delivered, wake the role once). Returns their ids / 안 간 fyi 를 일로 바꾼다"""
-        out = []
-        for m in self.waiting(role, "fyi"):
-            if m["from"] == frm:
-                path = self.path(role, m["id"], "msg")
-                try:
-                    txt = open(path).read()
-                    _write(path, txt.replace("\nkind: fyi\n", "\nkind: action\n", 1))
-                except OSError:
-                    continue
-                out.append(m["id"])
-        return out
+        """Undelivered fyi messages from `frm` become one action turn, once: only the newest is promoted, the older ones ride on it
+        ("also read") and it is not followable. Done under the role's delivery lock, and a fyi already riding on a typed carrier is left.
+        Returns the promoted ids / 안 간 fyi 중 가장 새 것 하나만 일로 바꾸고 나머지는 거기 실려 간다 (후속 안 쫓음)"""
+        os.makedirs(self.dir(role), exist_ok=True)
+        with open(os.path.join(self.dir(role), ".lock"), "a") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return []                                 # being delivered right now: the next tick
+            riding = set()
+            for i in self.ids(role):
+                if self.state(role, i) == "sent":
+                    riding |= set((_read(self.path(role, i, "sent"), {}) or {}).get("with", []))
+            mine = [m for m in self.waiting(role, "fyi") if m["from"] == frm and m["id"] not in riding]
+            if not mine:
+                return []
+            m = max(mine, key=lambda x: (x["at"], x["id"]))
+            path = self.path(role, m["id"], "msg")
+            try:
+                txt = open(path).read()
+                _write(self.path(role, m["id"], "quiet"), "")
+                _write(path, txt.replace("\nkind: fyi\n", "\nkind: action\n", 1))
+            except OSError:
+                return []
+            return [m["id"]]
 
     def held(self, role):
         """Action messages kept for a later time (send --at) / 나중 시각까지 붙들어 둔 메시지"""
@@ -241,7 +254,7 @@ class Inbox:
             return ""
         mid = m.group(1)
         if self.state(role, mid) != "acked":
-            _write(self.path(role, mid, "acked"), json.dumps({"at": int(now or time.time()), "open": True}))
+            _write(self.path(role, mid, "acked"), json.dumps({"at": int(now or time.time()), "open": not os.path.exists(self.path(role, mid, "quiet"))}))
             for f in (_read(self.path(role, mid, "sent"), {}) or {}).get("with", []):
                 if not os.path.exists(self.path(role, f, "acked")):
                     _write(self.path(role, f, "acked"), json.dumps({"at": int(now or time.time()), "via": mid}))
