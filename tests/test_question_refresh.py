@@ -26,7 +26,7 @@ class QuestionRefresh(unittest.TestCase):
 
     def ask(self, role, q, *a):
         with redirect_stdout(io.StringIO()):
-            T.ask_cmd(None, [q, "--role", role, *a])
+            T.ask_cmd(None, [q, "--role", role, "--again", *a])
 
     def mark(self, *args):
         out = io.StringIO()

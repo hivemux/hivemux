@@ -26,7 +26,7 @@ class QuestionIds(unittest.TestCase):
 
     def ask(self, q):
         with redirect_stdout(io.StringIO()):
-            T.ask_cmd(None, [q, "--role", "plan"])
+            T.ask_cmd(None, [q, "--role", "plan", "--again"])
 
     def mark(self, *args):
         with redirect_stdout(io.StringIO()):
