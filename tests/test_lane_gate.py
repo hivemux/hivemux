@@ -167,6 +167,25 @@ class Follow(unittest.TestCase):
         self.assertEqual(team.deploy_follow_start(self.f, "dev", "v1.2", "abc"), a)
         self.assertEqual(len([x for x in self.rec if x[3] == "run"]), 3)
 
+    def test_a_follow_starts_for_a_release_the_queue_recorded_itself(self):
+        import subprocess
+        g = lambda *a: subprocess.run(["git", "-C", self.f, "-c", "user.name=d", "-c", "user.email=d@d", *a], capture_output=True, text=True).stdout.strip()
+        g("init", "-q", "-b", "main")
+        g("commit", "-q", "--allow-empty", "-m", "one")
+        first = g("rev-parse", "HEAD")
+        g("commit", "-q", "--allow-empty", "-m", "two")
+        head = g("rev-parse", "HEAD")
+        team.deploy_lane_conf = lambda folder, lane: {"follow": "exit 3"}
+        keep = {k: getattr(team, k) for k in ("deploys_path", "deploy_follow_lane", "deploy_hints", "deploy_out_stage")}
+        self.addCleanup(lambda: [setattr(team, k, v) for k, v in keep.items()])
+        team.deploy_follow_lane = lambda t, d: "dev"
+        team.deploy_hints = lambda folder, lane: {}
+        os.makedirs(os.path.join(self.f, ".hivemux"), exist_ok=True)
+        team._deploy_write(team.deploys_path(self.f), {"seen": {"dev": first}, "lanes": {"dev": {"stages": ["merge", "deploy", "verify"]}},
+                                                       "releases": [{"lane": "dev", "id": head[:8], "commit": head, "stages": {"merge": {"state": "done"}, "deploy": {"state": "done"}}, "items": [], "start": 1}]})
+        team.deploy_follow_base(self.f)
+        self.assertTrue(any(n.startswith("follow-dev") for n in os.listdir(team.watch_dir(self.f))))
+
     def test_a_follow_that_runs_out_of_time_is_not_a_failed_deploy(self):
         name = team.deploy_follow_start(self.f, "dev", "r1", "abc")
         keep, team._sh = team._sh, lambda *a, **k: (124, "")

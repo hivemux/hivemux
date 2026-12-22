@@ -4509,10 +4509,21 @@ def deploy_follow_base(folder):
             return ""
         known = any(x.get("commit") == head for x in data.get("releases") or [])
         existed = any(x.get("lane") == lane and x.get("id") == head[:7] for x in data.get("releases") or [])
-        if not old or known or not merge or not dg.is_ancestor(folder, old, head):
+        skip, late = not old or known or not merge or not dg.is_ancestor(folder, old, head), None
+        if skip:
+            fol = known and old and dg.is_ancestor(folder, old, head) and next(
+                (x for x in data.get("releases") or [] if x.get("lane") == lane and x.get("commit") == head
+                 and not x.get("closed")), None)
+            late = (fol["id"], head) if fol else None
             seen[lane] = head           # first sight, already recorded, no merge stage, or the branch went back / 처음, 이미 기록, 머지 단계 없음, 되돌림
             _deploy_write(path, data)
-            return ""
+    if skip:
+        if late:                        # the queue recorded this release itself: the lane's follow starts all the same / 큐가 직접 기록한 릴리스도 따라간다
+            try:
+                deploy_follow_start(folder, lane, *late)
+            except SystemExit:
+                pass
+        return ""
     try:
         deploy_record(folder, lane, head[:7], merge, "done", commit=head)
         deploy_follow_start(folder, lane, head[:7], head)
@@ -5909,8 +5920,13 @@ def queue_cmd(session, args):
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
+        if found and found[0] != sess:
+            found = None                    # a pane of another team is no role of this one / 다른 팀의 칸은 이 팀의 역할이 아니다
+        who = o.get("role") or (found[3]["id"] if found else "user")
+        if who != "user" and not any(r["id"] == who for r in load(team_dir(folder))["role"]):
+            die(tr(f"이 팀에 없는 역할입니다: {who}", f"Not a role of this team: {who}"))
         try:
-            q.override(rest[0], o.get("reason", ""), o.get("role") or (found[3]["id"] if found else "user"))
+            q.override(rest[0], o.get("reason", ""), who)
         except ValueError as e:
             die(str(e))
         print(tr("이번 실패는 통과시켰습니다: ", "Let through, for this failure: ") + rest[0])
@@ -6122,7 +6138,7 @@ def _watch_once(folder, path, now):
         if how == "fail" and not w.get("follow"):
             upd["wake"] = {"at": now, "text": ai("", f"(hivemux watch {w['name']}) failed: {line or 'exit ' + str(rc)} — "
                                                 f"details in {kept} (read the first lines). Fix it, or stop the watch: {WATCH} stop {w['name']}")}
-        if not w.get("runs") and not w.get("at") and now - w.get("due", now) > max(120, 2 * w.get("every", 0)):
+        if not w.get("runs") and not w.get("at") and not w.get("follow") and w.get("due", 0) > 0 and now - w["due"] > max(120, 2 * w.get("every", 0)):
             late = f"(hivemux watch {w['name']}) ran its first time {int((now - w['due']) / 60)} min after it was due: the runner was not running. "
             upd["wake"] = {"at": now, "text": ai("", late + (upd["wake"]["text"] if upd.get("wake") else "No action needed."))}
     fresh = _watch_read(path) or w          # stopped meanwhile stays stopped / 그사이 멈췄으면 멈춘 그대로

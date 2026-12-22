@@ -29,13 +29,24 @@ CHECK = re.compile(r"^\s*Check:\s*(.+?)\s*$")
 
 def sh(cmd, cwd, timeout, env=None):
     try:
-        r = subprocess.run(["/bin/sh", "-c", cmd], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=timeout, env={**os.environ, **(env or {})}, start_new_session=True)
-        return r.returncode, r.stdout.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired as e:
-        return 124, (e.stdout or b"").decode("utf-8", "replace") + "\n(timed out)"
+        p = subprocess.Popen(["/bin/sh", "-c", cmd], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             env={**os.environ, **(env or {})}, start_new_session=True)
     except OSError as e:
         return 127, str(e)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out.decode("utf-8", "replace")
+    except subprocess.TimeoutExpired as e:
+        try:
+            os.killpg(p.pid, 9)         # the whole group, not only the shell: no orphan keeps running / 셸만이 아니라 그룹 전체
+        except OSError:
+            pass
+        try:
+            out, _ = p.communicate(timeout=5)
+        except subprocess.TimeoutExpired as e2:
+            out = e2.output or e.output
+            p.stdout.close()
+        return 124, (out or b"").decode("utf-8", "replace") + "\n(timed out)"
 
 
 STAGE_TIMEOUT = {"test": ("test_timeout", 3600), "ship": ("ship_timeout", 3600), "ready": ("ready_timeout", 1200),
