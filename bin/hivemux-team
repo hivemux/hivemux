@@ -1271,6 +1271,9 @@ def build_prompt(session, folder, team, role):
     gen = gen if isinstance(gen, str) else " ".join(gen)
     lines = [role_text(team, role), "", "## Team (hivemux)", talk_line()]
     lines.append(f"Project: {session} ({folder})")
+    env = _read(os.path.join(team_dir(folder), "env.md")).strip()
+    if env:             # addresses, how to get in, logins: written once by the team, read by every role / 주소, 들어가는 법, 로그인: 팀이 한 번 적고 모든 역할이 읽는다
+        lines += ["", "## Environment (" + os.path.join(team_dir(folder), "env.md") + ")", env[:ENV_MAX] + (f"\n(cut at {ENV_MAX} letters: the rest is in the file)" if len(env) > ENV_MAX else ""), ""]
     lines.append(f"You: {me} ({label(role)}" + (", lead)" if role["lead"] else ")"))
     lines.append("Teammates (message them by these names with SendMessage):")
     for r in team["role"]:
@@ -3118,6 +3121,7 @@ def fresh_ask(files, again=False):
               "no looking through the board, specs, reports or other roles' windows; find and read only the lines the next step needs. If nothing is left, wait.")
 
 
+ENV_MAX = 3000                          # letters of .hivemux/env.md put in every role's start text / env.md 를 역할 시작 글에 넣는 글자 수
 START_QUESTIONS = 6000                  # letters of open questions carried over / 넘겨주는 열린 질문의 글자 수
 
 
