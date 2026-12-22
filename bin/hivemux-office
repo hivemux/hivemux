@@ -1640,6 +1640,31 @@ def local_team_state(project):
     return out
 
 
+def self_contained_page():
+    """team.html as ONE file for a sandboxed app shell (no network, no other files): scripts, styles, the logo and the language packs
+    inline; the office-only helpers (shell.js, ext.js) left out, they only talk to this server. The bytes are hashed by the caller
+    앱 셸의 샌드박스용으로 team.html 을 한 파일로: 스크립트, 스타일, 로고, 언어 묶음을 안에. 서버와만 말하는 shell.js, ext.js 는 뺀다"""
+    def rd(name):
+        with open(os.path.join(SHARE, name.lstrip("/")), "rb") as f:
+            return f.read().decode("utf-8")
+    html = rd("team.html")
+    html = re.sub(r'<link rel="icon"[^>]*>\s*', "", html)
+    html = re.sub(r'<script src="/(?:shell|ext)\.js"></script>\s*', "", html)
+    packs = {}
+    for f in sorted(glob.glob(os.path.join(os.path.dirname(SHARE), "lang", "*.json"))):
+        try:
+            packs[os.path.basename(f)[:-5]] = json.load(open(f, encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    langs = "<script>window.HM_LANG=" + json.dumps(packs, ensure_ascii=False).replace("</", "<\\/") + ";</script>"
+    html = html.replace('<script src="/i18n.js"></script>', langs + '<script src="/i18n.js"></script>', 1)
+    html = re.sub(r'<script src="(/[^"]+)"></script>', lambda m: "<script>" + rd(m.group(1)).replace("</script", "<\\/script") + "</script>", html)
+    html = re.sub(r'<link rel="stylesheet" href="(/[^"]+)">', lambda m: "<style>" + rd(m.group(1)) + "</style>", html)
+    logo = open(os.path.join(os.path.dirname(LOGO), "hivemux-logo.svg"), "rb").read()
+    html = html.replace('src="/logo.svg"', 'src="data:image/svg+xml;base64,' + base64.b64encode(logo).decode() + '"')
+    return html.encode("utf-8")
+
+
 def team_api(argv):
     """One --team-api call as the connected computer's team page asks it: the answer, a dict / 연결된 컴퓨터의 팀 화면이 묻는 --team-api 한 번"""
     kind = argv[0] if argv else ""
@@ -1647,8 +1672,7 @@ def team_api(argv):
     if kind == "state":
         return local_team_state(argv[2] if len(argv) > 2 else "")
     if kind == "page":            # the bytes the local server serves for /team, with their hash: the connector never guesses the install layout
-        with open(os.path.join(SHARE, "team.html"), "rb") as f:
-            data = f.read()
+        data = self_contained_page()
         return {"ok": True, "b64": base64.b64encode(data).decode(), "sha256": hashlib.sha256(data).hexdigest()}
     if kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
         name = argv[2] if len(argv) > 2 else ""

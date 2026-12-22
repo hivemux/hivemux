@@ -66,10 +66,21 @@ class RemoteApi(unittest.TestCase):
         for argv, only in ((("page",), ("alpha",)), (("page",), ())):
             r = self.call(*argv, only=only)
             data = base64.b64decode(r["b64"])
-            with open(os.path.join(O.SHARE, "team.html"), "rb") as f:
-                self.assertEqual(data, f.read())
+            self.assertEqual(data, O.self_contained_page())
             self.assertEqual(r["sha256"], hashlib.sha256(data).hexdigest())
         self.assertTrue(O.team_api(["page"])["ok"])
+
+    def test_page_is_one_file_for_a_sandbox_without_network(self):
+        import re
+        html = O.self_contained_page().decode()
+        self.assertEqual(re.findall(r'<(?:script|link|img)[^>]*(?:src|href)="/[^"]*"', html), [])      # nothing is loaded by URL
+        self.assertNotIn("/ext/list", html)      # ext.js is left out
+        self.assertIn("window.HM_LANG=", html)
+        self.assertIn("function hmNet", html)
+        # a fetch( outside hmNet is behind a shell-mode guard (project.js, i18n.js) or is hmNet's own non-shell branch
+        for m in re.finditer(r"fetch\(", html):
+            before = html[max(0, m.start() - 900):m.start()]
+            self.assertTrue("if (SHELL) return" in before or "window.HM_LANG" in before or "if (!HM_SHELL)" in before, html[m.start() - 60:m.start() + 40])
 
     def test_turns_counts_only_enabled_projects_from_files_without_tmux(self):
         saved = O.teams.open_questions, O.teams.open_replies

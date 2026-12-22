@@ -26,6 +26,7 @@
   }
   function load(code) {
     if (tables[code] || loading[code]) return;
+    if (window.HM_LANG) { tables[code] = compile(window.HM_LANG[code] || {}); return; }   // the self-contained page carries its packs / 자립형 페이지는 언어 묶음을 담고 있다
     loading[code] = fetch('/lang/' + encodeURIComponent(code) + '.json', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : {}).catch(() => ({}))
       .then(t => { tables[code] = compile(t); dispatchEvent(new Event('hm-lang')); });

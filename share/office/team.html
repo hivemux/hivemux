@@ -1622,13 +1622,29 @@ function qPreview(path) {
   const ext = path.split('.').pop().toLowerCase(), url = fileUrl(path), name = path.split('/').pop();
   let box = $('#qprev');
   if (!box) { box = document.createElement('div'); box.id = 'qprev'; box.className = 'qprev'; document.body.append(box); }
-  const body = ['html', 'htm', 'pdf'].includes(ext) ? `<iframe sandbox="allow-scripts" src="${esc(url)}" title="${esc(name)}"></iframe>`
-    : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext) ? `<div class="img"><img src="${esc(url)}" alt="${esc(name)}"></div>`
+  // in the app shell nothing loads by URL (CSP): the bytes come by hmNet and are shown from memory (data: / srcdoc)
+  // 앱 셸에서는 URL 로 불러오지 않는다 (CSP): 바이트를 hmNet 으로 받아 메모리에서 보인다
+  const isFrame = ['html', 'htm', 'pdf'].includes(ext), isImg = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext);
+  const body = isFrame ? (HM_SHELL ? `<div class="txt" id="qprevfr"></div>` : `<iframe sandbox="allow-scripts" src="${esc(url)}" title="${esc(name)}"></iframe>`)
+    : isImg ? (HM_SHELL ? `<div class="img" id="qprevimg"></div>` : `<div class="img"><img src="${esc(url)}" alt="${esc(name)}"></div>`)
     : '<div class="txt md" id="qprevtxt"></div>';
   box.hidden = false;
   box.innerHTML = `<div class="qp" role="dialog" aria-label="${esc(name)}"><div class="qpg" role="separator" aria-orientation="vertical" aria-label="${tr('너비 조절', 'Resize')}" title="${tr('끌어서 너비 조절 · 두 번 누르면 넓게', 'Drag to resize · double-click for wide')}"></div><div class="qph"><b>${esc(name)}</b><span class="muted small">${esc(path)}</span>
     <button class="btn" type="button" data-act="qopen" data-p="${esc(path)}">${tr('브라우저에서 열기', 'Open in the browser')}</button><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
   qpwBind(box);
+  if (HM_SHELL) {
+    const fail = () => { const t = $('#qprevfr') || $('#qprevimg') || $('#qprevtxt'); if (t) t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); };
+    hmNet('GET', url).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(f => {
+      if (!f || typeof f.b64 !== 'string') return fail();
+      const bytes = Uint8Array.from(atob(f.b64), c => c.charCodeAt(0)), text = () => new TextDecoder().decode(bytes);
+      const img = $('#qprevimg'), fr = $('#qprevfr'), t = $('#qprevtxt');
+      if (img) { const i = document.createElement('img'); i.alt = name; i.src = 'data:' + f.ctype + ';base64,' + f.b64; img.append(i); }
+      else if (fr && f.ctype === 'text/html') { const i = document.createElement('iframe'); i.setAttribute('sandbox', 'allow-scripts'); i.title = name; i.srcdoc = text(); fr.replaceWith(i); }
+      else if (fr) fr.textContent = tr('이 파일은 여기서 미리 볼 수 없습니다. 브라우저에서 여십시오', 'This file cannot be previewed here. Open it in the browser');
+      else if (t) t.innerHTML = ext === 'md' ? mdLite(text()) : `<pre>${esc(text())}</pre>`;
+    }).catch(fail);
+    return;
+  }
   const t = $('#qprevtxt');
   if (t) hmNet('GET', url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
     .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });

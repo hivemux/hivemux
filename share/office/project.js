@@ -24,7 +24,9 @@
   const optAttrs = p => ` data-name="${esc(p.name)}" data-team="${p.team ? 1 : 0}" data-mac="${esc(p.mac || '')}" data-marks="${esc((p.marks || []).join('\u0001'))}" data-turn="${+p.turn || 0}"`;
   // Fills a <select> with the projects to pick from and keeps it in step with the shared choice; `pick(name, ssh)` is called
   // when the person chooses. 프로젝트를 고르는 <select> 를 채우고 공유된 선택과 맞춘다. 고르면 `pick(name, ssh)` 를 부른다
+  const SHELL = new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell';   // the app shell: no network or navigation of its own / 앱 셸
   const picker = async (sel, pick) => {
+    if (SHELL) return;
     let list = [];
     const draw = () => {
       const cur = get();
@@ -52,6 +54,7 @@
   let ctx = null;
   const ctxClose = () => { if (ctx) { ctx.remove(); ctx = null; } };
   const ctxMenu = async (name, x, y) => {
+    if (SHELL) return;
     ctxClose();
     const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
     let items = [];
@@ -149,6 +152,7 @@
   // on this computer's own screen, which takes a page about another computer (away) to this one's building and leaves the rest.
   // True when it goes. / 본부이 이 창을 보내는 곳: d.nav 경로, 또는 이 컴퓨터 화면의 본부 버튼이 보낸 d.home: 다른 컴퓨터를 보는 페이지만 이 컴퓨터 건물로
   const follow = (d, away = !!get().ssh) => {
+    if (SHELL) return false;
     const to = d && d.home ? (away ? '/' : '') : (d && d.nav) || '';
     if (!to || to === location.pathname + location.search) return false;
     location.href = to; return true;
