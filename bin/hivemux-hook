@@ -47,19 +47,32 @@ if [ "$event" = PreToolUse ]; then
       [ -n "$deny" ] && { printf '%s\n' "$deny"; exit 0; } ;;
   esac
 fi
-# the team's own [deny] list (.hivemux/team.toml): a command or file that matches is refused with the team's reason
+# the team's own [deny] list (.hivemux/team.toml): a command or file that matches is refused with the team's reason.
+# One JSON object per run (Claude Code drops several): a notice waits in $notice and rides on a later decision (emit), else prints at exit
+notice=""
+trap '[ -n "$notice" ] && printf "%s\n" "$notice"' EXIT
 if [ "$event" = PreToolUse ]; then
   case "$input" in
     *Bash*|*Edit*|*Write*|*NotebookEdit*)      # no python for the other tools / 다른 도구에는 파이썬을 띄우지 않는다
       deny="$(printf '%s' "$input" | python3 "$(dirname "$0")/hivemux-denylist" 2>/dev/null)"
       case "$deny" in
         *permissionDecision*) printf '%s\n' "$deny"; exit 0 ;;
-        ?*) printf '%s\n' "$deny" ;;       # a notice (the list is broken): shown, and the call goes on / 알림만: 호출은 계속
+        ?*) notice="$deny" ;;       # a notice (the list is broken): shown, and the call goes on / 알림만: 호출은 계속
       esac ;;
   esac
 fi
 TMUX_BIN="$(command -v tmux || echo /opt/homebrew/bin/tmux)"
 JQ="$(command -v jq || echo /usr/bin/jq)"
+# emit <decision>: print it, with a pending notice as its systemMessage / 결정을 적고, 기다리던 알림을 같이 싣는다
+emit() {
+  local o="$1"
+  [ -n "$o" ] || return 0
+  if [ -n "$notice" ]; then
+    o="$(printf '%s' "$o" | "$JQ" -c --arg m "$(printf '%s' "$notice" | "$JQ" -r '.systemMessage // empty')" '. + {systemMessage: $m}' 2>/dev/null)" || o="$1"
+    notice=""
+  fi
+  printf '%s\n' "$o"
+}
 t() { "$TMUX_BIN" "$@" </dev/null >/dev/null 2>&1; }
 # locked <name> <command...>: run a read-modify-write of a tmux option (a counter, a list) alone. Hooks run at the
 # same time (parallel tool calls, subagents, many panes), and two that read the same value lost one change. A mkdir
@@ -513,16 +526,16 @@ case "$event" in
         # a team role's message to a teammate goes through the inbox; the native send is denied (bin/hivemux-team)
         # 팀 역할이 팀원에게 보내는 메시지는 받은편지함으로. 기본 전송은 막는다 (bin/hivemux-team)
         if [ -z "$(field agent_id)" ] && [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
-          printf '%s' "$input" | "$(dirname "$0")/hivemux-team" native-send "$TMUX_PANE" 2>/dev/null
+          emit "$(printf '%s' "$input" | "$(dirname "$0")/hivemux-team" native-send "$TMUX_PANE" 2>/dev/null)"
         fi ;;
       Edit|Write|MultiEdit|NotebookEdit)
         if [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
           # another role's work folder is refused first (owner lock); else the read-only rule
           # 다른 역할의 작업 폴더는 먼저 막는다 (주인 잠금). 그다음 읽기 전용 규칙
           gd="$(printf '%s' "$input" | "$(dirname "$0")/hivemux-team" guard "$TMUX_PANE" 2>/dev/null)"
-          if [ -n "$gd" ]; then printf '%s\n' "$gd"; else
+          if [ -n "$gd" ]; then emit "$gd"; else
             target="$(printf '%s' "$input" | "$JQ" -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)"
-            "$(dirname "$0")/hivemux-team" may-write "$TMUX_PANE" "$target" 2>/dev/null
+            emit "$("$(dirname "$0")/hivemux-team" may-write "$TMUX_PANE" "$target" 2>/dev/null)"
           fi
         fi ;;
       Bash)
@@ -531,7 +544,7 @@ case "$event" in
         case "$input" in
           *git*|*gh*)
             if [ -n "$("$TMUX_BIN" show -pqv -t "$TMUX_PANE" @hivemux-role 2>/dev/null)" ]; then
-              printf '%s' "$input" | "$(dirname "$0")/hivemux-team" guard "$TMUX_PANE" 2>/dev/null
+              emit "$(printf '%s' "$input" | "$(dirname "$0")/hivemux-team" guard "$TMUX_PANE" 2>/dev/null)"
             fi ;;
         esac ;;
     esac

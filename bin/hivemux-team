@@ -689,14 +689,23 @@ def _check_deny(folder, team, text):
             raise ValueError(f"{folder}/team.toml line {at}: [deny] {pat!r} is not a regex: {e}")
 
 
-def load(folder):
-    """team.toml of a template or a project's .hivemux/, with each role's defaults filled in
-    템플릿이나 프로젝트 .hivemux/ 의 team.toml. 역할마다 기본값을 채운다"""
+def load(folder, strict=True):
+    """team.toml of a template or a project's .hivemux/, with each role's defaults filled in. A bad [deny] raises (one line with its place),
+    unless strict=False (the guards: owner lock, read-only, merge gate must still work; the hook tells the person): then team["deny_error"]
+    템플릿이나 프로젝트 .hivemux/ 의 team.toml. 역할마다 기본값을 채운다. strict=False: 틀린 [deny] 는 던지지 않고 team["deny_error"]"""
     with open(os.path.join(folder, "team.toml"), encoding="utf-8") as f:
         text = f.read()
-    team = toml_loads(text)
+    try:
+        team = toml_loads(text)
+    except ValueError as e:                # tomllib's error has no file name (3.11+) / tomllib 오류에는 파일 이름이 없다
+        raise ValueError(f"{folder}/team.toml: {e}" if "team.toml" not in str(e) else str(e))
     team = _settle_guesses(folder, team)
-    _check_deny(folder, team, text)
+    try:
+        _check_deny(folder, team, text)
+    except ValueError as e:
+        if strict:
+            raise
+        team["deny_error"] = str(e)
     # diet.at: thousands of tokens of context (every request reads them again) / 컨텍스트 천 토큰 단위 (매 요청이 다시 읽는다)
     # diet.notes: the notes' size in letters (a fresh start reads all of them) / 노트 글자 수 (새로 시작하면 다 읽는다)
     diet = {"at": 120, "how": "renew", "notes": NOTES_MAX, **(team.get("diet") or {})}
@@ -3000,7 +3009,7 @@ def role_of(pane):
     folder = find_team(folder_of(tmux("display", "-p", "-t", pane, "#{session_name}").strip()))
     if not folder:
         return None
-    team = load(team_dir(folder))
+    team = load(team_dir(folder), strict=False)
     role = next((r for r in team["role"] if r["id"] == rid), None)
     return (session, folder, team, role) if role else None
 
@@ -4133,7 +4142,10 @@ def _deploy_item(text):
 def deploy_lane_conf(folder, lane):
     """[deploy.lanes.<lane>] of team.toml: multi (several targets at once: nothing is superseded), branch, auto / 레인 설정"""
     try:
-        return dict(((load(team_dir(folder)).get("deploy") or {}).get("lanes") or {}).get(lane) or {})
+        return dict(((load(team_dir(folder), strict=False).get("deploy") or {}).get("lanes") or {}).get(lane) or {})
+    except ValueError as e:                # said, not swallowed / 말없이 삼키지 않는다
+        print(f"hivemux-team: {e}", file=sys.stderr)
+        return {}
     except Exception:
         return {}
 
@@ -4497,7 +4509,10 @@ def deploy_follow_base(folder):
     기준 브랜치가 움직였다: 머지 단계 기록. 같은 종류의 옛 열린 기록은 이 기록에 합친다. [deploy] follow = false 로 끈다"""
     import hivemux_deploy_git as dg
     try:
-        team = load(team_dir(folder))
+        team = load(team_dir(folder), strict=False)
+    except ValueError as e:                # said, not swallowed / 말없이 삼키지 않는다
+        print(f"hivemux-team: {e}", file=sys.stderr)
+        return ""
     except Exception:
         return ""
     if (team.get("deploy") or {}).get("follow") is False:
@@ -4525,7 +4540,7 @@ def deploy_follow_base(folder):
         old = seen.get(lane) or next((x.get("commit") for x in sorted(data.get("releases") or [], key=lambda x: x.get("start", 0), reverse=True)
                                       if x.get("lane") == lane and x.get("commit")), "")
         if old == head:
-            first = next((x for x in data.get("releases") or [] if x.get("lane") == lane and x.get("commit") == head and not x.get("closed")), None) if lane not in seen else None
+            first = next((x for x in data.get("releases") or [] if x.get("lane") == lane and x.get("commit") == head and x.get("id") == head[:7] and not x.get("closed")), None) if lane not in seen else None
             if first:                   # k1b: the lane was never seen and the queue's own record is the head: it is followed too / 처음 보는 레인의 큐 기록도 따라간다
                 seen[lane] = head
                 _deploy_write(path, data)

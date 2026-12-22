@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse deny list (bin/hivemux-hook): the team's own `[deny]` table in .hivemux/team.toml, `"<regex>" = "<reason>"`.
-A Bash command (each simple command on its own, quoted text left out), or the file of an Edit/Write/MultiEdit/NotebookEdit,
+A Bash command (its raw text and its words as the shell sees them; text that only mentions a pattern matches too), or the file of an Edit/Write/MultiEdit/NotebookEdit,
 that matches a pattern is refused and the reason is shown to the role.
 The team is the pane's own (@hivemux-teamdir), else the team folder of the cwd (in a worktree: its main checkout); never just the
 nearest team.toml above the cwd. Off without the table. A bad file or pattern is told by `load()` of the team commands; here: allowed.
@@ -10,13 +10,13 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 FILE_KEY = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
-QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 
 
 def _module(name):
@@ -63,45 +63,61 @@ def team_toml(cwd):
 
 
 def rules(path):
-    """{regex: reason} of [deny], read with the team's own TOML reader / [deny] 표"""
+    """({regex: reason}, [problems]) of [deny], read with the team's own TOML reader; an entry that is not "<regex>" = "<reason>" is a problem / [deny] 표
+    와 틀린 것들"""
     text = open(path, encoding="utf-8").read()
     if "deny" not in text:
-        return {}                                      # the common case costs no parsing / 흔한 경우는 파싱하지 않는다
+        return {}, []                                  # the common case costs no parsing / 흔한 경우는 파싱하지 않는다
     t = _module("hivemux-team").toml_loads(text).get("deny")
-    return {k: v for k, v in t.items() if isinstance(v, str)} if isinstance(t, dict) else {}
+    if t is None:
+        return {}, []
+    if not isinstance(t, dict):
+        return {}, ["[deny] must be a table of \"<regex>\" = \"<reason>\""]
+    ok = {k: v for k, v in t.items() if isinstance(v, str) and v.strip()}
+    return ok, [f"[deny] {k!r} needs a reason (a string)" for k in t if k not in ok]
 
 
 def command_texts(cmd):
-    """What a Bash command is matched against: each simple command with its quoted text emptied (a commit message, a grep pattern or
-    a `team send` text that only mentions the command is not the command), and the command of `sh -c` / 명령마다, 따옴표 안은 비운다"""
+    """What a Bash command is matched against, plainly: the raw text and the words as the shell sees them (a quoted ".env" is .env), whole and
+    per simple command. Text that only mentions a pattern (a commit message) matches too: the role words it otherwise / 있는 그대로: 원문과 쉘이 보는 낱말"""
+    out = [re.sub(r"\s+", " ", cmd).strip()]
+    try:
+        out.append(" ".join(shlex.split(cmd)))
+    except ValueError:
+        pass
     kg = _module("hivemux-killguard")
-    segs = kg.segments(cmd)
-    if segs is None:
-        return [re.sub(r"\s+", " ", cmd)]
-    out = []
-    for s in segs:
-        w = kg.words(s)
-        # the words as the shell sees them (a quoted ".env" is .env); a word with spaces is a message or a pattern, not a part of the command
-        out.append(re.sub(r"\s+", " ", " ".join(x for x in w if not re.search(r"\s", x)) if w else QUOTED.sub('""', s)).strip())
-        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash") else None
-        if w and w[0] == "eval":
-            inner = " ".join(w[1:])
-        if inner:
-            out += command_texts(inner)
-    return out
+    for s in kg.segments(cmd) or []:
+        out.append(re.sub(r"\s+", " ", s).strip())
+        try:
+            out.append(" ".join(shlex.split(s)))
+        except ValueError:
+            pass
+    return list(dict.fromkeys(x for x in out if x))
 
 
-def _broken(path, err):
-    """One clear line (file, line, what) in the person's window; the call itself goes on / 줄과 이유 한 줄을 사람에게 보인다"""
+def _team_line(path, problems):
+    """The one line naming what is wrong (file, line, what) / 틀린 것을 알리는 한 줄"""
     try:
         _module("hivemux-team").load(os.path.dirname(path))
-        msg = str(err or "a [deny] pattern is not a regex")
+        return "; ".join(problems)
     except ValueError as e:
-        msg = str(e)
+        return str(e)
     except Exception as e:
-        msg = f"{path}: {e}"
-    print(json.dumps({"systemMessage": "(hivemux) The [deny] list is not applied: " + msg}))
-    return 0
+        return f"{path}: {e}"
+
+
+def _out(decision, notice):
+    """The only JSON object this run prints: a decision (deny wins) and/or a notice of a broken list / 한 번에 JSON 하나"""
+    o = {}
+    if decision:
+        o["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": decision}
+    if notice:
+        if decision:
+            o["hookSpecificOutput"]["permissionDecisionReason"] += " (also: the [deny] list has a broken entry: " + notice + ")"
+        else:
+            o["systemMessage"] = "(hivemux) The [deny] list is not applied: " + notice
+    if o:
+        print(json.dumps(o))
 
 
 def main():
@@ -123,19 +139,18 @@ def main():
         if not path:
             return 0
         try:
-            table = rules(path)
-        except Exception as e:                  # the table is off, and the person is told why, once per call / 표가 꺼지면 이유를 알린다
-            return _broken(path, e)
+            table, problems = rules(path)
+        except Exception as e:                  # the table is off, and the person is told why / 표가 꺼지면 이유를 알린다
+            _out("", _team_line(path, [str(e)]))
+            return 0
+        hit = ""
         for pat, why in table.items():
             try:
-                hit = any(re.search(pat, t) for t in texts)
-            except re.error:
-                _broken(path, None)
-                continue
-            if hit:
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                         "permissionDecisionReason": f"(hivemux) Refused by this team's [deny] list: {why}"}}))
-                return 0
+                if any(re.search(pat, t) for t in texts):
+                    hit = hit or f"(hivemux) Refused by this team's [deny] list: {why}"
+            except re.error as e:
+                problems.append(f"[deny] {pat!r} is not a regex: {e}")
+        _out(hit, _team_line(path, problems) if problems else "")
     except Exception:
         return 0
     return 0

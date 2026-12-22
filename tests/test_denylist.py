@@ -18,7 +18,8 @@ class Deny(unittest.TestCase):
     def ask(self, tool, **ti):
         r = subprocess.run([os.path.join(BIN, "hivemux-hook"), "PreToolUse"], input=json.dumps({"tool_name": tool, "tool_input": ti, "cwd": os.path.join(self.d, ".hivemux", "sub")}),
                            capture_output=True, text=True, env=ENV, timeout=30)
-        return next((j["hookSpecificOutput"] for j in map(json.loads, r.stdout.strip().splitlines()) if "hookSpecificOutput" in j), None)
+        self.out = json.loads(r.stdout) if r.stdout.strip() else {}      # the whole stdout is ONE JSON object: Claude Code drops several
+        return self.out.get("hookSpecificOutput")
 
     def test_a_matching_command_is_refused_with_the_reason(self):
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "force pushes lose work; ask the lead"\n"\\\\.env$" = "secrets stay out of edits"\n')
@@ -39,12 +40,26 @@ class Deny(unittest.TestCase):
     def test_per_command_notebook_path_and_a_mention_in_a_message(self):
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "no force"\n"secret\\\\.ipynb$" = "notebooks stay"\n')
         self.assertEqual(self.ask("NotebookEdit", notebook_path="/p/secret.ipynb")["permissionDecision"], "deny")
-        self.assertIsNone(self.ask("Bash", command='git commit -m "never git push --force"'))      # quoted text is not a command
+        self.assertEqual(self.ask("Bash", command='git commit -m "never git push --force"')["permissionDecision"], "deny")      # a mention is refused too, plainly
         self.assertEqual(self.ask("Bash", command="echo hi; git push --force")["permissionDecision"], "deny")
         self.toml('[[role]]\nid = "lead"\n[deny]\n"git push --force" = "no force"\n"\\\\.env( |$)" = "secrets"\n')
         for c in ('cat ".env"', "cp '.env' x", 'eval "git push --force"', "sh -c 'git push --force'"):
             self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
-        self.assertIsNone(self.ask("Bash", command="grep 'git push --force' notes.txt"))
+        self.assertIsNone(self.ask("Bash", command="grep 'git push' notes.txt"))
+        for c in ("cat < .env", "cat <.env", "echo SECRET=1 > .env", "echo x >> .env"):         # redirects, VAR=, sudo are in the text
+            self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
+
+    def test_a_bad_entry_before_a_match_is_one_json_with_the_deny(self):
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"(" = "broken"\n"danger" = "no"\n')
+        out = self.ask("Bash", command="danger")
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("not a regex", out["permissionDecisionReason"])
+        self.assertEqual(list(self.out), ["hookSpecificOutput"])
+        self.assertIsNone(self.ask("Bash", command="ls"))
+        self.assertIn("not applied", self.out["systemMessage"])          # nothing matched: one notice object
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"danger" = 5\n')
+        self.ask("Bash", command="ls")
+        self.assertIn("reason", self.out["systemMessage"])               # a non-string reason is told too
 
     def test_a_bad_pattern_or_a_missing_reason_fails_in_load_with_its_line(self):
         sys.path.insert(0, BIN)
@@ -56,6 +71,11 @@ class Deny(unittest.TestCase):
             self.toml(bad)
             with self.assertRaises(ValueError):
                 mod.load(os.path.join(self.d, ".hivemux"))
+            self.assertIn("team.toml line", mod.load(os.path.join(self.d, ".hivemux"), strict=False)["deny_error"])      # the guards still load
+        self.toml('[deny]\n"a" = "b\\q"\n')
+        with self.assertRaises(ValueError) as cm:
+            mod.load(os.path.join(self.d, ".hivemux"))
+        self.assertIn("team.toml", str(cm.exception))
 
     def test_a_linked_worktree_uses_its_main_checkouts_team(self):
         env = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
