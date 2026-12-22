@@ -13,6 +13,8 @@ Nothing here knows a git host, a CI or a language: the test, ship and ready step
 .hivemux/queue/rejected/  done/  results/<role>.md  state.json
 [queue] in team.toml: test, ship, ready, sync, base, url, lane, qa (roles), tip (worktree path), trailer, ready_timeout, test_timeout,
 batch + every (minutes): ship at `batch` stacked pieces or `every` minutes after the last ship started (off when batch is 0/absent),
+[queue.lanes.<lane>] require = [cmds] (run on the stacked tip before that lane ships; one failing holds the ship), watches marked
+`--blocks <lane>` hold it while they fail until `queue override <check> --reason` (recorded, shown on the deploy line; off unless set),
 keep_branches (never deleted), branch_prefix (the only branches that may be deleted). A ship command may write the branch names
 it pushed (one per line) to $QUEUE_BRANCHES: they are deleted on the remote once the ship succeeded (guard: default, keep_branches, protected).
 generated (globs): files no piece brings, they are left out when a piece is applied; regen: a command run on the stacked tip,
@@ -159,8 +161,9 @@ def normalize(subject, body, trailer=""):
 
 
 class Queue:
-    def __init__(self, folder, cfg, tip_path, say=None, deploy=None, log=None):
+    def __init__(self, folder, cfg, tip_path, say=None, deploy=None, log=None, blocked=None):
         self.folder, self.cfg, self.tip = folder, cfg, tip_path
+        self.blocked = blocked or (lambda lane: [])          # failing watches that block a lane: [(name, failed_at, line)] / 레인을 막는 감시
         self.base_name = "main"
         self.q = os.path.join(folder, ".hivemux", "queue")
         self.say = say or (lambda role, text: None)          # tell a role / 역할에게 알림
@@ -474,6 +477,67 @@ class Queue:
         finally:
             self.stage("")
 
+    def lane_conf(self, lane):
+        c = (self.cfg.get("lanes") or {}).get(lane)
+        return c if isinstance(c, dict) else {}
+
+    def overridden(self, lane):
+        """The blocking checks that are let through by an override, as a line for the deploy record / 덮어쓰고 나가는 확인"""
+        over = self.state().get("overrides") or {}
+        return "; ".join(f"override {n}: {over[n].get('reason', '')}" for n, at, _ in self.blocked(lane)
+                         if n in over and over[n].get("at_fail") == at)[:200]
+
+    def lane_gate(self, lane, batch):
+        """C, ship gate of a lane (off unless the lane has `require` or a watch is marked --blocks <lane>): a failing blocking watch
+        (until `queue override <check> --reason`) or a failing `require` command on the stacked tip holds the ship. "" = may ship
+        레인의 배포 관문: 막는 감시가 실패 중이거나 require 명령이 실패하면 배포하지 않는다. 빈 문자열이면 나가도 된다"""
+        over = self.state().get("overrides") or {}
+        bad = [f"{n} fails: {line}" for n, at, line in self.blocked(lane) if not (n in over and over[n].get("at_fail") == at)]
+        req = self.lane_conf(lane).get("require") or []
+        req = [req] if isinstance(req, str) else [c for c in req if isinstance(c, str)]
+        st = self.state()
+        failed = st.get("gate_failed") or {}
+        if not bad and req:
+            if failed.get("batch") == batch and failed.get("how") == "require" and time.time() - failed.get("at", 0) < int(self.cfg.get("retry_after", 900)):
+                return failed["why"]            # not every two minutes / 2분마다 되풀이하지 않는다
+            for c in req:
+                rc, out = self.sh(c, self.tip, int(self.lane_conf(lane).get("require_timeout", 900)), {"QUEUE_LANE": lane})
+                if rc:
+                    bad = [f"{c}: …{out.strip()[-160:]}"]
+                    break
+        if not bad:
+            if "gate_failed" in st:
+                st.pop("gate_failed")
+                self.save_state(st)
+            return ""
+        why = "; ".join(bad)
+        if failed.get("batch") != batch or failed.get("why") != why:       # told once per batch and reason / 같은 이유는 한 번만 알린다
+            note = f"queue: lane {lane} holds the ship: {why[:300]}. A blocking check is let through only with `hivemux team queue override <check> --reason '…'`"
+            for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
+                self.result(r, note)
+            st = self.state()
+            st["gate_failed"] = {"batch": batch, "why": why, "at": int(time.time()), "how": "watch" if self.blocked(lane) and not req else "require"}
+            self.save_state(st)
+        return why
+
+    def override(self, name, reason, who=""):
+        """Let one failing blocking check through, once for the failure it has now; recorded and shown on the deploy line. A reason is required
+        막는 확인 하나를 지금의 실패에 한해 통과시킨다. 이유를 적고 기록한다"""
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValueError("a reason is required: --reason '<text>'")
+        lane = self.cfg.get("lane", "dev")
+        now = [(n, at) for n, at, _ in self.blocked(lane)]
+        hit = next((at for n, at in now if n == name), None)
+        if hit is None:
+            raise ValueError(f"{name} is not a failing check that blocks lane {lane}")
+        with _StateLock(self.q):
+            st = self.state()
+            st.setdefault("overrides", {})[name] = {"reason": reason, "at": int(time.time()), "at_fail": hit, "by": who}
+            st.pop("gate_failed", None)
+            _save(self.q, st)
+        self.tell_leads(f"queue: {who or 'someone'} let the failing check {name} through for lane {lane}: {reason}")
+
     def tell_leads(self, note):
         for r in dict.fromkeys(([self.cfg["lead"]] if self.cfg.get("lead") else []) + list(self.cfg.get("qa", []))):
             self.result(r, note)
@@ -552,9 +616,13 @@ class Queue:
         if os.path.exists(branches_out):
             os.remove(branches_out)
         env["QUEUE_BRANCHES"] = branches_out
+        why = self.lane_gate(lane, batch)
+        if why:
+            self.deploy(lane, rel, "deploy", "fail", detail="gate: " + why[:150])
+            return "gate blocks: " + why[:120]
         if self.cfg.get("ship"):
             self.stage("ship")
-            self.deploy(lane, rel, "deploy", "run")
+            self.deploy(lane, rel, "deploy", "run", detail=self.overridden(lane))
             rc, out = self.sh(self.cfg["ship"], self.tip, int(self.cfg.get("ship_timeout", 3600)), env)
             if rc:
                 self.deploy(lane, rel, "deploy", "fail", detail=out.strip()[-160:])

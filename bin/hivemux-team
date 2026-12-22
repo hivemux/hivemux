@@ -29,7 +29,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R] [-s S]
                                               (a role) put a question on My turn, the same way every time / 내 차례에 질문 올리기: 늘 같은 모양으로
   hivemux-team ask --checked <heading> | --withdraw <heading> <reason> | <question> ... --update <heading> [--changed <line>]
-  hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [--commit SHA] [-s S]
+  hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [--commit SHA] [--follow CMD] [-s S]
   hivemux-team deploy close <lane> <release> --reason superseded|verified|dropped|'<text>'
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
   hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
@@ -4507,6 +4507,7 @@ def deploy_follow_base(folder):
             return ""
     try:
         deploy_record(folder, lane, head[:7], merge, "done", commit=head)
+        deploy_follow_start(folder, lane, head[:7], head)
     except SystemExit:
         pass
     with locked(path):                  # seen is saved after the record, so a failed one is not lost / 기록한 뒤에 저장한다
@@ -4534,6 +4535,35 @@ def deploy_follow_base(folder):
             mine["closed"], mine["reason"] = int(time.time()), "superseded:" + (cur or head)[:7]     # the slower call's own card is not left open / 느린 호출의 카드는 닫는다
         _deploy_write(path, data)
     return head
+
+
+def deploy_follow_start(folder, lane, rel, sha, cmd=""):
+    """J3: follow an external deploy, tied to no service. The lane's `follow` command (or --follow) runs in the watch runner with REL and SHA
+    set: exit 0 -> the out stage is done; another exit -> it fails with the last lines; 3 = not yet, asked again; no end within follow_timeout
+    (default 60m) -> the watch stops and the open record is a stall (J4). Returns the watch name, "" when nothing was started
+    밖에서 도는 배포를 따라간다: 명령이 0이면 나가는 단계 완료, 아니면 실패와 끝 줄, 3 은 아직, 시간이 지나면 멈춤 의심"""
+    conf = deploy_lane_conf(folder, lane)
+    cmd = cmd or conf.get("follow")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return ""
+    team = load(team_dir(folder))
+    role = next((r["id"] for r in team["role"] if r.get("lead")), team["role"][0]["id"] if team["role"] else "")
+    stage = deploy_out_stage(deploy_stages_of(folder, lane), conf)
+    name = ("follow-" + re.sub(r"[^a-z0-9]+", "-", f"{lane}-{rel}".lower()).strip("-"))[:40].rstrip("-")
+    if not role or not stage or not WATCH_NAME.match(name):
+        return ""
+    path = os.path.join(watch_dir(folder), name + ".json")
+    if os.path.exists(path):
+        return name
+    now = int(time.time())
+    w = {"name": name, "role": role, "run": f"REL={shlex.quote(rel)}; SHA={shlex.quote(sha or rel)}; export REL SHA; " + cmd.strip(), "mark": "",
+         "until": now + _span(conf.get("follow_timeout") or "60m"), "every": WATCH_MIN, "at": "", "days": "", "cwd": folder, "blocks": "",
+         "follow": {"lane": lane, "rel": rel, "stage": stage}, "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
+    os.makedirs(watch_dir(folder), exist_ok=True)
+    _watch_write(path, w)
+    deploy_record(folder, lane, rel, stage, "run")
+    watch_runner(folder)
+    return name
 
 
 def deploy_close(session, lane, rel, reason=""):
@@ -4795,7 +4825,7 @@ def deploy_cmd(session, args):
         deploy_close(session, rest[0], rest[1], reason)
         print(tr(f"닫았습니다 · {rest[0]} {rest[1]} {reason}", f"Closed · {rest[0]} {rest[1]} {reason}".rstrip()))
         return
-    flags = {"--progress": "", "--detail": "", "--note": "", "--stages": "", "--commit": ""}
+    flags = {"--progress": "", "--detail": "", "--note": "", "--stages": "", "--commit": "", "--follow": ""}
     many = {"--item": [], "--hold": []}
     pos, i = [], 0
     while i < len(args):
@@ -4819,6 +4849,9 @@ def deploy_cmd(session, args):
     _, folder = project(session)
     print(deploy_record(folder, pos[0], pos[1], pos[2] if len(pos) > 2 else "", pos[3] if len(pos) > 3 else "",
                         flags["--progress"], flags["--detail"], many["--item"], many["--hold"], flags["--note"], flags["--stages"], commit=flags["--commit"]))
+    if flags["--follow"]:
+        if not deploy_follow_start(folder, pos[0], pos[1], flags["--commit"], flags["--follow"]):
+            die(tr("따라갈 수 없습니다 (나가는 단계나 역할이 없음)", "Cannot follow: no out stage or no role"))
 
 
 def locked(path):
@@ -5400,7 +5433,7 @@ def _next_at(w, now):
     return int(now + 86400)
 
 
-def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only=""):
+def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks=""):
     """A role hands a check to hivemux. only: the team named with -s; a pane of another team is not that team's role
     역할이 확인을 hivemux 에 맡긴다. only: -s 로 정한 팀. 다른 팀의 칸은 그 팀의 역할이 아니다"""
     import datetime
@@ -5436,7 +5469,7 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
     w = {"name": name, "role": role["id"], "run": run.strip(), "mark": mark.strip(), "until": end,
          "every": 0 if at else max(WATCH_MIN, _span(every or "30m")), "at": at, "days": days if at else "",
          "cwd": worktree_of(folder, role) if role["worktree"] and os.path.isdir(worktree_of(folder, role)) else folder,
-         "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
+         "blocks": blocks.strip(), "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
     if at:
         w["due"] = _next_at(w, now)
     os.makedirs(watch_dir(folder), exist_ok=True)
@@ -5482,7 +5515,7 @@ def watch_cmd(session, pane, args, rid=""):
             else:
                 die(f"Unknown option: {k}")
         watch_add(pane, args[1], o.get("run", ""), o.get("mark", ""), o.get("every", ""), o.get("at", ""), o.get("days", ""),
-                  o.get("until", ""), rid, session)
+                  o.get("until", ""), rid, session, o.get("blocks", ""))
     elif sub == "stop" and len(args) == 2:
         if not watch_stop(folder, args[1], "stopped by " + (found[3]["id"] if found else "user")):
             die(f"No such watch: {args[1]}")
@@ -5492,7 +5525,7 @@ def watch_cmd(session, pane, args, rid=""):
             last = w.get("last") or {}
             print(f"{w['name']}\t{w['role']}\t{'on' if w.get('on') else 'off'}\t{last.get('line', '-')}\t{watch_result(folder, w)}")
     else:
-        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD]\n"
+        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD] [--blocks <lane>]\n"
             f"{WATCH} list | stop <name>")
 
 
@@ -5743,7 +5776,17 @@ def queue_of(session):
             pass
         deploy_follow_safe(folder)
 
-    return hivemux_queue.Queue(folder, cfg, tip, say, deploy), session, folder
+    return hivemux_queue.Queue(folder, cfg, tip, say, deploy, blocked=lambda lane: watch_blocking(folder, lane)), session, folder
+
+
+def watch_blocking(folder, lane):
+    """[(name, time of the failure, line)] of the watches marked --blocks <lane> that fail now / 레인을 막는 실패 중인 감시"""
+    out = []
+    for w in watches(folder):
+        last = w.get("last") or {}
+        if w.get("blocks") == lane and w.get("on") and last.get("how") == "fail":
+            out.append((w["name"], last.get("at", 0), last.get("line", "")))
+    return out
 
 
 def queue_cmd(session, args):
@@ -5798,6 +5841,25 @@ def queue_cmd(session, args):
         except ValueError as e:
             die(str(e))
         print(tr("돌려보낸 조각을 버렸습니다: ", "Dropped: ") + rest[0])
+    elif sub == "override":
+        o, rest, i = {}, [], 1
+        while i < len(args):
+            if args[i] in ("--reason", "--role") and i + 1 < len(args):
+                o[args[i][2:]] = args[i + 1]
+                i += 2
+            else:
+                rest.append(args[i])
+                i += 1
+        if len(rest) != 1:
+            die("hivemux-team queue override <check> --reason '<text>' [--role R]")
+        q, sess, folder = queue_of(session)
+        pane = _my_pane()
+        found = role_of(pane) if pane else None
+        try:
+            q.override(rest[0], o.get("reason", ""), o.get("role") or (found[3]["id"] if found else "user"))
+        except ValueError as e:
+            die(str(e))
+        print(tr("이번 실패는 통과시켰습니다: ", "Let through, for this failure: ") + rest[0])
     elif sub == "run":
         q, sess, folder = queue_of(session)
         print(q.run())
@@ -5855,7 +5917,7 @@ def queue_cmd(session, args):
             reason = " ".join(args[args.index("--reason") + 1:])
         queue_bypass(session, reason)
     else:
-        die("hivemux-team queue submit|run|status|ship-now|config|on|off|bypass --reason R")
+        die("hivemux-team queue submit|drop|override|run|status|ship-now|config|on|off|bypass --reason R")
 
 
 def watch_brief(folder):
@@ -5995,7 +6057,7 @@ def _watch_once(folder, path, now):
         upd["runs"] = w.get("runs", 0) + 1
         if how != "not-yet" and w.get("mark"):
             upd["last_mark"] = mark      # a mark not yet in is tried again next time / 아직이면 다음에 다시
-        if how == "fail":
+        if how == "fail" and not w.get("follow"):
             upd["wake"] = {"at": now, "text": ai("", f"(hivemux watch {w['name']}) failed: {line or 'exit ' + str(rc)} — "
                                                 f"details in {res} (read the first lines). Fix it, or stop the watch: {WATCH} stop {w['name']}")}
     fresh = _watch_read(path) or w          # stopped meanwhile stays stopped / 그사이 멈췄으면 멈춘 그대로
@@ -6003,6 +6065,15 @@ def _watch_once(folder, path, now):
     if fresh.get("on") and fresh.get("until") == "pass" and (fresh.get("last") or {}).get("how") == "pass" and "runs" in upd:
         fresh["on"], fresh["ended"] = False, {"at": now, "why": "passed"}
     _watch_write(path, fresh)
+    f = w.get("follow")
+    if f and "runs" in upd and (fresh.get("last") or {}).get("how") in ("pass", "fail"):
+        ok = fresh["last"]["how"] == "pass"
+        try:
+            tail = "" if ok else " ".join(open(watch_result(folder, w), encoding="utf-8", errors="replace").read().split())[-160:]
+            deploy_record(folder, f["lane"], f["rel"], f["stage"], "done" if ok else "fail", detail=tail)
+        except (OSError, SystemExit):
+            pass
+        watch_stop(folder, w["name"], "followed")
     return fresh
 
 
