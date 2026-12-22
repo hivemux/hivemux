@@ -31,6 +31,7 @@ done 은 일한 Claude 가 쓴다: 목적을 이뤘는지는 그가 알고, 이�
 import json, os, shutil, subprocess, sys, time
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
+import hivemux_ledger        # subagent processes and kept ones / 서브에이전트가 남긴 프로세스와 두기로 한 것
 
 HOME = os.path.expanduser("~")
 
@@ -100,6 +101,7 @@ def busy_paths():
                 pid = int(l[1:] or 0)
             elif l.startswith("n/") and pid not in me:
                 add(l[1:], pid)
+        named_in_args(add, me)
         return paths
     if os.path.isdir("/proc/self"):             # Linux without lsof / lsof 없는 Linux
         for e in os.listdir("/proc"):
@@ -110,6 +112,45 @@ def busy_paths():
                     pass
         return paths
     return None
+
+
+def named_in_args(add, me):
+    """A process that names a folder only in its arguments (its cwd is elsewhere) holds it too / 인자에만 폴더를 적은 프로세스도 쓰는 것이다"""
+    r = run(["ps", "-axo", "pid=,command="])
+    for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
+        f = l.split(None, 1)
+        if len(f) == 2 and f[0].isdigit() and int(f[0]) not in me:
+            for w in f[1].split():
+                if w.startswith("/") and len(w) > 1 and os.path.isdir(w):
+                    add(w, int(f[0]))
+
+
+def own_idle(d, busy):
+    """Holders of folder d that the caller may stop: tops of trees that are in the caller's own ledger (its subagent started them) or were
+    started in the caller's own pane, are not kept, and have nothing connected. [pid] / 부른 쪽의 것이고 쉬는 홀더"""
+    pids = {w for b, who in (busy or {}).items() if (os.path.realpath(b) + os.sep).startswith(os.path.realpath(d) + os.sep)
+            for w in who if not isinstance(w, str)}
+    if not pids:
+        return []
+    me, mine = ancestors(), hivemux_ident.my_pane()
+    led = {(r["pid"], r["start"]): r for r in hivemux_ledger.ledger()}
+    out = []
+    for pid in sorted(pids):
+        r = run(["ps", "-o", "lstart=", "-p", str(pid)])
+        start = " ".join((r.stdout if r and r.returncode == 0 else "").split())
+        if not start or hivemux_ledger.kept(pid, start):
+            return []
+        row = led.get((pid, start))
+        own = bool(row and row["claude"] in me) or bool(mine and env_of(pid).get("TMUX_PANE") == mine)
+        if not own:
+            return []                       # one holder that is not the caller's: nothing is stopped, the list is shown
+        ports = ports_of([pid])
+        for port in ports.get(pid, ()):
+            c = run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:ESTABLISHED", "-Fp"], cwd="/")
+            if c and any(l.startswith("p") and int(l[1:] or 0) != pid for l in c.stdout.splitlines()):
+                return []
+        out.append(pid)
+    return out
 
 
 def inside(path, busy):
@@ -858,6 +899,17 @@ def main(argv):
             return 1
         busy = busy_paths()
         st = state(d, busy)
+        mine = own_idle(d, busy) if not st["safe"] and not [w for b, who in (busy or {}).items() if inside(d, [b]) for w in who if isinstance(w, str)] else []
+        if mine:
+            for pid in mine:
+                try:
+                    os.killpg(os.getpgid(pid), 15) if os.getpgid(pid) == pid else os.kill(pid, 15)
+                except OSError:
+                    pass
+            time.sleep(1.5)
+            print(tr("내 것이고 쉬는 프로세스를 끝냈습니다: ", "Stopped your own idle processes: ") + " ".join(map(str, mine)))
+            busy = busy_paths()
+            st = state(d, busy)
         if not st["safe"]:
             print(tr("지우지 않았습니다: ", "Not removed: ") + "; ".join(st["why"]))
             return 1

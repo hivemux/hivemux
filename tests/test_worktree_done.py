@@ -91,6 +91,34 @@ class WorktreeDone(unittest.TestCase):
         finally:
             p.kill()
 
+    def test_a_process_naming_it_only_in_its_arguments_holds_it(self):
+        p = subprocess.Popen(["sh", "-c", "sleep 30; true", "arg", self.wt], cwd="/")
+        try:
+            r = done(self.wt)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn(f"pid {p.pid}", r.stdout)
+        finally:
+            p.kill()
+
+    def test_the_callers_own_idle_leftover_is_stopped_but_another_ones_is_not(self):
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        env = dict(os.environ, XDG_DATA_HOME=data, HIVEMUX_LANG="en")
+        other = subprocess.Popen(["sleep", "30"], cwd=self.wt)
+        try:
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)               # not in a ledger: listed, not stopped
+            self.assertIsNone(other.poll())
+            start = " ".join(subprocess.run(["ps", "-o", "lstart=", "-p", str(other.pid)], capture_output=True, text=True).stdout.split())
+            os.makedirs(os.path.join(data, "hivemux"))
+            open(os.path.join(data, "hivemux", "agent-procs.tsv"), "w").write(f"{other.pid}\t{start}\t0\tag1\tt.jsonl\t{os.getpid()}\t1\n")
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(str(other.pid), r.stdout)
+            self.assertFalse(os.path.exists(self.wt))
+        finally:
+            other.kill()
+
     def test_it_names_the_server_its_port_and_who_started_it(self):
         import socket
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
