@@ -8,6 +8,8 @@ BIN = os.path.join(os.path.dirname(HERE), "bin")
 
 
 def load():
+    if BIN not in __import__('sys').path:
+        __import__('sys').path.insert(0, BIN)
     loader = importlib.machinery.SourceFileLoader("hivemux_mod", os.path.join(BIN, "hivemux-mod"))
     spec = importlib.util.spec_from_loader("hivemux_mod", loader)
     m = importlib.util.module_from_spec(spec)
@@ -35,6 +37,30 @@ class ModBusy(unittest.TestCase):
                 mock.patch.object(t, "send") as typed:
             self.assertFalse(t.type_in("%9", "[m1] hi"))
             typed.assert_not_called()
+
+
+class StaleCaller(unittest.TestCase):
+    """A shell that outlived its tmux server must not send or type to a pane id: after a restart it is another team's"""
+    def test_stale_shell_is_refused_and_type_in_does_not_type(self):
+        import subprocess, sys
+        sys.path.insert(0, BIN)
+        import hivemux_type as t
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "tmux")
+            open(fake, "w").write("#!/bin/sh\necho 222\n")
+            os.chmod(fake, 0o755)
+            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], TMUX="/x,111,0", XDG_DATA_HOME=d)
+            r = subprocess.run([sys.executable, os.path.join(BIN, "hivemux-mod"), "send", "%9", "hi"], env=env,
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3)
+            self.assertIn("not sent", r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(d, "hivemux")))
+            with mock.patch.dict(os.environ, {"TMUX": "/x,111,0"}), \
+                    mock.patch.object(t.hivemux_ident, "_TMUX", fake), mock.patch.object(t, "mark_typed") as mk, \
+                    mock.patch.object(t, "send") as typed:
+                self.assertFalse(t.type_in("%9", "hi"))
+                typed.assert_not_called()
+                mk.assert_not_called()
 
 
 class RestartBox(unittest.TestCase):

@@ -1,5 +1,6 @@
 """Answers tab data: an answer keeps its line breaks (lists, code), past answers come in full and can be reopened,
 and the office counts answers apart from My turn."""
+import unittest.mock
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
@@ -25,7 +26,9 @@ class Answers(unittest.TestCase):
         T.panes = lambda s: [{"role": "dev", "pane": "%2", "cmd": "claude"}]
         T.prompt_free = lambda p: True
         T.type_in = lambda p, m: self.typed.append((p, m))
-        os.environ.update(TMUX_PANE="%2", TMUX="/x,1,0")
+        patcher = unittest.mock.patch.dict(os.environ, {"TMUX_PANE": "%2", "TMUX": "/x,1,0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def say(self, fn, *a):
         with redirect_stdout(io.StringIO()):

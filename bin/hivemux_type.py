@@ -13,6 +13,7 @@ type_in 을 거친다. 그래서 하나하나 hivemux 것으로 적히고 (mark_
 프롬프트가 보내지지 않은 채 남았다.
 """
 import hashlib, os, re, shutil, subprocess, time
+import hivemux_ident
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -147,12 +148,16 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
     보낸다), 잠깐 쉬고 Enter (한꺼번에 들어온 긴 글은 붙여넣기로 받고, 바로 뒤 Enter 는 줄바꿈이다), 글이 그대로면 한 번
     더. attach: 붙일 @파일 언급이 있다. mod 의 프롬프트는 붙이지 않으니 늘 쳐 넣는다 (hivemux 는 그것을 /clear 직후 빈
     입력창에 보낸다)"""
+    if hivemux_ident.stale_context():
+        return False                    # this process outlived its tmux server: the pane id may be another team's now / 낡은 서버의 칸 번호는 치지 않는다
     mark_typed(pane, text)
     if not attach:
         rc = subprocess.run([os.path.join(HERE, "hivemux-mod"), "send", pane, text],
                             stdin=subprocess.DEVNULL, capture_output=True).returncode
         if rc == 0:
             return True
+        if rc == 3:
+            return False
         if rc == 2:     # waits in the mod's file; typing it too would send it twice / 파일에서 기다린다, 치면 두 번 간다
             return False
     st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()

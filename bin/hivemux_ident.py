@@ -6,6 +6,21 @@ import hashlib, os, shutil, subprocess
 _TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 
 
+def stale_context(tmux=None):
+    """True when this process runs under a tmux server that is no longer the live one (its TMUX names another server pid):
+    every pane id it holds or was given may now be another pane's, so it must not type or send to one. No TMUX at all
+    (cron, a plain shell) is not stale / 이 프로세스가 이미 없어진 tmux 서버 밑에서 돈다: 가진 칸 번호는 다른 칸의 것일 수 있다"""
+    parts = os.environ.get("TMUX", "").split(",")
+    if len(parts) < 2:
+        return False
+    try:
+        out = tmux("display", "-p", "#{pid}") if tmux else subprocess.run(
+            [_TMUX, "display", "-p", "#{pid}"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return parts[1] != out.strip()
+
+
 def my_pane(tmux=None):
     """The caller's own pane id, "" when it has none or the id is stale. The ONE place bin/ reads TMUX_PANE (a lint test
     checks); `tmux` is the caller's own runner (tests fake it): after a tmux restart an inherited %N is another pane. TMUX field 2 (server pid) must be the live server's /

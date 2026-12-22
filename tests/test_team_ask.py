@@ -1,4 +1,5 @@
 """`hivemux team ask` writes a question the one way the Board reads it, so roles do not each invent a form."""
+import unittest.mock
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
@@ -27,7 +28,9 @@ class Ask(unittest.TestCase):
         return open(os.path.join(self.d, ".hivemux", "questions.md"), encoding="utf-8").read()
 
     def test_choices_and_links_in_the_form_the_board_reads(self):
-        os.environ.update(TMUX_PANE="%1", TMUX="/x,1,0")
+        patcher = unittest.mock.patch.dict(os.environ, {"TMUX_PANE": "%1", "TMUX": "/x,1,0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         txt = self.run_ask("지금 올릴까요?", "--option", "올림 — 바로", "--option", "보류 — 나중에", "--recommend", "a", "--link", "시안|/a/b.html")
         self.assertIn("## 기획 · ", txt)
         self.assertIn("(waiting for an answer)", txt)

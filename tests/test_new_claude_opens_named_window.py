@@ -43,6 +43,7 @@ class NewClaudeTest(unittest.TestCase):
         os.mkdir(hm)
         shutil.copy(os.path.join(BIN, "hivemux-new-claude"), hm)
         shutil.copy(os.path.join(BIN, "hivemux_type.py"), hm)     # keys go in through it
+        shutil.copy(os.path.join(BIN, "hivemux_ident.py"), hm)    # which it imports
         put(os.path.join(hm, "hivemux-modal"), FAKE_MODAL)
         tb = os.path.join(d, "fakebin")
         os.mkdir(tb)

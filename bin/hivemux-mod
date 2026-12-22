@@ -14,6 +14,7 @@ mod 가 <data>/mod/<pane>.do 를 매초 읽고 Claude 가 한가할 때 실행�
 대답으로 들어가지 않는다. 그렇게 보낸 프롬프트의 @파일 언급은 붙지 않는다.
 """
 import json, os, subprocess, sys, time
+import hivemux_ident
 
 TMUX = "tmux"
 
@@ -97,6 +98,10 @@ def send(pane, text):
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "send":
+        if hivemux_ident.stale_context():
+            # started under an earlier tmux server: the pane id given may be another team's now. Exit 3 = refused, never type it
+            sys.stderr.write("hivemux-mod: this shell belongs to an earlier tmux server, so pane %s may be another pane now: not sent\n" % sys.argv[2])
+            sys.exit(3)
         r = send("%" + sys.argv[2].lstrip("%"), sys.argv[3])
         sys.exit(2 if r is None else 0 if r else 1)
     sys.exit(__doc__)
