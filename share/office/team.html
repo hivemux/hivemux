@@ -809,7 +809,7 @@ const TONE = { researcher: ['#dff3f2', '#0b6f71'], planner: ['#fbefd2', '#8a5600
   qa: ['#dcf2e7', '#146f48'], marketer: ['#fbe4dc', '#a63f26'], writer: ['#e8eef6', '#34507a'], custom: ['#ebe7de', '#3a4252'] };
 function icon(id, size = 32) {
   const k = ICON[id] ? id : 'custom', [bg, fg] = TONE[k];
-  return `<span class="icon" style="width:${size}px;height:${size}px;background:${bg};color:${fg}" aria-hidden="true"><svg width="${Math.round(size * .56)}" height="${Math.round(size * .56)}" viewBox="0 0 24 24">${ICON[k]}</svg></span>`;
+  return `<span class="icon" style="width:${size}px;height:${size}px;background:${esc(bg)};color:${esc(fg)}" aria-hidden="true"><svg width="${Math.round(size * .56)}" height="${Math.round(size * .56)}" viewBox="0 0 24 24">${ICON[k]}</svg></span>`;
 }
 const ARROW = '<svg class="arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const MODELS = ['fable', 'opus', 'sonnet', 'haiku'], EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -845,7 +845,7 @@ function ago(at) {
   return tr(`${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`, `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`);
 }
 const since = r => r.running && r.since && (r.state === 'run' || r.state === 'wait') ? ` <time data-since="${esc(r.since)}">${ago(r.since)}</time>` : '';
-const stateTag = r => { const k = kOf(r); return `<span class="st ${k}">${tr(...STATE[k])}${since(r)}</span>`; };
+const stateTag = r => { const k = kOf(r); return `<span class="st ${esc(k)}">${tr(...STATE[k])}${since(r)}</span>`; };
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => { el.textContent = ago(+el.dataset.since); }), 1000);
 // the context against the diet line: how full, and whether it is near or past / 다이어트 기준에 대한 컨텍스트: 얼마나 찼나, 가깝거나 넘었나
 const fill = r => { const at = r.diet.at * 1000, f = r.ctx / Math.max(1, at); return { pct: Math.min(100, f * 100), cls: r.diet.how === 'off' || !r.ctx ? '' : f >= 1 ? 'over' : f >= .8 ? 'near' : '' }; };
@@ -1134,7 +1134,7 @@ function aiDraw() {
     : `<div class="aimsg bot">${tr('프로젝트의 README 와 파일 구성, 현재 팀을 바탕으로 팀 구성에 관한 질문에 답합니다. 구성 변경을 제안하면 바뀌는 내용을 확인한 뒤 바로 적용할 수 있습니다.', "Questions about the team are answered from the project's README and files and the team as it stands. A proposed change can be reviewed and applied right away.")}</div>`;
   $('#ailog').innerHTML = intro + AI.msgs.map((m, i) => m.role === 'user' ? `<div class="aimsg user">${esc(m.text)}</div>`
     : `<div class="aimsg bot">${aiText(m.text)}</div>${m.newrole ? aiRole(m, i) : ''}${m.plan ? `<div class="aiplan"><b>${tr('제안된 구성', 'Proposed team')}</b>
-      ${aiDiff(m.plan).map(([k, l, t]) => `<div class="ch ${k}"><i>${l}</i><span>${t}</span></div>`).join('') || `<span class="muted">${tr('현재 구성과 같습니다', 'Same as the current team')}</span>`}
+      ${aiDiff(m.plan).map(([k, l, t]) => `<div class="ch ${esc(k)}"><i>${l}</i><span>${t}</span></div>`).join('') || `<span class="muted">${tr('현재 구성과 같습니다', 'Same as the current team')}</span>`}
       <button class="btn primary small" type="button" data-aiapply="${i}" ${m.applied ? 'disabled' : ''}>${m.applied ? tr('적용했습니다', 'Applied') : tr('이 구성 적용', 'Apply this team')}</button></div>` : ''}`).join('')
     + (AI.busy ? `<div class="aimsg bot"><span class="aidots"><i></i><i></i><i></i></span> <span class="muted">${tr('검토 중입니다 (15~40초)', 'Reviewing (15 to 40 seconds)')}</span></div>` : '');
   const chips = one ? [tr('지금 팀에 빠진 역할이 있습니까?', 'Is a role missing from this team?'), tr('코드 리뷰를 맡을 역할을 만들어 주십시오', 'Please make a role for code review'), tr('문서와 안내를 맡을 역할을 만들어 주십시오', 'Please make a role for docs and guides')]
@@ -1254,7 +1254,7 @@ function plan() {
 }
 function drawWizard() {
   const w = S.wiz, titles = [tr('무엇을 만드십니까?', 'What are you building?'), tr('현재 준비된 것은 무엇입니까?', 'What do you already have?'), tr('가장 중요한 것은 무엇입니까?', 'What matters most?'), tr('추천 팀 구성', 'Recommended team')];
-  const choice = (key, v, label, desc, on, extra = '') => `<button class="choice" type="button" data-k="${key}" data-v="${v}" aria-pressed="${on}">${extra}<b>${label}</b><span>${desc}</span></button>`;
+  const choice = (key, v, label, desc, on, extra = '') => `<button class="choice" type="button" data-k="${esc(key)}" data-v="${esc(v)}" aria-pressed="${on}">${extra}<b>${label}</b><span>${desc}</span></button>`;
   let body = '';
   if (w.step === 0) body = `<div class="grid">${[['webapp', tr('웹 서비스', 'Web service'), tr('브라우저에서 사용하는 서비스. 화면, API, 출시까지', 'A browser-based service: screens, API and launch')],
     ['app', tr('모바일 앱', 'Mobile app'), tr('iOS·Android 앱', 'An iOS or Android app')], ['both', tr('웹 + 앱', 'Web + app'), tr('같은 서비스를 웹과 앱으로', 'One service on the web and in apps')],
@@ -1269,7 +1269,7 @@ function drawWizard() {
     .map(([v, a, n, b]) => choice('prio', v, a, b, w.prio === v, `<span class="coins" role="img" aria-label="${tr(`사용량 ${n}/4`, `usage ${n}/4`)}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`)).join('')}</div>`;
   if (w.step === 3) {
     const p = plan(), names = Object.fromEntries((D.templates.find(t => t.id === 'web-app') || { roles: [] }).roles.map(r => [r.id, r.name]));
-    body = `<div class="tchips"><span>${tr(`역할 ${p.roles.length}`, `${p.roles.length} roles`)}</span><span>${modelsLine(p.roles)}</span><span>${tr('다이어트', 'Diet')} ${p.diet}K</span></div>
+    body = `<div class="tchips"><span>${tr(`역할 ${p.roles.length}`, `${p.roles.length} roles`)}</span><span>${modelsLine(p.roles)}</span><span>${tr('다이어트', 'Diet')} ${esc(p.diet)}K</span></div>
       <div class="result">${p.roles.map(r => `<div>${icon(r.id, 40)}<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="row" style="gap:8px"><b>${esc(r.name || names[r.id] || r.id)}</b><code>${word(LEVELS, r.level)} · ${esc(spell(r))}</code>${r.lead ? `<span class="tag honey">${tr('리드', 'lead')}</span>` : ''}${r.readonly ? `<span class="tag">${tr('읽기 전용', 'read-only')}</span>` : ''}${r.worktree ? `<span class="tag">${tr('워크트리', 'worktree')}</span>` : ''}</span><span class="sub" style="font-size:13px">${esc(r.why)}</span></div></div>`).join('')}</div>`;
   }
   $('#wiz').innerHTML = `
@@ -1333,7 +1333,7 @@ S.pf = '';
 function progNums(t) {
   const n = { run: 0, wait: 0, idle: 0, off: 0 }; t.roles.forEach(r => n[PGROUP[kOf(r)]]++);
   const td = t.today || { honey: 0, done: {}, doneTotal: 0 }, qaDone = t.roles.filter(r => r.id === 'qa' || r.kind === 'qa').reduce((a, r) => a + (td.done[r.id] || 0), 0);
-  const tile = (k, big, ko, en, sub, filter) => `<${filter ? 'button type="button" data-act="pfilter" data-k="' + k + '" aria-pressed="' + (S.pf === k) + '"' : 'div'} class="num tile ${k}"><span>${tr(ko, en)}</span><b>${big}</b><em>${sub}</em></${filter ? 'button' : 'div'}>`;
+  const tile = (k, big, ko, en, sub, filter) => `<${filter ? 'button type="button" data-act="pfilter" data-k="' + esc(k) + '" aria-pressed="' + (S.pf === k) + '"' : 'div'} class="num tile ${esc(k)}"><span>${tr(ko, en)}</span><b>${big}</b><em>${sub}</em></${filter ? 'button' : 'div'}>`;
   return tile('run', n.run, '일하는 중', 'Working', tr(`기다림 ${n.wait} · 꺼짐 ${n.off}`, `Waiting ${n.wait} · Off ${n.off}`), true)
     + tile('idle', n.idle, '쉬는 중', 'Resting', tr('다음 일을 기다립니다', 'Ready for the next task'), true)
     + tile('done', td.doneTotal, '오늘 끝낸 일', 'Finished today', tr(`QA 검증 ${qaDone}건`, `QA checks ${qaDone}`))
@@ -1354,13 +1354,13 @@ function progRoles(t) {
   const body = rows.map(r => {
     const k = kOf(r), f = fill(r), line = r.diet.how === 'off' ? tr('다이어트 끔', 'diet off') : `${esc(r.diet.at)}K`;
     const diet = [r.dieting && DIETING[r.dieting] ? tr(...DIETING[r.dieting]) : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
-    return `<tr class="${k}" tabindex="0" data-act="open" data-id="${esc(r.id)}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
-      <td><span class="dot ${k}"></span></td>
+    return `<tr class="${esc(k)}" tabindex="0" data-act="open" data-id="${esc(r.id)}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
+      <td><span class="dot ${esc(k)}"></span></td>
       <td><b>${esc(r.name)}</b>${r.lead ? ` <span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}</td>
       <td class="doing small">${esc(doingOf(t, r))}</td>
       <td>${stateTag(r)}</td>
-      <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${esc(r.diet.at)}K`, `Context ${K(r.ctx)} of ${esc(r.diet.at)}K`)}"><i class="${f.cls || k}" style="width:${f.pct.toFixed(1)}%"></i></span>
-        <span class="ctxline ${f.cls}">${r.ctx ? `${K(r.ctx)} / ${line}` : line}</span></td>
+      <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${esc(r.diet.at)}K`, `Context ${K(r.ctx)} of ${esc(r.diet.at)}K`)}"><i class="${esc(f.cls || k)}" style="width:${esc(f.pct.toFixed(1))}%"></i></span>
+        <span class="ctxline ${esc(f.cls)}">${r.ctx ? `${K(r.ctx)} / ${line}` : line}</span></td>
       <td class="muted small">${esc(diet)}<span class="racts">${r.pane ? `<button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창으로 가기', 'Go to window')}</button>` : ''}${r.running && !r.dieting && r.diet.how !== 'off' ? `<button class="btn small" type="button" data-act="dietnow" data-id="${esc(r.id)}">${tr('지금 다이어트', 'Diet now')}</button>` : ''}</span></td></tr>`;
   }).join('');
   return `<table class="rtbl"><thead><tr><th scope="col"></th><th scope="col">${tr('역할', 'Role')}</th><th scope="col">${tr('지금 하는 일', 'Doing now')}</th><th scope="col">${tr('상태', 'State')}</th><th scope="col">${tr('컨텍스트', 'Context')}</th><th scope="col">${tr('다이어트', 'Diet')}</th></tr></thead><tbody>${body}</tbody></table>`;
@@ -1431,7 +1431,7 @@ function progFlow(t) {
     <li class="${step === 2 ? 'now' : ''}"><b>2</b><div><b>${lead ? tr(`리드(${esc(lead.name)})에게 목표 전달`, `Give the lead (${esc(lead.name)}) a goal`) : tr('리드에게 목표 전달', 'Give the lead a goal')}</b><span>${tr('리드가 계획을 세우고 업무를 나누어 팀원에게 배분합니다. 다른 역할에게 따로 지시할 필요는 없으며, 필요하면 각 역할의 창에 직접 지시할 수도 있습니다.', 'The lead plans the work and assigns it; there is no need to instruct each role separately. You may still address any role in its window.')}</span></div></li>
     <li><b>3</b><div><b>${tr('진행 확인', 'Monitoring')}</b><span>${tr('업무가 전달되면 이 목록과 사이드바의 ✉ 줄에 기록되고, 벌 사무실에 편지가 날아갑니다. 역할이 질문하면 내 차례 탭에 표시됩니다. 대화가 커지면 자동으로 다이어트합니다.', 'Hand-offs are listed here and as a ✉ line in the sidebar, and a letter flies in the bee office. A role with a question shows on the My turn tab. Large conversations are reduced automatically.')}</span></div></li></ol>`;
   return `<h2 class="sec">${tr('오가는 일', 'Hand-offs')}<em>${tr('지금 일이 있는 곳', 'Where the work is now')}</em></h2><div class="card flowcard">
-    ${roles.length ? `<ol class="steps" style="--n:${Math.min(roles.length, 8)}">${roles.map(r => `<li class="${kOf(r)}" title="${esc(r.name)} · ${tr(...STATE[kOf(r)])}">${esc(r.name)}${mark(r)}<span class="sr"> · ${tr(...STATE[kOf(r)])}</span></li>`).join('')}</ol>` : ''}
+    ${roles.length ? `<ol class="steps" style="--n:${Math.min(roles.length, 8)}">${roles.map(r => `<li class="${esc(kOf(r))}" title="${esc(r.name)} · ${tr(...STATE[kOf(r)])}">${esc(r.name)}${mark(r)}<span class="sr"> · ${tr(...STATE[kOf(r)])}</span></li>`).join('')}</ol>` : ''}
     ${hand.length ? `<ol class="handoffs" aria-label="${tr('최근 업무 전달', 'Recent hand-offs')}">${hand.slice(0, 6).map(li).join('')}</ol>
       ${hand.length > 6 ? `<details class="more"><summary>${tr(`이전 업무 전달 ${hand.length - 6}건`, `${hand.length - 6} earlier hand-offs`)}</summary><ol class="handoffs">${hand.slice(6).map(li).join('')}</ol></details>` : ''}` : guide}</div>`;
 }
@@ -1463,7 +1463,7 @@ function progWatch(t) {
       : tr(`${new Date(w.until * 1000).getMonth() + 1}/${new Date(w.until * 1000).getDate()}까지`, `until ${new Date(w.until * 1000).getMonth() + 1}/${new Date(w.until * 1000).getDate()}`);
     const what = [w.mark ? tr(`바뀌면 확인 · ${sched}`, `checks on change · ${sched}`) : sched, end].join(' · ');
     return `<li class="${w.on ? '' : 'off'}"><div class="wh"><b>${esc(w.name)}</b><span class="muted">${esc(r ? r.name : w.role)}</span>
-        ${how ? `<span class="wst ${how[2]}">${tr(how[0], how[1])}</span>` : `<span class="wst">${tr('아직 안 돌았음', 'Not run yet')}</span>`}
+        ${how ? `<span class="wst ${esc(how[2])}">${tr(how[0], how[1])}</span>` : `<span class="wst">${tr('아직 안 돌았음', 'Not run yet')}</span>`}
         ${w.on ? `<button class="btn small ghost" type="button" data-act="wstop" data-name="${esc(w.name)}">${tr('멈추기', 'Stop')}</button>` : ''}</div>
       <div class="wl">${esc(what)}${w.checked ? ` · ${tr('마지막 확인', 'last checked')} ${when(w.checked)}` : ''}</div>
       ${w.line ? `<div class="wl"><code title="${esc(w.result)}">${esc(w.line)}</code></div>` : ''}</li>`;
@@ -1734,17 +1734,17 @@ function sendRow(t, x) {
   if (x.kind !== 'q') return '';
   if (x.gone) return `<span class="sst s-done">${tr('닫힘 · 지난 질문에서', 'Closed · see past')}</span>`;
   const s = sendOf(x.q);
-  if (s) return `<span class="sst s-${s.st}">${esc(sendLine(t, x.q, s))}${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}</span>`;
+  if (s) return `<span class="sst s-${esc(s.st)}">${esc(sendLine(t, x.q, s))}${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}</span>`;
   const rl = qRefLine(t, x.q);
-  if (rl && !draftOn(x.q)) return `<span class="sst s-${rl.c}">${esc(rl.t)}</span>`;
+  if (rl && !draftOn(x.q)) return `<span class="sst s-${esc(rl.c)}">${esc(rl.t)}</span>`;
   return `<span class="sst${draftOn(x.q) ? ' s-draft' : ''}">${draftOn(x.q) ? tr('✎ 작성 중', '✎ Writing') : ''}</span>`;
 }
 function qDetail(t, x) {
   const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s) || !!x.gone, id = qDom(k);
   const rl = x.gone ? null : qRefLine(t, q), gp = x.gone ? S.pastOf(t, q) : null;
   const refBlock = x.gone ? `<div class="sstate s-done" role="status"><b>${gp && gp.withdrawn ? tr('거두었습니다', 'Withdrawn') : tr('이 질문은 닫혔습니다', 'This question is closed')}</b>${gp && gp.withdrawn ? ` · ${esc(gp.withdrawn)}` : ''}<span class="muted small"> ${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>${(S.drafts[k] || '').trim() ? `<div class="sprev">${esc(S.drafts[k])}</div>` : ''}</div>`
-    : (rl ? `<div class="sstate s-${rl.c}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && ((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
-  const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
+    : (rl ? `<div class="sstate s-${esc(rl.c)}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && ((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
+  const sent = s && s.st !== 'failed' ? `<div class="sstate s-${esc(s.st)}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
       <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r ? ` <button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? ` <button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
   return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${esc(x.pos)}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
@@ -1754,7 +1754,7 @@ function qDetail(t, x) {
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
     ${sent}
-    ${lock ? '' : `<div class="ans"><label class="sr" for="${id}">${tr('의견', 'Your words')}</label><textarea id="${id}" data-q="${esc(k)}" rows="2" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[k] || '')}</textarea></div>`}
+    ${lock ? '' : `<div class="ans"><label class="sr" for="${esc(id)}">${tr('의견', 'Your words')}</label><textarea id="${esc(id)}" data-q="${esc(k)}" rows="2" placeholder="${pq.opts.length ? tr('의견을 덧붙이십시오 (선택, ⌘Enter 로 보내기)', 'Add your words (optional, ⌘Enter sends)') : tr('답을 적으십시오 (⌘Enter 로 보내기)', 'Type your answer (⌘Enter sends)')}">${esc(S.drafts[k] || '')}</textarea></div>`}
     <div class="iacts">${x.gone ? '' : !s || s.st === 'failed' ? `<button class="btn primary" type="button" data-act="qsend" data-q="${esc(k)}">${s ? tr('다시 보내기', 'Send again') : tr('보내기', 'Send')} <kbd>⌘↵</kbd></button>`
         : s.st === 'ready' ? `<button class="btn primary" type="button" data-act="qundo" data-q="${esc(k)}">${tr('되돌리기', 'Undo')}</button>` : ''}
       ${s && s.st !== 'ready' && s.st !== 'failed' ? `<button class="btn${s.st === 'done' ? ' primary' : ''}" type="button" data-act="qnext">${tr('다음 질문', 'Next question')} <kbd>⌥↓</kbd></button>` : ''}<span style="flex:1"></span>
@@ -1780,7 +1780,7 @@ function turnAll() {
   const ps = D.projects.filter(p => p.turn > 0).sort((a, b) => b.turn - a.turn);
   put('#t-filter', '');
   put('#t-scope', scopeSeg());
-  put('#t-list', ps.length ? ps.map(p => `<button type="button" class="li" role="option" data-act="pgo" data-name="${esc(p.name)}" data-ssh="${esc(p.ssh || '')}"><span class="chip sm c-wait">${p.turn}</span><span class="lt"><b>${esc(p.name)}</b><span class="muted small">${p.mac ? esc(p.mac) : tr('이 Mac', 'This Mac')}</span></span></button>`).join('')
+  put('#t-list', ps.length ? ps.map(p => `<button type="button" class="li" role="option" data-act="pgo" data-name="${esc(p.name)}" data-ssh="${esc(p.ssh || '')}"><span class="chip sm c-wait">${esc(p.turn)}</span><span class="lt"><b>${esc(p.name)}</b><span class="muted small">${p.mac ? esc(p.mac) : tr('이 Mac', 'This Mac')}</span></span></button>`).join('')
     : `<div class="bempty muted">${tr('어느 프로젝트에도 기다리는 것이 없습니다.', 'Nothing is waiting in any project.')}</div>`);
   put('#t-detail', `<div class="card item quiet"><p>${tr('프로젝트를 누르면 그 프로젝트의 내 차례로 갑니다.', "Pick a project to open its My turn.")}</p></div>`);
   S.bqKey = null;
@@ -1815,10 +1815,10 @@ function turnLive(t) {
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
   if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
   if (scope === 'all') return turnAll();
-  put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${k}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
+  put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${esc(k)}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
   put('#t-scope', scopeSeg());
   put('#t-list', its.length ? its.map((x, i) => { const c = TCHIP[x.kind];
-    return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}${x.ghost ? ' ghost' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="tdot ${c[0]}"></span><span class="chip sm c-${c[0]}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span>${sendRow(t, x)}</span><span class="tn">${i + 1}</span></button>`; }).join('')
+    return `<button type="button" class="li${x.id === S.tsel ? ' on' : ''}${x.ghost ? ' ghost' : ''}" role="option" aria-selected="${x.id === S.tsel}" data-act="tsel" data-id="${esc(x.id)}"><span class="tdot ${esc(c[0])}"></span><span class="chip sm c-${esc(c[0])}">${tr(c[1], c[2])}</span><span class="lt"><b>${esc(x.title)}</b><span class="muted small">${esc(x.who)}${x.at ? ' · ' + when(x.at) : ''}</span>${sendRow(t, x)}</span><span class="tn">${i + 1}</span></button>`; }).join('')
     : `<div class="bempty muted">${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</div>`);
   // the detail is drawn again only when the item or its content changes, so typing is not lost / 항목이나 내용이 바뀔 때만 다시 그려 입력이 사라지지 않게
   const sel = its.find(x => x.id === S.tsel); if (sel) sel.pos = (its.indexOf(sel) + 1) + ' / ' + its.length;
@@ -1905,13 +1905,13 @@ function deployCards(dep, stalls) {
     const cards = (lastDone < 0 ? rels : rels.slice(0, lastDone + 1)).slice(0, 4), hist = rels.filter(x => !cards.includes(x)).reverse();
     if (!rels.length) return `<div class="dlane"><h3>${esc(name)}</h3><div class="muted small">${tr('아직 배포 기록이 없습니다', 'No release yet')}</div></div>`;
     return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel${staleDeploy(r, state) ? ' stale' : ''}">
-      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${stl(r) ? stalled(stl(r)) : ''}${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
+      <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${esc(state[0])}">${esc(state[1])}</span>${stl(r) ? stalled(stl(r)) : ''}${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
       <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${esc(x.st)}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
       ${dpTries(sts, r)}
       ${dpContents(r)}
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
-      ${hist.length ? `<div class="dhrow"><span class="lbl">${tr('지난 기록', 'Earlier')}</span><div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${x.state[0]}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
+      ${hist.length ? `<div class="dhrow"><span class="lbl">${tr('지난 기록', 'Earlier')}</span><div class="dhist" aria-label="${tr('지난 배포', 'Earlier releases')}">${hist.map(x => `<span class="dhb ${esc(x.state[0])}" title="${esc(x.r.id + ' · ' + x.state[1])}">${esc(x.r.id.replace(/^\D+/, '') || x.r.id)}</span>`).join('')}</div>
       <div class="dlegend"><span><i style="background:var(--done)"></i>${tr('통과', 'Passed')}</span><span><i style="background:var(--alert)"></i>${tr('실패', 'Failed')}</span><span><i style="background:var(--run-solid)"></i>${tr('진행 중', 'Running')}</span><span><i style="background:var(--sleep-bar)"></i>${tr('대기', 'Waiting')}</span></div></div>` : ''}</div>`;
   }).join('');
 }
@@ -2015,7 +2015,7 @@ function ansLive(t) {
   if (!$('#a-body')) return;
   ansFetch();
   const here = (t.replies || []).length, alln = Math.max(ansAllN(), here), its = ansOpen(t), narrow = NARROW.matches;
-  const seg = (k, on, label) => `<button type="button" data-act="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+  const seg = (k, on, label) => `<button type="button" data-act="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
   put('#a-row', `<div class="segb" role="group" aria-label="${tr('보기', 'View')}">${seg('aopen', !S.apast, tr(`열린 답 ${its.length}`, `Open ${its.length}`))}${seg('apast', S.apast, tr('지난 답 보기', 'Show past answers'))}</div><span style="flex:1"></span>`
     + (!S.apast && its.length > 1 && !narrow ? `<button type="button" class="btn small" data-act="adoneall">${tr('모두 확인 완료', 'Mark all done')} <kbd>⇧E</kbd></button>` : '')
     + (narrow ? '' : `<div class="segb" role="group" aria-label="${tr('프로젝트 범위', 'Project scope')}">${seg('aone', S.ascope !== 'all', tr(`이 프로젝트 ${here}`, `This project ${here}`))}${seg('aall', S.ascope === 'all', tr(`모든 프로젝트 ${alln}`, `All projects ${alln}`))}</div>`));
@@ -2041,7 +2041,7 @@ function ansRow(a) {
     <span class="ai-h">${wait ? '' : `<span class="dot run" aria-label="${tr('안 읽음', 'Unread')}"></span>`}<span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span><span class="tm">${ansAgo(a.at)}</span></span>
     <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span>
     <span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span>
-    <span class="ai-m">${ansSend(ansKey(a)) ? `<span class="sst s-${ansSend(ansKey(a)).st}">${esc(sendLine(null, null, ansSend(ansKey(a))))}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
+    <span class="ai-m">${ansSend(ansKey(a)) ? `<span class="sst s-${esc(ansSend(ansKey(a)).st)}">${esc(sendLine(null, null, ansSend(ansKey(a))))}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
 }
 // one message: the role's as markdown (a long one cut, with "show all"), the person's in a bubble / 말 하나: 역할은 마크다운 (길면 잘림), 나는 말풍선
 function ansMsg(a, m, last, small) {
@@ -2138,7 +2138,7 @@ function boardLive(t) {
     : `<div class="card bempty">${tr('리드가 아직 상황판을 쓰지 않았습니다. 리드가 새로 시작하면 .hivemux/board.md 에 상황판을 씁니다.', 'The lead has not written its board yet. After its next fresh start it keeps one in .hivemux/board.md.')}</div>`);
   put('#b-roles', flowOf(t).map(r => {
     const n = r.notes, k = kOf(r), old = n && Date.now() / 1000 - n.at > 3 * 3600;
-    return `<div class="card${old && k !== 'run' ? ' stale' : ''}${n ? ' clk' : ''}"${n ? ` tabindex="0" role="button" data-act="note" data-id="${esc(r.id)}"` : ''}><div class="rh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}${stateTag(r)}
+    return `<div class="card${old && k !== 'run' ? ' stale' : ''}${n ? ' clk' : ''}"${n ? ` tabindex="0" role="button" data-act="note" data-id="${esc(r.id)}"` : ''}><div class="rh"><span class="dot ${esc(k)}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}${stateTag(r)}
       ${n ? `<time title="${tr('노트를 고친 시각', 'Notes changed')}">${tr(`노트 ${when(n.at)}`, `Notes ${when(n.at)}`)}</time>` : ''}</div>
       ${n ? `<div class="rnl"><b>${tr('지금', 'Now')}</b> ${esc(firstLine(n.now)) || '—'}</div><div class="rnl"><b>${tr('다음', 'Next')}</b> ${esc(firstLine(n.next)) || '—'}</div>`
         : `<p class="muted small">${tr('노트가 아직 없습니다.', 'No notes yet.')}</p>`}</div>`;
@@ -2250,19 +2250,19 @@ function renderSetup(m) {
   m.innerHTML = `
     <section class="card teambar" aria-label="${tr('팀 설정', 'Team settings')}">
         ${MODES() ? `<div class="moderow"><b>${tr('팀 운영 방식', 'Team mode')}</b>
-          <div class="seg" role="group" aria-label="${tr('팀 운영 방식', 'Team mode')}">${MODE_NAMES.map(([k, ko, en]) => `<button type="button" data-act="mode" data-mode="${k}" aria-pressed="${t.mode === k}">${tr(ko, en)}</button>`).join('')}<button type="button" class="custom" aria-pressed="${!t.mode}" ${t.mode ? 'disabled' : ''} title="${tr('역할마다 수준을 직접 정한 상태입니다. 위의 방식을 고르면 모든 역할이 그 방식을 따릅니다', 'Levels set role by role; picking a mode puts every role on it')}">${tr('직접 설정', 'Custom')}</button></div>
+          <div class="seg" role="group" aria-label="${tr('팀 운영 방식', 'Team mode')}">${MODE_NAMES.map(([k, ko, en]) => `<button type="button" data-act="mode" data-mode="${esc(k)}" aria-pressed="${t.mode === k}">${tr(ko, en)}</button>`).join('')}<button type="button" class="custom" aria-pressed="${!t.mode}" ${t.mode ? 'disabled' : ''} title="${tr('역할마다 수준을 직접 정한 상태입니다. 위의 방식을 고르면 모든 역할이 그 방식을 따릅니다', 'Levels set role by role; picking a mode puts every role on it')}">${tr('직접 설정', 'Custom')}</button></div>
           <span>${tr(`사용량 균형의 ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}배`, `Usage ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}× balanced`)}</span></div>` : ''}
         <div class="moderow"><b>${tr('완료 알림', 'Done notifications')}</b>
-          <div class="seg" role="group" aria-label="${tr('완료 알림', 'Done notifications')}">${[['lead', '리드만', 'Lead only'], ['all', '모든 역할', 'Every role']].map(([k, ko, en]) => `<button type="button" data-act="notify" data-v="${k}" aria-pressed="${(t.notify || 'lead') === k}" title="${tr('입력이 필요할 때는 모든 역할이 알립니다', 'Every role still tells you when it needs input')}">${tr(ko, en)}</button>`).join('')}</div></div>
+          <div class="seg" role="group" aria-label="${tr('완료 알림', 'Done notifications')}">${[['lead', '리드만', 'Lead only'], ['all', '모든 역할', 'Every role']].map(([k, ko, en]) => `<button type="button" data-act="notify" data-v="${esc(k)}" aria-pressed="${(t.notify || 'lead') === k}" title="${tr('입력이 필요할 때는 모든 역할이 알립니다', 'Every role still tells you when it needs input')}">${tr(ko, en)}</button>`).join('')}</div></div>
         ${t.pages ? `<div class="moderow"><b>${tr('보여 줄 문서', 'Docs to show')}</b>
-          <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${k}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
+          <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${esc(k)}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
     <section aria-labelledby="h-org"><h2 class="sec" id="h-org">${tr('역할', 'Roles')}<em>${tr('끌어서 순서 바꾸기 · 사이드바와 리포트에 이 순서로 보입니다', 'Drag to reorder · the sidebar and the report list them so')}</em></h2>
       <div class="orgwrap sdgrid${S.sel ? '' : ' closed'}"><div class="orgl">
       <div class="strip" id="s-chart">${orgChart(t)}</div>
       ${S.adding ? `<form class="card addform" id="addform" style="padding:14px 16px">
           <div><input class="text name" id="addname" style="min-height:44px;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--panel);min-width:0" placeholder="${tr('새 역할 이름', 'New role name')}" aria-label="${tr('새 역할 이름', 'New role name')}">
-            <label class="addsess" title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}"><span class="pre">${esc(S.project)}-</span><input id="addid" placeholder="${nextId(t)}" autocomplete="off" spellcheck="false" aria-label="${tr('세션 이름', 'Session name')}"></label></div>
+            <label class="addsess" title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}"><span class="pre">${esc(S.project)}-</span><input id="addid" placeholder="${esc(nextId(t))}" autocomplete="off" spellcheck="false" aria-label="${tr('세션 이름', 'Session name')}"></label></div>
           <div><span class="hint" id="addhint">${tr('세션 이름: 다른 역할이 이 이름으로 메시지를 보냅니다', 'Session name: other roles message it by this name')}</span><button class="btn" type="button" data-act="airole" title="${tr('맡길 일을 말하면 설정과 지시문을 함께 정합니다', 'Say what it should do; its settings and prompt are settled with you')}">${tr('AI 와 함께 만들기', 'Make it with AI')}</button><button class="btn" type="button" data-act="addcancel">${tr('취소', 'Cancel')}</button><button class="btn primary">${tr('추가', 'Add')}</button></div>
         </form>` : ''}
     <div class="setfoot">
@@ -2289,10 +2289,10 @@ function orgChart(t) {
   const flow = flowOf(t), lead = t.roles.find(r => r.lead), kids = flow.filter(r => r !== lead);
   const node = r => { const k = kOf(r), lv = LVN[r.level];
     const ml = [r.model, r.effort, advTag(r), r.worktree ? tr('워크트리', 'worktree') : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
-    return `<button type="button" class="node${r.lead ? ' lead' : ''} k-${k}" data-act="node" data-id="${esc(r.id)}" draggable="true" aria-pressed="${r.id === S.sel}">
-      <span class="nh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}<span class="sr">${tr(...STATE[k])}</span></span>
+    return `<button type="button" class="node${r.lead ? ' lead' : ''} k-${esc(k)}" data-act="node" data-id="${esc(r.id)}" draggable="true" aria-pressed="${r.id === S.sel}">
+      <span class="nh"><span class="dot ${esc(k)}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}<span class="sr">${tr(...STATE[k])}</span></span>
       <span class="mono ml" title="${esc(ml)}">${esc(ml)}</span>
-      <span class="lvrow"><span class="lv" role="img" aria-label="${tr('수준', 'Level')} ${r.level ? word(LEVELS, r.level) : tr('직접 설정', 'custom')}">${[1, 2, 3, 4].map(i => `<i class="${lv && i <= lv ? 'on' : ''}"></i>`).join('')}</span>${r.level ? '' : `<span class="lvw">${tr('직접 설정', 'Custom')}</span>`}</span>
+      <span class="lvrow"><span class="lv" role="img" aria-label="${tr('수준', 'Level')} ${esc(r.level ? word(LEVELS, r.level) : tr('직접 설정', 'custom'))}">${[1, 2, 3, 4].map(i => `<i class="${lv && i <= lv ? 'on' : ''}"></i>`).join('')}</span>${r.level ? '' : `<span class="lvw">${tr('직접 설정', 'Custom')}</span>`}</span>
     </button>`; };
   return `${lead ? node(lead) : ''}${lead && kids.length ? '<span class="sep" aria-hidden="true"></span>' : ''}${kids.map(node).join('')}
     ${S.adding ? '' : `<button type="button" class="node add" data-act="addopen">＋ ${tr('역할 추가', 'Add a role')}</button>`}`;
@@ -2348,17 +2348,17 @@ function drawDetail() {
   const k = kOf(r);
   // three parts, one shown at a time by the tabs under the head (TA4): how it works, its model, its prompt / 세 부분, 머리 밑 탭으로 하나씩: 일하는 방식, 모델, 지시문
   box.dataset.tab = S.dtab;
-  box.innerHTML = `<div class="shh"><span class="dot ${k}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span><span class="saved" id="saved" aria-live="polite"></span>
+  box.innerHTML = `<div class="shh"><span class="dot ${esc(k)}" id="rdot"></span><input class="rname" id="fname" value="${esc(r.name)}" maxlength="40" aria-label="${tr('역할 이름', 'Role name')}"><span id="rstate">${stateTag(r)}</span><span class="saved" id="saved" aria-live="polite"></span>
       ${r.pane ? `<button class="btn small" type="button" id="rgo">${tr('창으로 이동', 'Go to window')}</button>` : ''}
       ${r.running ? `<button class="btn small" type="button" id="rstop">${tr('끄기', 'Stop')}</button>` : `<button class="btn small primary" type="button" id="rstart">▶ ${tr('시작', 'Start')}</button>`}<button class="btn small sq" type="button" data-act="dclose" aria-label="${tr('서랍 닫기', 'Close the drawer')}">✕</button></div>
-  <nav class="seg dtabs" role="tablist" aria-label="${tr('역할 설정', 'Role settings')}">${[['basic', '기본', 'Basics'], ['model', '모델', 'Model'], ['prompt', '지시문', 'Prompt']].map(([k, ko, en]) => `<button type="button" role="tab" data-act="dtab" data-k="${k}" aria-selected="${S.dtab === k}" aria-pressed="${S.dtab === k}">${tr(ko, en)}</button>`).join('')}</nav>
+  <nav class="seg dtabs" role="tablist" aria-label="${tr('역할 설정', 'Role settings')}">${[['basic', '기본', 'Basics'], ['model', '모델', 'Model'], ['prompt', '지시문', 'Prompt']].map(([k, ko, en]) => `<button type="button" role="tab" data-act="dtab" data-k="${esc(k)}" aria-selected="${S.dtab === k}" aria-pressed="${S.dtab === k}">${tr(ko, en)}</button>`).join('')}</nav>
   <div data-sec="basic">
     <h3>${tr('기본', 'Basics')}</h3>
     <div class="subline"><span title="${tr('다른 역할이 이 이름으로 메시지를 보냅니다', 'Other roles send messages to this name')}">${tr('세션 이름', 'Session name')} <code>${esc(r.session)}</code></span><span class="grow"></span>
       <span class="mv">${tr(`순서 ${at + 1} / ${flow.length}`, `${at + 1} of ${flow.length}`)}<button class="btn small sq" type="button" data-act="move" data-d="-1" ${at > 0 ? '' : 'disabled'} aria-label="${tr('앞으로', 'Earlier')}">←</button><button class="btn small sq" type="button" data-act="move" data-d="1" ${at < flow.length - 1 ? '' : 'disabled'} aria-label="${tr('뒤로', 'Later')}">→</button></span></div>
     ${r.running && S.edited[r.id] ? `<div class="note">${tr('이 역할은 현재 실행 중입니다. 변경한 설정은 다시 시작할 때 적용됩니다.', 'This role is running; changes take effect when it restarts.')}</div>` : ''}
     <div class="grp"><div class="gh"><b>${tr('수준', 'Level')}</b><span>${tr(`${word(KINDS, r.kind)} 역할 기준`, `For a ${word(KINDS, r.kind).toLowerCase()} role`)}${pre ? ` · ${tr('사용량', 'usage')} ${r.level === 'normal' ? tr('보통', 'standard') : tr(`보통의 ${times(r.w || 0, pre.normal.w)}`, `${times(r.w || 0, pre.normal.w)} standard`)}` : ''}</span></div>
-      ${pre ? `<div class="seg" role="group" aria-label="${tr('수준', 'Level')}">${LEVELS.map(([lv, ko, en]) => `<button type="button" data-level="${lv}" aria-pressed="${r.level === lv}" title="${esc(spell(pre[lv]))} · ${times(pre[lv].w, pre.normal.w)}">${tr(ko, en)}</button>`).join('')}</div>` : ''}
+      ${pre ? `<div class="seg" role="group" aria-label="${tr('수준', 'Level')}">${LEVELS.map(([lv, ko, en]) => `<button type="button" data-level="${esc(lv)}" aria-pressed="${r.level === lv}" title="${esc(spell(pre[lv]))} · ${esc(times(pre[lv].w, pre.normal.w))}">${tr(ko, en)}</button>`).join('')}</div>` : ''}
       <span class="spell">${esc(spell(r))}</span>
       ${r.level ? '' : `<span class="note">${tr('직접 설정한 값을 쓰고 있습니다. 수준을 누르면 그 값으로 바뀝니다.', 'Using settings made by hand. Pick a level to use its settings.')}</span>`}</div>
     <div class="rows">      <label class="row"><input type="checkbox" data-flag="worktree" ${r.worktree ? 'checked' : ''}><span class="t">${tr('자체 워크트리에서 작업', 'Work in its own worktree')}<small>${tr('다른 역할과 같은 파일을 덮어쓰지 않도록 합니다', 'Prevents overwriting other roles\' files.')}</small></span>${r.worktree ? `<span class="r">team/${esc(r.id)}</span>` : ''}</label>
@@ -2475,7 +2475,7 @@ const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padS
 // "6h 20m" from seconds: whole minutes first, so 3590 s is 1h 0m, never 0h 60m / 초를 "6h 20m" 로: 분부터 반올림
 const hmDur = s => { const m = Math.round(s / 60); return `${Math.floor(m / 60)}h ${m % 60}m`; };
 const dur = s => { const m = Math.round(s / 60); return m < 60 ? tr(`${m}분`, `${m}m`) : tr(`${Math.floor(m / 60)}시간 ${m % 60 ? m % 60 + '분' : ''}`, `${Math.floor(m / 60)}h ${m % 60 ? m % 60 + 'm' : ''}`).trim(); };
-const sec = (id, title, em = '') => `<h2 class="sec" id="${id}">${title}${em ? `<em>${em}</em>` : ''}</h2>`;
+const sec = (id, title, em = '') => `<h2 class="sec" id="${esc(id)}">${title}${em ? `<em>${em}</em>` : ''}</h2>`;
 function renderReport(m) {
   m.className = 'rep';
   if (R && R._key === KEY() && (!S.date || R.date === S.date)) return drawReport();
@@ -2574,10 +2574,10 @@ function drawReport() {
         <div class="plot" style="height:${TOP + roles.length * LANE}px">
           ${hours.map(t => `<i class="hour" style="left:${X(t)}"></i><span class="hl" style="left:${X(t)}">${hm(t)}</span>`).join('')}
           ${roles.map((r, i) => `<i class="track" style="top:${TOP + i * LANE}px"></i>`).join('')}
-          ${roles.flatMap(r => r.segs.map((s, j) => `<button type="button" class="tseg" data-h="seg|${r.id}|${j}" aria-label="${esc(r.name)} ${hm(s.start)}–${hm(s.end)}" style="left:${X(s.start)};width:${((s.end - s.start) / span * 100).toFixed(2)}%;top:${TOP + lane[r.id] * LANE}px;${s.kind === 'run' ? 'background:var(--run)' : 'background:repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 6px);opacity:.7'}"></button>`)).join('')}
+          ${roles.flatMap(r => r.segs.map((s, j) => `<button type="button" class="tseg" data-h="seg|${esc(r.id)}|${j}" aria-label="${esc(r.name)} ${esc(hm(s.start))}–${esc(hm(s.end))}" style="left:${X(s.start)};width:${esc(((s.end - s.start) / span * 100).toFixed(2))}%;top:${TOP + lane[r.id] * LANE}px;${s.kind === 'run' ? 'background:var(--run)' : 'background:repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 6px);opacity:.7'}"></button>`)).join('')}
           ${R.handoffs.filter(h => h.from in lane && h.to in lane).map((h, j) => { const a = lane[h.from], b = lane[h.to], down = b > a, y1 = TOP + a * LANE + 15, y2 = TOP + b * LANE + 15, top = Math.min(y1, y2), hh = Math.abs(y2 - y1);
-            return `<button type="button" class="harrow" data-h="hand|${j}" aria-label="${hm(h.at)} ${esc(h.fromName)} → ${esc(h.toName)}" style="left:${X(h.at)};top:${top}px;height:${hh}px"><i></i><u style="${down ? `top:${hh - 7}px;border-top:7px solid var(--fg)` : 'top:0;border-bottom:7px solid var(--fg)'}"></u><s style="top:${down ? -4 : hh - 4}px"></s></button>`; }).join('')}
-          ${R.diets.filter(d => d.role in lane).map((d, j) => `<button type="button" class="diet" data-h="diet|${j}" aria-label="${esc(d.name)} ${tr('다이어트', 'diet')} ${hm(d.at)}" style="left:${X(d.at)};top:${TOP + lane[d.role] * LANE + 7}px"></button>`).join('')}
+            return `<button type="button" class="harrow" data-h="hand|${j}" aria-label="${esc(hm(h.at))} ${esc(h.fromName)} → ${esc(h.toName)}" style="left:${X(h.at)};top:${top}px;height:${hh}px"><i></i><u style="${down ? `top:${hh - 7}px;border-top:7px solid var(--fg)` : 'top:0;border-bottom:7px solid var(--fg)'}"></u><s style="top:${down ? -4 : hh - 4}px"></s></button>`; }).join('')}
+          ${R.diets.filter(d => d.role in lane).map((d, j) => `<button type="button" class="diet" data-h="diet|${j}" aria-label="${esc(d.name)} ${tr('다이어트', 'diet')} ${esc(hm(d.at))}" style="left:${X(d.at)};top:${TOP + lane[d.role] * LANE + 7}px"></button>`).join('')}
         </div></div></div>`}
       <div class="hover" role="status" id="hover"><b>${tr('상세 정보', 'Details')}</b><span class="sub">${tr('막대, 화살표, 원 위에 마우스를 올리거나 Tab 키로 이동하면 상세 정보가 표시됩니다', 'Hover over or Tab to a bar, arrow or circle to view details.')}</span></div>
     </div></section></div>
@@ -2591,7 +2591,7 @@ function drawReport() {
     <div class="card costly"><h2 class="ct" id="h-costly" title="${tr('프롬프트 하나와 그에 이어진 작업 전체. 요청마다 대화 전체를 다시 읽으므로, 길게 이어진 작업일수록 큽니다', 'One prompt and all the work that followed it. Every request reads the whole conversation again, so long runs of work weigh most.')}">${tr('토큰을 가장 많이 쓴 요청', 'Requests that read the most')}</h2>${costly.map(t => `<div class="row"><div class="what" title="${esc(t.prompt)}">${esc(t.name)} · "${esc(t.prompt)}"</div><span class="meta">${hm(t.at)} · ${tr(`요청 ${t.requests}번`, `${t.requests} requests`)}</span><b class="mono">${K(t.tokens)}</b></div>`).join('')}</div></section></div>` : ''}
   <div class="rrow one"><section class="col" aria-labelledby="h-byrole">${sec('h-byrole', tr('역할별 현황', 'By role'))}
     <div class="rcards">${roles.map(r => `<article class="card rc">
-      <div class="rch"><span class="dot ${r.work ? 'run' : 'idle'}"></span><b>${esc(r.name)}</b><span class="muted">${r.model} · ${r.effort}</span><b class="mono rt">${r.work ? hmDur(r.work) : '–'}</b></div>
+      <div class="rch"><span class="dot ${r.work ? 'run' : 'idle'}"></span><b>${esc(r.name)}</b><span class="muted">${esc(r.model)} · ${esc(r.effort)}</span><b class="mono rt">${r.work ? hmDur(r.work) : '–'}</b></div>
       <div class="meter" aria-hidden="true"><i style="width:${r.work / maxW * 100}%"></i></div>
       <div class="rcl">${[r.commits.length || r.files.length ? `${tr('커밋', 'Commits')} ${r.commits.length} · ${tr('파일', 'Files')} ${r.files.length}` : tr('수정된 파일 기록이 없습니다', 'No file changes recorded'), `${tr('전달', 'Hand-offs')} ${r.handoffs}`, `${tr('토큰', 'Tokens')} ${K(r.tokens)}`, cpct(r.cache) !== null ? `${tr('캐시', 'Cache')} ${cpct(r.cache)}%` : '', r.diets ? `${tr('다이어트', 'Diets')} ${r.diets}` : '', r.honey ? `${tr('꿀', 'Honey')} ${r.honey}` : ''].filter(Boolean).join(' · ')}</div>
     </article>`).join('')}</div></section></div>
@@ -2637,7 +2637,7 @@ function bindReport() {
       if (kind === 'seg') { const r = R.roles.find(x => x.id === a), s = r.segs[+b]; title = `${r.name} · ${hm(s.start)}–${hm(s.end)}`; sub = s.kind === 'run' ? tr(`작업 ${dur(s.end - s.start)}`, `Working ${dur(s.end - s.start)}`) : tr(`응답 대기 ${dur(s.end - s.start)}`, `Awaiting response ${dur(s.end - s.start)}`); col = s.kind === 'run' ? 'var(--run)' : 'var(--muted)'; }
       if (kind === 'hand') { const h = R.handoffs.filter(h => R.roles.some(r => r.id === h.from) && R.roles.some(r => r.id === h.to))[+a]; title = `${hm(h.at)} · ${h.fromName} → ${h.toName}`; sub = h.text; }
       if (kind === 'diet') { const d = R.diets.filter(d => R.roles.some(r => r.id === d.role))[+a]; title = `${hm(d.at)} · ${d.name} ${tr('다이어트', 'diet')}`; sub = tr(`컨텍스트 ${K(d.before)} → ${K(d.after)}`, `Context ${K(d.before)} → ${K(d.after)}`); }
-      $('#hover').innerHTML = `<i style="width:10px;height:10px;border-radius:3px;background:${col}"></i><b>${esc(title)}</b><span class="sub" title="${esc(sub)}">${esc(sub)}</span>`;
+      $('#hover').innerHTML = `<i style="width:10px;height:10px;border-radius:3px;background:${esc(col)}"></i><b>${esc(title)}</b><span class="sub" title="${esc(sub)}">${esc(sub)}</span>`;
     };
     el.addEventListener('mouseenter', show); el.addEventListener('focus', show);
   });
