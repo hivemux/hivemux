@@ -128,6 +128,7 @@ class Guards(Proj):
         self.toml(ROLES + '[x]\na = "\\.b"\n')
         os.makedirs(os.path.join(self.d, "sub"))
         elsewhere = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, elsewhere, True)
         os.makedirs(os.path.join(elsewhere, "deep", "deeper"))
         os.makedirs(os.path.join(elsewhere, ".hivemux"))
         open(os.path.join(elsewhere, ".hivemux", "team.toml"), "w").close()
@@ -137,6 +138,25 @@ class Guards(Proj):
         self.assertEqual(self.out(team.may_write, "%1", "../.hivemux/team.toml", elsewhere)["permissionDecision"], "deny")
         # lnk/../../.hivemux/team.toml: by abspath it is d/.hivemux/team.toml, by realpath it is elsewhere/.hivemux/team.toml
         self.assertEqual(self.out(team.may_write, "%1", os.path.join(self.d, "lnk", "..", "..", ".hivemux", "team.toml"))["permissionDecision"], "deny")
+
+    def test_the_hook_hands_its_own_cwd_to_may_write(self):
+        import subprocess
+        hook = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "hivemux-hook")
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t, True)
+        os.makedirs(t + "/bin")
+        for n, b in (("tmux", 'case "$*" in *hivemux-role*) echo rev;; *@claude_pwd*) echo /stale/pane/note;; esac'), ("hivemux-team", f'echo "$*" >> {t}/teamlog')):
+            open(f"{t}/bin/{n}", "w").write("#!/bin/sh\n" + b + "\n")
+            os.chmod(f"{t}/bin/{n}", 0o755)
+        bindir = os.path.dirname(hook)
+        for n in os.listdir(bindir):
+            if not os.path.exists(f"{t}/bin/{n}") and n != "hivemux-hook":
+                os.symlink(os.path.join(bindir, n), f"{t}/bin/{n}")
+        shutil.copy(hook, t + "/bin/hivemux-hook")
+        inp = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "../x.md"}, "cwd": "/real/cwd", "session_id": "s"})
+        subprocess.run([t + "/bin/hivemux-hook", "PreToolUse"], input=inp, text=True, capture_output=True,
+                       env=dict(os.environ, PATH=t + "/bin:" + os.environ["PATH"], TMUX_PANE="%1", TMUX="x"))
+        self.assertIn("may-write %1 ../x.md /real/cwd", open(t + "/teamlog").read())      # the pane's note says /stale/pane/note; the hook's cwd goes first
 
     def test_a_table_after_a_bad_deny_still_loads(self):
         self.toml(RL + '[deny]\n"\\.env" = "bad escape"\n[queue]\nmerge_gate = true\n')

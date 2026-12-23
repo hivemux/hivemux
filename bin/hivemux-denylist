@@ -103,7 +103,7 @@ def command_texts(cmd, depth=0):
         w = kg.words(s)
         while w and w[0] in ("builtin", "command") and len(w) > 1:
             w = w[1:]
-            while w and w[0] in ("-p", "--") and len(w) > 1:       # command -p bash -c / command -p bash -c
+            while w and w[0] in ("-p", "--") and len(w) > 1:       # command -p bash -c, command -- eval
                 w = w[1:]
         inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash", "ksh") else None
         if w and w[0] == "eval":
