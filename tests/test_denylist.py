@@ -1,6 +1,6 @@
 """bin/hivemux-denylist through bin/hivemux-hook: the team's [deny] table refuses a matching command or file with its reason; off without it."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import json, os, shutil, sys, subprocess, tempfile, unittest
+import json, os, shlex, shutil, sys, subprocess, tempfile, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE", "HIVEMUX_CLAUDE")}
@@ -48,6 +48,18 @@ class Deny(unittest.TestCase):
         self.assertIsNone(self.ask("Bash", command="grep 'git push' notes.txt"))
         for c in ("cat < .env", "cat <.env", "echo SECRET=1 > .env", "echo x >> .env"):         # redirects, VAR=, sudo are in the text
             self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c)
+
+    def test_deep_nesting_and_unreadable_commands_fail_closed(self):
+        self.toml('[[role]]\nid = "lead"\n[deny]\n"^git push --force" = "anchored"\n')
+        deep = "git push --force"
+        for _ in range(10):
+            deep = "eval " + shlex.quote(deep)
+        for c in (deep, "eval \"bash -c 'git push --force'\"", "eval -- 'git push --force'", "builtin command eval 'git push --force'",
+                  "echo " + "$(" * 1000 + "x" + ")" * 1000):
+            self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c[:60])
+        self.assertIsNone(self.ask("Bash", command="git push origin main"))
+        self.toml('[[role]]\nid = "lead"\n')                                       # no table: nothing is refused
+        self.assertIsNone(self.ask("Bash", command=deep))
 
     def test_each_text_of_a_command_matters(self):
         # anchored patterns see the wrapped command (sh -c, eval, a segment); D1 raw text, D2 whole words, D3 segments, D3b segment words

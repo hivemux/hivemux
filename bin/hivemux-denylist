@@ -77,6 +77,7 @@ def rules(path):
     return ok, [f"[deny] {k!r} needs a reason (a string)" for k in t if k not in ok]
 
 
+UNREAD = "\0unread"                               # a command that could not be read to the end: with a [deny] table it is refused (fail closed) / 끝까지 못 읽은 명령
 MAX_DEPTH = 8                                     # wrappers inside wrappers: the texts found so far are kept / 감싼 것 안의 감싼 것
 
 
@@ -89,7 +90,11 @@ def command_texts(cmd, depth=0):
     except ValueError:
         pass
     kg = _module("hivemux-killguard")
-    for s in kg.segments(cmd) or []:
+    try:
+        segs = kg.segments(cmd) or []
+    except Exception:
+        return list(dict.fromkeys(x for x in out if x)) + [UNREAD]
+    for s in segs:
         out.append(re.sub(r"\s+", " ", s).strip())
         try:
             out.append(" ".join(shlex.split(s)))
@@ -97,12 +102,18 @@ def command_texts(cmd, depth=0):
             pass
         w = kg.words(s)
         inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash", "ksh") else None
-        if w and w[0] in ("builtin", "command") and w[1:2] == ["eval"]:
+        while w and w[0] in ("builtin", "command") and len(w) > 1:
             w = w[1:]
         if w and w[0] == "eval":
-            inner = " ".join(w[1:])
-        if inner and inner != cmd and depth < MAX_DEPTH:
-            out += command_texts(inner, depth + 1)             # the wrapped command is a command of its own (anchored patterns) / 감싼 명령도 명령
+            a = w[1:]
+            while a and a[0] in ("--",):
+                a = a[1:]
+            inner = " ".join(a)
+        if inner and inner != cmd:
+            if depth < MAX_DEPTH:
+                    out += command_texts(inner, depth + 1)         # the wrapped command is a command of its own (anchored patterns) / 감싼 명령도 명령
+            else:
+                out.append(UNREAD)                             # the cap is hit with a command left inside / 한도에 닿았는데 안에 명령이 남음
     return list(dict.fromkeys(x for x in out if x))
 
 
@@ -132,6 +143,7 @@ def _out(decision, notice):
 
 
 def main():
+    table = {}
     try:
         d = json.load(sys.stdin)
         ti = d.get("tool_input") or {}
@@ -155,6 +167,8 @@ def main():
             _out("", _team_line(path, [str(e)]))
             return 0
         hit = ""
+        if UNREAD in texts and table:
+            hit = "(hivemux) Refused: this command could not be read to the end, and the team has a [deny] list"
         for pat, why in table.items():
             try:
                 if any(re.search(pat, t) for t in texts):
@@ -163,6 +177,8 @@ def main():
                 problems.append(f"[deny] {pat!r} is not a regex: {e}")
         _out(hit, _team_line(path, problems) if problems else "")
     except Exception:
+        if table:                               # a run that broke after the table was read: fail closed / 표를 읽은 뒤 깨지면 거절
+            _out("(hivemux) Refused: the [deny] list could not be applied to this call", "")
         return 0
     return 0
 
