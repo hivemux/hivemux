@@ -37,6 +37,26 @@ class PaneLock(unittest.TestCase):
                  mock.patch.object(T, "TYPE_LOCK_WAIT", 0.3):
                 self.assertFalse(T.type_in("%78", "x"))
 
+    def test_different_tmpdir_and_env_still_one_lock(self):
+        import subprocess, tempfile
+        code = ("import sys,time; sys.path.insert(0,%r); import hivemux_type as T\n"
+                "with T.pane_lock('%%91', wait=5) as g:\n print(g, time.time(), flush=True); time.sleep(0.6); print(time.time(), flush=True)\n" % BIN)
+        envs = [dict(os.environ, TMPDIR=tempfile.mkdtemp(), HIVEMUX_X="a"), dict(os.environ, TMPDIR=tempfile.mkdtemp(), HIVEMUX_X="b")]
+        for e in envs:
+            e.pop("HIVEMUX_SOCKET", None)
+            e.pop("TMUX", None)
+        ps = [subprocess.Popen([sys.executable, "-c", code], env=e, stdout=subprocess.PIPE, text=True) for e in envs]
+        outs = sorted(tuple(map(float, o.split()[1:])) for o in (p.communicate()[0] for p in ps))
+        self.assertLessEqual(outs[0][1], outs[1][0] + 0.001, outs)
+
+    def test_cli_send_waits_for_the_lock(self):
+        import subprocess
+        with T.pane_lock("%92") as got:
+            self.assertTrue(got)
+            with self.assertRaises(subprocess.TimeoutExpired):      # it waits its turn instead of sending keys
+                subprocess.run([sys.executable, os.path.join(BIN, "hivemux_type.py"), "send", "%92", "any", "-l", "z"],
+                               capture_output=True, timeout=1.5)
+
 
 if __name__ == "__main__":
     unittest.main()

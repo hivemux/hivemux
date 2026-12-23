@@ -12,7 +12,7 @@ type_in 을 거친다. 그래서 하나하나 hivemux 것으로 적히고 (mark_
 있었고, 그중 하나는 긴 글 바로 뒤에 Enter 를 눌렀다. Claude Code 는 그것을 붙여넣기로 받아 Enter 가 줄바꿈이 되고
 프롬프트가 보내지지 않은 채 남았다.
 """
-import contextlib, fcntl, hashlib, os, re, shutil, subprocess, tempfile, time
+import contextlib, fcntl, hashlib, os, re, shutil, subprocess, time
 import hivemux_ident
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
@@ -135,14 +135,26 @@ def on_screen(pane):
     return bool(win) and win in tmux("list-clients", "-F", "#{window_id}").split()
 
 
+def lock_dir():
+    """A fixed, owner-only folder (not TMPDIR, which differs between a hook, a runner and a shell) / 고정된 내 것뿐인 폴더"""
+    d = f"/tmp/hivemux-type-{os.getuid()}"
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    st = os.lstat(d)
+    if st.st_uid != os.getuid() or not os.path.isdir(d) or os.path.islink(d):
+        raise OSError(f"{d} is not ours")
+    os.chmod(d, 0o700)
+    return d
+
+
 @contextlib.contextmanager
 def pane_lock(pane, wait=None):
     """One typer at a time per pane (every caller goes through type_in): two typers' text came out as one line
     ("/rename n1" and a message). Yields True with the lock, False when it did not come within wait seconds
     칸마다 한 번에 하나만 친다 (모든 호출이 type_in 을 거친다): 둘이 치면 한 줄로 섞였다. 잠그면 True, wait 초 안에 못 잠그면 False"""
-    d = os.path.join(tempfile.gettempdir(), f"hivemux-type-{os.getuid()}")
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{os.environ.get('HIVEMUX_SOCKET', '')}-{pane}")
+    d = lock_dir()
+    sock = (tmux("display", "-p", "-t", pane, "#{socket_path}").strip() or os.environ.get("TMUX", "").partition(",")[0]
+            or os.environ.get("HIVEMUX_SOCKET", ""))       # the server's own socket: the same for every caller
+    name = hashlib.sha1(f"{sock}\0{pane}".encode("utf-8", "replace")).hexdigest()[:20]
     fd = os.open(os.path.join(d, name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     end = time.time() + (TYPE_LOCK_WAIT if wait is None else wait)
     got = False
@@ -236,7 +248,8 @@ if __name__ == "__main__":
         sys.exit(0 if wait_free(a[1], float(a[2])) else 1)
     if len(a) >= 3 and a[0] == "send" and a[2] in ("shell", "claude", "any"):
         lit = a[3:4] == ["-l"]
-        sys.exit(0 if send(a[1], *a[3 + lit:], to=a[2], literal=lit) else 3)
+        with pane_lock(a[1]) as got:       # keys wait for a typer in type_in (its own send() is in-process, no lock)
+            sys.exit(0 if got and send(a[1], *a[3 + lit:], to=a[2], literal=lit) else 3)
     if len(a) == 2 and a[0] == "key":
         print(typed_key(a[1]))
         sys.exit(0)
