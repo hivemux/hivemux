@@ -1744,8 +1744,8 @@ def remote_api(argv, only):
             return seam.refuse("?")
         name = str(req.get("project", ""))
         if name not in only or req.get("ssh") or argv[1] not in seam.POST_ALLOW:
-            if name in only and req.get("via") == "remote":
-                seam.log_post(teams.folders().get(name, ""), req.get("dev"), argv[1], name, False)
+            if name in only and req.get("via") in seam.VIAS:
+                seam.log_post(teams.folders().get(name, ""), req.get("dev"), argv[1], name, False, via=req.get("via"))
             return seam.refuse() if name not in only else seam.refuse("Not available from a phone")
     elif kind in ("report", "prompt", "file") or (kind == "state" and name) or (kind == "answers" and name):
         if name not in only:

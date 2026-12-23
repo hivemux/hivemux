@@ -122,12 +122,16 @@ def dev_label(x):
     return _NOISE.sub("", str(x or "")).strip()[:40]
 
 
-def log_post(folder, dev, action, project, ok, now=None):
-    """One line of <team>/.hivemux/remote.log: epoch TAB dev TAB action TAB project TAB ok (a ledger, moved by year)"""
+VIAS = ("remote", "remote-voice")         # an unknown `via` is ignored: no ledger line
+
+
+def log_post(folder, dev, action, project, ok, now=None, via="remote"):
+    """One line of <team>/.hivemux/remote.log: epoch TAB dev TAB action TAB project TAB ok (a ledger, moved by year);
+    a voice post adds a sixth column, `voice`"""
     d = os.path.join(folder, ".hivemux")
     if not os.path.isdir(d):
         return
-    line = "\t".join([str(int(now or time.time())), dev_label(dev), _NOISE.sub("", str(action))[:40], _NOISE.sub("", str(project))[:80], "1" if ok else "0"])
+    line = "\t".join([str(int(now or time.time())), dev_label(dev), _NOISE.sub("", str(action))[:40], _NOISE.sub("", str(project))[:80], "1" if ok else "0"] + (["voice"] if via == "remote-voice" else []))
     try:
         with open(os.path.join(d, "remote.log.lock"), "a") as lk:
             fcntl.flock(lk, fcntl.LOCK_EX)
@@ -140,7 +144,7 @@ def guarded(folder, action, req, run, now=None):
     """`post` with the phone's fields (docs/remote-seam.md §3): `via` writes a ledger line, `rid` makes a retry act once.
     The kept result is keyed by (action, project, rid) with a hash of the rest of the body: the same rid with anything else
     is refused (rid-reused), never answered with the earlier result. Without `via` and `rid` it is just run()"""
-    via = req.get("via") == "remote"
+    via = req.get("via") in VIAS
     rid = str(req["rid"])[:64] if isinstance(req.get("rid"), str) and req["rid"] else ""
     if not (via or rid) or not folder or not os.path.isdir(os.path.join(folder, ".hivemux")):
         return run()
@@ -176,5 +180,5 @@ def guarded(folder, action, req, run, now=None):
                 except OSError:
                     pass
     if via:
-        log_post(folder, req.get("dev"), action, project, isinstance(res, dict) and res.get("ok"), now)
+        log_post(folder, req.get("dev"), action, project, isinstance(res, dict) and res.get("ok"), now, req.get("via"))
     return res

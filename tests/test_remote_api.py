@@ -266,5 +266,23 @@ class PostFields(unittest.TestCase):
         self.assertEqual(self.log()[0][2:], ["disband", "alpha", "0"])
 
 
+    def test_remote_voice_is_logged_like_remote_with_a_voice_column(self):
+        self.post(via="remote", dev="ph"); self.post(via="remote-voice", dev="ph"); self.post(via="voice", dev="ph")
+        rows = self.log()
+        self.assertEqual([len(r) for r in rows], [5, 6])               # the unknown via left no line
+        self.assertEqual(rows[1][2:], ["question/done", "p", "1", "voice"])
+
+    def test_remote_voice_keeps_the_allow_list_and_the_two_team_wall(self):
+        self.a = self.f; self.b = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.b, True); os.makedirs(os.path.join(self.b, ".hivemux"))
+        saved = O.teams.folders; self.addCleanup(setattr, O.teams, "folders", saved)
+        O.teams.folders = lambda: {"alpha": self.a, "beta": self.b}
+        r = O.remote_api(["post", "disband", json.dumps({"project": "alpha", "via": "remote-voice", "dev": "ph"})], ["alpha"])
+        self.assertEqual((r["ok"], open(os.path.join(self.a, ".hivemux", "remote.log")).read().split("\t")[-1].strip()), (False, "voice"))
+        r = O.remote_api(["post", "answer", json.dumps({"project": "beta", "via": "remote-voice", "dev": "ph"})], ["alpha"])
+        self.assertEqual(r, {"ok": False, "say": "No such project"})
+        self.assertFalse(os.path.exists(os.path.join(self.b, ".hivemux", "remote.log")))
+        self.assertEqual(open(os.path.join(self.a, ".hivemux", "remote.log")).read().count("\n"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
