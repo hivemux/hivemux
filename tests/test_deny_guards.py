@@ -124,6 +124,20 @@ class Guards(Proj):
             self.assertEqual(self.out(team.may_write, "%1", p)["permissionDecision"], "deny", p)
         self.assertIsNone(self.out(team.may_write, "%1", os.path.join(self.d, ".hivemux", "..", ".hivemux", "team.toml")))
 
+    def test_a_relative_path_is_read_from_the_hooks_cwd_and_dir_links_resolve_before_dotdot(self):
+        self.toml(ROLES + '[x]\na = "\\.b"\n')
+        os.makedirs(os.path.join(self.d, "sub"))
+        elsewhere = tempfile.mkdtemp()
+        os.makedirs(os.path.join(elsewhere, "deep", "deeper"))
+        os.makedirs(os.path.join(elsewhere, ".hivemux"))
+        open(os.path.join(elsewhere, ".hivemux", "team.toml"), "w").close()
+        os.symlink(os.path.join(elsewhere, "deep", "deeper"), os.path.join(self.d, "lnk"))
+        self.pane["@claude_pwd"] = elsewhere                       # the pane's note is stale; the hook's cwd is the truth
+        self.assertIsNone(self.out(team.may_write, "%1", "../.hivemux/team.toml", os.path.join(self.d, "sub")))
+        self.assertEqual(self.out(team.may_write, "%1", "../.hivemux/team.toml", elsewhere)["permissionDecision"], "deny")
+        # lnk/../../.hivemux/team.toml: by abspath it is d/.hivemux/team.toml, by realpath it is elsewhere/.hivemux/team.toml
+        self.assertEqual(self.out(team.may_write, "%1", os.path.join(self.d, "lnk", "..", "..", ".hivemux", "team.toml"))["permissionDecision"], "deny")
+
     def test_a_table_after_a_bad_deny_still_loads(self):
         self.toml(RL + '[deny]\n"\\.env" = "bad escape"\n[queue]\nmerge_gate = true\n')
         t = team.load(os.path.join(self.d, ".hivemux"), strict=False)

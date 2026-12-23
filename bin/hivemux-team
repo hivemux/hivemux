@@ -2924,7 +2924,7 @@ def shots_clean(folder, role):
                 pass
 
 
-def _own_team_toml(pane, path):
+def _own_team_toml(pane, path, cwd=""):
     """True when path is this pane's own team's .hivemux/team.toml (by realpath: not a same-named file, another team's, or a link elsewhere)
     칸의 팀 자신의 team.toml 일 때만 참 (realpath 로: 이름만 같은 파일, 다른 팀의 것, 밖으로 가는 링크는 아니다)"""
     try:
@@ -2932,24 +2932,24 @@ def _own_team_toml(pane, path):
         folder = find_team(folder_of(session))
         if not folder or not path:
             return False
-        cwd = tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder
+        cwd = cwd or tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder       # the hook's own cwd first / 훅이 준 cwd 가 먼저
         return os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path)))) == os.path.realpath(os.path.join(team_dir(folder), "team.toml"))
     except Exception:
         return False
 
 
-def _team_unreadable(pane, e, path=""):
+def _team_unreadable(pane, e, path="", cwd=""):
     """role_of raised (team.toml cannot be read): the guards say so and deny, never a silent no decision; the team's own team.toml gets no decision
     (the normal prompt), so it can be fixed but nothing is skipped. Returns None for that case
     team.toml 을 읽을 수 없다: 가드는 조용히 넘기지 않고 이유와 함께 막는다. 팀 자신의 team.toml 은 결정 없음 (보통 확인)"""
-    if _own_team_toml(pane, path):
+    if _own_team_toml(pane, path, cwd):
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": tr(f"팀 설정을 읽을 수 없어 막습니다 (team.toml 만 고칠 수 있음): {e}",
                                                                   f"team.toml cannot be read, so the guards deny (only team.toml may be fixed): {e}")}}
 
 
-def may_write(pane, path):
+def may_write(pane, path, hook_cwd=""):
     """bin/hivemux-hook, PreToolUse of a file edit in a role's window: a read-only role may write its notes,
     the questions, its work folder and what it owns, nothing else of the project. Prints the hook's decision
     (allow / deny with the reason) as JSON; nothing for a role that is not read-only
@@ -2959,14 +2959,14 @@ def may_write(pane, path):
         found = role_of(pane)
     except ValueError as e:
         if path:
-            d = _team_unreadable(pane, e, path)
+            d = _team_unreadable(pane, e, path, hook_cwd)
             if d:
                 print(json.dumps(d, ensure_ascii=False))
         return
     if not found or not found[3]["readonly"] or not path:
         return
     session, folder, team, role = found
-    cwd = tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder
+    cwd = hook_cwd or tmux("show", "-pqv", "-t", pane, "@claude_pwd").strip() or folder
     real = os.path.realpath(os.path.join(cwd, os.path.expanduser(path)))
     ok = [notes_path(folder, role["id"]), ref_path(folder, role["id"]), os.path.join(team_dir(folder), "questions.md")] + ([board_path(folder)] if role["lead"] else [])
     dirs = [work_dir(folder, role)] + [os.path.join(folder, o.strip()) for o in str(role.get("owns") or "").split(",") if o.strip()]
@@ -3018,7 +3018,7 @@ def guard(pane, data):
     try:
         found = role_of(pane)
     except ValueError as e:
-        d = _team_unreadable(pane, e, "" if data.get("tool_name") == "Bash" else ti.get("file_path") or ti.get("notebook_path") or "")
+        d = _team_unreadable(pane, e, "" if data.get("tool_name") == "Bash" else ti.get("file_path") or ti.get("notebook_path") or "", data.get("cwd") or "")
         if d:
             print(json.dumps(d, ensure_ascii=False))
         return
@@ -7110,7 +7110,7 @@ def main(argv):
             route_native(args[0], json.load(sys.stdin))
         except ValueError:
             pass
-    elif cmd == "may-write" and len(args) == 2:
+    elif cmd == "may-write" and len(args) in (2, 3):
         may_write(*args)
     elif cmd == "guard" and len(args) == 1:
         try:

@@ -54,7 +54,7 @@ class Deny(unittest.TestCase):
         deep = "git push --force"
         for _ in range(10):
             deep = "eval " + shlex.quote(deep)
-        for c in (deep, "eval \"bash -c 'git push --force'\"", "eval -- 'git push --force'", "builtin command eval 'git push --force'", "command bash -c 'git push --force'", "builtin command sh -c 'git push --force'",
+        for c in (deep, "eval \"bash -c 'git push --force'\"", "eval -- 'git push --force'", "builtin command eval 'git push --force'", "command bash -c 'git push --force'", "command -p bash -c 'git push --force'", "command -- eval 'git push --force'", "builtin command sh -c 'git push --force'",
                   "echo " + "$(" * 1000 + "x" + ")" * 1000):
             self.assertEqual(self.ask("Bash", command=c)["permissionDecision"], "deny", c[:60])
         self.assertIsNone(self.ask("Bash", command="git push origin main"))

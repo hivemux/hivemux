@@ -535,7 +535,7 @@ case "$event" in
           gd="$(printf '%s' "$input" | "$(dirname "$0")/hivemux-team" guard "$TMUX_PANE" 2>/dev/null)"
           if [ -n "$gd" ]; then emit "$gd"; else
             target="$(printf '%s' "$input" | "$JQ" -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)"
-            emit "$("$(dirname "$0")/hivemux-team" may-write "$TMUX_PANE" "$target" 2>/dev/null)"
+            emit "$("$(dirname "$0")/hivemux-team" may-write "$TMUX_PANE" "$target" "$(printf '%s' "$input" | "$JQ" -r '.cwd // empty' 2>/dev/null)" 2>/dev/null)"
           fi
         fi ;;
       Bash)
