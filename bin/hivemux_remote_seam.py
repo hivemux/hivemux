@@ -52,11 +52,21 @@ def _rel(value, folder):
     return ""
 
 
+_LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
+
+
+def _links(text, folder):
+    """The target of a markdown link `[name](path)` in a question or answer body: an absolute path becomes project-relative or empty (the label stays)"""
+    return _LINK.sub(lambda m: "[%s](%s)" % (m.group(1), _rel(m.group(2).strip(), folder)), text)
+
+
 def _walk(x, folder, key=""):
     if isinstance(x, dict):
         return {k: _walk(v, folder, k) for k, v in x.items() if k not in DROP}
     if isinstance(x, list):
         return [_walk(v, folder, key) for v in x]
+    if isinstance(x, str) and key == "body":
+        return _links(x, folder)
     if isinstance(x, str) and key not in FREE:
         return _rel(x, folder)
     return x

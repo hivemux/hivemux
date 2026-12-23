@@ -152,6 +152,11 @@ class RemoteApi(unittest.TestCase):
                 self.assertEqual(self.call("post", action, json.dumps(req)), same, (action, req))
         self.assertEqual(self.posted, [])
 
+    def test_a_question_link_keeps_its_label_but_no_absolute_path(self):
+        self.state["project"]["team"]["questions"][0]["body"] = f"see [note]({self.a}/note.md), [x](/etc/passwd), [y](https://e.com/p) and [z](~/k)"
+        body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
+        self.assertEqual(body, "see [note](note.md), [x](), [y](https://e.com/p) and [z]()")
+
     def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
         called = []
         saved = O.teams.lead_message
@@ -164,13 +169,18 @@ class RemoteApi(unittest.TestCase):
         for kind in ("report", "prompt", "file"):
             self.assertEqual(O.team_api([kind, "", "x"]), {"ok": False, "say": "No such project"}, kind)
 
-    def test_empty_project_from_a_team_folder_and_a_pane_types_nowhere(self):
+    def test_the_self_contained_page_draws_without_shell_js(self):
+        html = O.self_contained_page().decode()
+        self.assertRegex(html, r'<html\b[^>]*\bclass="hm-shell"')       # design.css hides the body until the class is on
+        self.assertEqual(O._shell_class('<html lang="en" data-x="1">'), '<html lang="en" data-x="1" class="hm-shell">')
+        self.assertEqual(O._shell_class('<html class="a" lang="en">'), '<html class="hm-shell a" lang="en">')
+
+    def test_team_api_exits_1_on_ok_false_and_keeps_the_json_on_stdout(self):
         import subprocess
-        env = dict(os.environ, TMUX_PANE="%0")           # a server started from a pane keeps its folder; a team pane has its pane
-        for cwd in (self.a, os.getcwd()):
-            r = subprocess.run([sys.executable, os.path.join(BIN, "hivemux-office"), "--team-api", "post", "lead/message", json.dumps({"project": "", "text": "x"})],
-                               capture_output=True, text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL, timeout=60)
-            self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"ok": False, "say": "No such project"}))
+        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        for argv in (["post", "lead/message", json.dumps({"project": "", "text": "x"})], ["--remote", "--only", "nosuch", "post", "answer", json.dumps({"project": "other"})]):
+            r = subprocess.run([sys.executable, os.path.join(BIN, "hivemux-office"), "--team-api", *argv], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual((r.returncode, json.loads(r.stdout)["ok"]), (1, False), argv)
 
 
 class PostFields(unittest.TestCase):

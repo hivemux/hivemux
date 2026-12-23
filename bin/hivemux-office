@@ -1498,7 +1498,7 @@ def remote_team(host, args, timeout=15):
         return False, tr_("그 컴퓨터와 연결되어 있지 않습니다", "That computer is not connected.")
     r = remote_run(sock, host, ["--team-api", *args], timeout=timeout)
     try:
-        out = json.loads(r.stdout) if r and r.returncode == 0 else None
+        out = json.loads(r.stdout) if r and r.returncode in (0, 1) else None      # 1: {"ok": false} answered / 1: ok false 라는 답
     except ValueError:
         out = None
     if isinstance(out, dict) and not out.get("missing"):
@@ -1644,6 +1644,16 @@ def local_team_state(project):
     return out
 
 
+def _shell_class(html):
+    # first <html ...> tag gets class hm-shell, other attributes kept / 첫 <html> 태그에 클래스를 붙임
+    def one(m):
+        tag = m.group(0)
+        if re.search(r'\sclass\s*=\s*"', tag):
+            return re.sub(r'(\sclass\s*=\s*")', r'\1hm-shell ', tag, 1)
+        return tag[:-1] + ' class="hm-shell">'
+    return re.sub(r'<html\b[^>]*>', one, html, 1)
+
+
 def self_contained_page():
     """team.html as ONE file for a sandboxed app shell (no network, no other files): scripts, styles, the logo and the language packs
     inline; the office-only helpers (shell.js, ext.js) left out, they only talk to this server. The bytes are hashed by the caller
@@ -1654,6 +1664,7 @@ def self_contained_page():
     html = rd("team.html")
     html = re.sub(r'<link rel="icon"[^>]*>\s*', "", html)
     html = re.sub(r'<script src="/(?:shell|ext)\.js"></script>\s*', "", html)
+    html = _shell_class(html)      # design.css hides the body until shell.js adds it
     packs = {}
     for f in sorted(glob.glob(os.path.join(os.path.dirname(SHARE), "lang", "*.json"))):
         try:
@@ -2460,6 +2471,8 @@ def main(argv):
         remote, only, rest = hivemux_remote_seam.parse(argv[1:])
         out = remote_api(rest, only) if remote else team_api(rest)
         print(json.dumps(out, ensure_ascii=False))
+        if isinstance(out, dict) and out.get("ok") is False:
+            sys.exit(1)         # the JSON is still on stdout / 답은 그대로 stdout 에
     elif argv[:1] == ["--team"] and len(argv) >= 2:
         opt = dict(zip(argv[2::2], argv[3::2]))
         client, ssh = opt.get("--client", ""), opt.get("--ssh", "")

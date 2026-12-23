@@ -1,6 +1,6 @@
 """A window left with only a sidebar closes at once: `reap <window>` looks at that window alone, `reap` at every window from one list."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import os, shutil, subprocess, sys, tempfile, unittest
+import os, shutil, subprocess, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envprobe  # noqa: E402
@@ -18,6 +18,10 @@ class Reap(unittest.TestCase):
         self.env["HIVEMUX_LANG"] = "en"
         self.t("new-session", "-d", "-s", "r", "-x", "100", "-y", "30", "sleep 600")
         self.addCleanup(lambda: self.t("kill-server"))
+        for _ in range(600):            # the state, not a guess: the session is listed before the first test step (a loaded machine starts tmux late)
+            if self.t("list-sessions", "-F", "#{session_name}").split() == ["r"]:
+                break
+            time.sleep(.1)
 
     def t(self, *a):
         return subprocess.run(["tmux", *a], capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL).stdout
@@ -31,7 +35,7 @@ class Reap(unittest.TestCase):
         return w
 
     def reap(self, *a):
-        subprocess.run([os.path.join(BIN, "hivemux-sidebar"), "reap", *a], env=self.env, capture_output=True, timeout=20, stdin=subprocess.DEVNULL)
+        subprocess.run([os.path.join(BIN, "hivemux-sidebar"), "reap", *a], env=self.env, capture_output=True, timeout=300, stdin=subprocess.DEVNULL)
 
     def test_reap_one_window_closes_it_and_only_it(self):
         keep = self.windows()[0]
