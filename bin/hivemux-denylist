@@ -101,9 +101,9 @@ def command_texts(cmd, depth=0):
         except ValueError:
             pass
         w = kg.words(s)
-        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash", "ksh") else None
         while w and w[0] in ("builtin", "command") and len(w) > 1:
             w = w[1:]
+        inner = kg.shell_c(w[1:]) if w and os.path.basename(w[0]) in ("sh", "bash", "zsh", "dash", "ksh") else None
         if w and w[0] == "eval":
             a = w[1:]
             while a and a[0] in ("--",):
