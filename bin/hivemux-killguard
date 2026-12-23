@@ -22,7 +22,7 @@ WRAPPERS = {"sudo": "ughpCDUrt", "nohup": "", "command": "", "exec": "a", "env":
 VALUE_OPTS = set("FGgMNPstUuJc")
 # command lines a kill by pattern must never reach
 PROTECTED = [
-    "claude", "claude --resume 26454967-985a-46c4 -n eval-system-planner --model opus",
+    "claude", "claude --resume 26454967-985a-46c4 -n other-planner --model opus",
     "/opt/homebrew/bin/tmux new-session -d -s 0", "tmux", "-zsh", "/bin/zsh", "zsh", "bash", "/bin/bash -c x", "sh",
     "node", "npm run dev", "python3", "python3 -m http.server 8000", "ssh", "git status",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

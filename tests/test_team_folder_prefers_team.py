@@ -21,8 +21,8 @@ class FolderOf(unittest.TestCase):
 
     def test_home_shells_only_do_not_take_another_projects_session_path(self):
         home, other = os.path.expanduser("~"), "/Users/x/other-project"
-        rows = [["appcon", "", other, "1", "1", "", "", "", home], ["appcon", "", other, "1", "2", "", "", "", home]]
-        self.assertEqual(T.folder_of("appcon", rows), "")
+        rows = [["projB", "", other, "1", "1", "", "", "", home], ["projB", "", other, "1", "2", "", "", "", home]]
+        self.assertEqual(T.folder_of("projB", rows), "")
         self.assertEqual(T.folder_of("other-project", [["other-project", "", other, "1", "1", "", "", "", home]]), other)
 
     def test_unknown_folder_has_no_team_dir_in_the_cwd(self):

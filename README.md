@@ -218,9 +218,31 @@ the work out, and the roles pass what they finish down the flow.
   (pid, command, port, the role that started it, how long). A server a Claude
   started and left, with no Claude in its pane and idle an hour, is stopped
   (`hivemux reap servers` lists them); one whose role is still there gets one
-  message instead. A lead's servers, any whose pid any team's current notes (or a hand-off
-  note under 7 days old) name, and any whose port its own project's notes name are
-  left alone; hivemux's own programs are never stopped.
+  message instead. Left alone: a lead's servers, one whose pid a team's current
+  notes (or a hand-off note under 7 days old) name, one you marked with
+  `hivemux keep <pid|port> [why]`, and hivemux's own programs. A port written in
+  a note shields nothing, since teams name common ports as conventions.
+  `hivemux ps` lists the servers and subagent processes with the role that owns
+  each (`--mine`, `--json`); stopping a subagent's leftovers only touches
+  processes that provably belong to it. `hivemux worktree keep <path> --until
+  YYYY-MM-DD [--reason text]` keeps a worktree on purpose (the role that runs it
+  owns it, 30 days at most, run it again to renew): it shows as kept instead of
+  stale, `done` refuses it, and `--off` frees it.
+- **Guards and context from the team's files.** A `[deny]` table in
+  `.hivemux/team.toml` (`"<regex>" = "<reason>"`) makes the hook refuse a command
+  or file that matches, with the reason; a broken entry prints one line in the
+  person's window and never stops the other guards. `.hivemux/env.md` (what every
+  role should know about the machine, servers and accounts) goes into every
+  role's start text, cut at 3,000 letters.
+- **Deadlines.** `hivemux team deadline add '17:30 demo'` (also `MM-DD HH:MM what`
+  or `YYYY-MM-DD HH:MM what`), `done <id>` and `list` put a countdown line in the
+  team's shared header. It is only shown: hivemux drops done ones and ones over an
+  hour past.
+- **Records.** A role's old dated notes move into a SQLite file per team
+  (`.hivemux/notes/records.sqlite`) at its diet instead of growing `<role>-ref.md`
+  for ever; the note says where. `hivemux team ref search <words> [--role id]`
+  and `ref show <id>` find them, and a daily backup keeps the last 7. A heading
+  without a date stays in the ref file.
 - **The day's report.** The **Report** tab of the team page (or `hivemux team
   report`): time worked, hand-offs, tasks done, tokens and diets; a timeline of
   who worked and waited when, with the hand-offs as arrows between roles; where

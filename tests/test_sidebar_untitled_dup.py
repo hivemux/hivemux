@@ -57,7 +57,7 @@ class UntitledSidebar(unittest.TestCase):
         return [l.split()[:3] for l in out.splitlines() if "hivemux-sidebar-view" in l]
 
     def test_extra_untitled_sidebars_close(self):
-        # wooriga-web-app-all:1 at 21:23: one titled at 73, two untitled at 53 and 31
+        # other-web-app-all:1 at 21:23: one titled at 73, two untitled at 53 and 31
         self.split(31)
         self.split(53)
         keep = self.split(40, "hivemux-sidebar")

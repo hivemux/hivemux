@@ -28,7 +28,7 @@ class RemoteAnnexesTest(unittest.TestCase):
         got = office.merged_ext(local, r)
         self.assertEqual([a["id"] for a in got["annexes"]], ["own", "studio:ap"])
         self.assertEqual(got["annexes"][1]["name"], "Autopilot (studio)")
-        self.assertEqual(office.short_host("esteban@eungons-mac-studio.tail51657b.ts.net"), "eungons-mac-studio")
+        self.assertEqual(office.short_host("me@my-mac.tailnet-x.ts.net"), "my-mac")
         self.assertEqual(got["away"], [{"pane": "%3", "annex": "studio:ap", "what": "x", "since": 9, "ssh": "studio"}])
 
     def test_asking_is_on_only_while_a_page_wants_it(self):

@@ -9,3 +9,5 @@ __pycache__/
 /bin/claude-*
 /tmux/
 /ghostty/
+/.hivemux/
+/docs/pages/

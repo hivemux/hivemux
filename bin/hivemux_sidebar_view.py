@@ -2220,7 +2220,7 @@ def notify_changes(items, seen, sent, now, emit):
             body += tr(f" · 셸이 {BG_REST // 60}분 동안 조용함", f" · shell quiet for {BG_REST // 60} min")
             body += f" · {what[:40]}{'…' if len(what) > 40 else ''}" if what else ""
         osc = "\x1b]777;notify;%s;%s\x07" % (clean(task_name(p)), clean(body))
-        # The terminal adds its own window title to a notification (Ghostty: "sessrep / claude", the window the
+        # The terminal adds its own window title to a notification (Ghostty: "mysession / claude", the window the
         # person is looking at, not the task's). Set the title to the task's for the moment, then back.
         # 터미널은 알림에 자기 창 제목을 붙인다 (보고 있는 창의 것이지 작업의 것이 아니다): 잠깐 작업의 제목으로 바꿨다가 되돌린다
         title = lambda pane: clean(tmux("display", "-p", "-t", pane, "#{T:set-titles-string}"))

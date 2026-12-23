@@ -501,7 +501,7 @@ claude -c
   </ul>
 
   <h3>벌 사무실 창</h3>
-  <p>사이드바 맨 위의 <b>🐝 사무실</b> 버튼을 누르면 별도 창이 열리고, Claude 세션마다 벌 한 마리가 사무실에서 일합니다. <kbd>Ctrl</kbd>+<kbd>A</kbd> 다음 <kbd>Shift</kbd>+<kbd>B</kbd>, 사이드바 오른쪽 클릭 메뉴의 "벌 사무실", 터미널의 <code>hivemux office</code>로도 엽니다. Mac에서는 창을 처음 한 번 Swift 컴파일러(Xcode Command Line Tools)로 만듭니다. <code>hivemux setup</code>이 미리 만들어 두고, 아직 없으면 만드는 동안(30초쯤) 진행 상황을 보여 줍니다. 컴파일러가 없으면(Linux는 늘) Chrome, Chromium, Edge, Brave, Vivaldi, 네이버 웨일 중 설치된 브라우저로 탭과 주소창 없는 앱 창을 열고, 그것도 없으면 기본 브라우저로 엽니다. 데스크톱이 없는 Linux 서버에서는 창을 띄울 곳이 없어서, 🐝 버튼이 다른 컴퓨터에서 <code>hivemux connect</code>로 붙으라고 알려 주고 사무실은 그 컴퓨터에서 열립니다. 사무실 서버가 꺼져도 페이지가 멈추지 않습니다. "다시 연결하는 중"을 보여 주며 계속 다시 시도하고, 벌 사무실 창이면 서버를 스스로 다시 띄웁니다. 다시 붙으면 알려 줍니다. 다른 컴퓨터에서 붙은 화면에서 열면 그 컴퓨터(붙어 온 쪽)에 창이 열리고, 이 컴퓨터의 세션은 옆 사무실에 나옵니다. 두 컴퓨터 모두 0.1.28 이상이어야 합니다.</p>
+  <p>사이드바 맨 위의 <b>🐝 본부</b> 버튼을 누르면 별도 창이 열리고, Claude 세션마다 벌 한 마리가 사무실에서 일합니다. <kbd>Ctrl</kbd>+<kbd>A</kbd> 다음 <kbd>Shift</kbd>+<kbd>B</kbd>, 사이드바 오른쪽 클릭 메뉴의 "벌 사무실", 터미널의 <code>hivemux office</code>로도 엽니다. Mac에서는 창을 처음 한 번 Swift 컴파일러(Xcode Command Line Tools)로 만듭니다. <code>hivemux setup</code>이 미리 만들어 두고, 아직 없으면 만드는 동안(30초쯤) 진행 상황을 보여 줍니다. 컴파일러가 없으면(Linux는 늘) Chrome, Chromium, Edge, Brave, Vivaldi, 네이버 웨일 중 설치된 브라우저로 탭과 주소창 없는 앱 창을 열고, 그것도 없으면 기본 브라우저로 엽니다. 데스크톱이 없는 Linux 서버에서는 창을 띄울 곳이 없어서, 🐝 버튼이 다른 컴퓨터에서 <code>hivemux connect</code>로 붙으라고 알려 주고 사무실은 그 컴퓨터에서 열립니다. 사무실 서버가 꺼져도 페이지가 멈추지 않습니다. "다시 연결하는 중"을 보여 주며 계속 다시 시도하고, 벌 사무실 창이면 서버를 스스로 다시 띄웁니다. 다시 붙으면 알려 줍니다. 다른 컴퓨터에서 붙은 화면에서 열면 그 컴퓨터(붙어 온 쪽)에 창이 열리고, 이 컴퓨터의 세션은 옆 사무실에 나옵니다. 두 컴퓨터 모두 0.1.28 이상이어야 합니다.</p>
   <p><b>3D 건물</b>: 사무실은 3D 유리 건물입니다.</p>
   <figure class="clip"><a href="office/office-ko.jpg"><img src="office/office-ko.gif" alt="3D 유리 건물에서 일하는 벌들과 질문을 들고 기다리는 벌" loading="lazy"></a><figcaption>책상에서 일하는 벌, 질문을 들고 기다리는 벌</figcaption></figure>
   <ul>
@@ -521,9 +521,9 @@ claude -c
     <figure><a href="office/list-ko.jpg"><img src="office/list-ko.jpg" alt="세션 목록 서랍" loading="lazy"></a><figcaption>☰ 세션 목록: 컴퓨터별로, 기다리는 세션 먼저</figcaption></figure>
     <figure><a href="office/plan-ko.jpg"><img src="office/plan-ko.jpg" alt="위에서 본 건물의 한 층" loading="lazy"></a><figcaption>층 하나를 열어 위에서 본 모습</figcaption></figure>
   </div>
-  <p><b>사무실에서 답하기</b>: 나를 기다리는 벌은 큰 말풍선으로 이유를 보여 줍니다. ✋ 승인(Claude가 쓴 명령 설명이나 고치려는 파일), 📋 계획 승인, ❓ 질문, ✎ MCP 서버의 입력 요청, ⚠ 오류입니다. 말풍선(또는 벌)을 누르면 터미널과 같은 선택지가 카드에 나오고, 누르면 그 자리에서 답이 들어갑니다. 글을 받는 선택지(직접 입력, 고칠 점 알려 주기)는 입력 칸이 열리고, 질문이 여러 개면 하나씩 답한 뒤 확인 화면이 나옵니다. 붙어 있는 다른 컴퓨터의 벌에도 됩니다. 그사이 화면이 바뀌었으면 아무것도 누르지 않습니다.</p>
+  <p><b>본부에서 답하기</b>: 나를 기다리는 벌은 큰 말풍선으로 이유를 보여 줍니다. ✋ 승인(Claude가 쓴 명령 설명이나 고치려는 파일), 📋 계획 승인, ❓ 질문, ✎ MCP 서버의 입력 요청, ⚠ 오류입니다. 말풍선(또는 벌)을 누르면 터미널과 같은 선택지가 카드에 나오고, 누르면 그 자리에서 답이 들어갑니다. 글을 받는 선택지(직접 입력, 고칠 점 알려 주기)는 입력 칸이 열리고, 질문이 여러 개면 하나씩 답한 뒤 확인 화면이 나옵니다. 붙어 있는 다른 컴퓨터의 벌에도 됩니다. 그사이 화면이 바뀌었으면 아무것도 누르지 않습니다.</p>
 
-  <p><b>퇴근과 출근</b>: 사무실 위쪽의 🌙 <b>퇴근</b> 버튼(또는 사이드바 빈 곳 오른쪽 클릭 → 모두 퇴근하기…)을 누르면 Claude를 끕니다. 컴퓨터별로 하거나 모두 한꺼번에 할 수 있습니다. 벌들은 박수를 치고 길을 따라 벌집 아파트로 걸어가, 자기 집으로 날아올라 들어갑니다. 집에 불이 켜지고 TV를 보거나 책이나 휴대폰을 보다가, 밤늦게는 잠듭니다. 일하거나 나를 기다리던 Claude는 야근하다가 끝나면 퇴근합니다. ☀️ <b>출근</b>을 누르면 모두 같은 대화로 다시 시작하고(<code>claude --resume</code>), 벌들은 날아 내려와 걸어서 출근합니다. 퇴근 중에 재부팅하면 다시 띄우지 않습니다.</p>
+  <p><b>퇴근과 출근</b>: 본부 위쪽의 🌙 <b>퇴근</b> 버튼(또는 사이드바 빈 곳 오른쪽 클릭 → 모두 퇴근하기…)을 누르면 Claude를 끕니다. 컴퓨터별로 하거나 모두 한꺼번에 할 수 있습니다. 벌들은 박수를 치고 길을 따라 벌집 아파트로 걸어가, 자기 집으로 날아올라 들어갑니다. 집에 불이 켜지고 TV를 보거나 책이나 휴대폰을 보다가, 밤늦게는 잠듭니다. 일하거나 나를 기다리던 Claude는 야근하다가 끝나면 퇴근합니다. ☀️ <b>출근</b>을 누르면 모두 같은 대화로 다시 시작하고(<code>claude --resume</code>), 벌들은 날아 내려와 걸어서 출근합니다. 퇴근 중에 재부팅하면 다시 띄우지 않습니다.</p>
   <p>Claude 하나나 프로젝트 하나만 먼저 퇴근시킬 수도 있습니다. 카드를 오른쪽 클릭 → 이 Claude 퇴근…, 또는 프로젝트 이름을 오른쪽 클릭 → 이 프로젝트 퇴근…을 고르면 나머지는 계속 일합니다. 카드는 사이드바에 흐리게 남고("퇴근 · 오른쪽 클릭으로 출근"), 오른쪽 클릭 → 출근을 고르면 같은 대화로 다시 출근합니다(그냥 누르면 아무 일도 없어서, 프로젝트를 고르다 잘못 눌러도 괜찮습니다). 모두 출근할 때도 같이 돌아옵니다.</p>
   <figure class="clip"><img src="office/shift-ko.gif" alt="퇴근: 벌들이 박수 치고 벌집 아파트의 자기 집으로 돌아간다" loading="lazy"><figcaption>퇴근: 박수를 치고 벌집 아파트의 자기 집으로</figcaption></figure>
   <div class="shots">
@@ -927,7 +927,7 @@ hivemux terminal iterm --off</pre></div>
     <div><code>hivemux-ports</code>, <code>hivemux-ports-ui</code><span>원격 연결 중 상대 컴퓨터의 개발 서버 포트를 이 컴퓨터로 잇기와 포트 목록 팝업</span></div>
     <div><code>hivemux-office</code><span>벌 사무실 창과 그 창이 읽는 로컬 웹 서버 (share/office)</span></div>
     <div><code>hivemux-paste</code><span>원격 화면의 Claude 칸에서 Ctrl+V: 접속한 컴퓨터 클립보드의 이미지나 Finder에서 복사한 파일 붙이기</span></div>
-    <div><code>hivemux-wake</code><span>원격 요청(붙여넣기, 사무실, 열기)을 접속한 컴퓨터에 알리기. 먼저 끊긴 연결이 남긴 대기를 정리한다</span></div>
+    <div><code>hivemux-wake</code><span>원격 요청(붙여넣기, 본부, 열기)을 접속한 컴퓨터에 알리기. 먼저 끊긴 연결이 남긴 대기를 정리한다</span></div>
     <div><code>hivemux-shift</code><span>퇴근과 출근: 모든 Claude, 또는 Claude 하나나 프로젝트 하나 끄기(야근 포함), 같은 대화로 다시 시작 (<code>shift</code>, <code>offwork.tsv</code>, <code>shift.log</code>)</span></div>
     <div><code>hivemux-bees</code><span>벌 명부와 꿀 장부: 입사, 퇴사, 재입사, 집, 꿀 순위 (<code>bees.json</code>, <code>honey.log</code>)</span></div>
     <div><code>hivemux-claude-update</code><span><code>hivemux update-claude</code>: Claude Code 업데이트 후 칸마다 새 버전으로 다시 시작 (기록: <code>claude-update.log</code>)</span></div>

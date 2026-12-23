@@ -47,7 +47,7 @@ class RouteTest(unittest.TestCase):
             self.assertRegex(f.read(), r"routed\tm\w+\thivemux-qa\ts\n")
 
     def test_others_go_the_native_way(self):
-        for to in ("wooriga-community-planner", "user", "*", "hivemux-core"):
+        for to in ("other-community-planner", "user", "*", "hivemux-core"):
             out, ho, ib = self.go(to)
             self.assertEqual(out, "", to)
         self.assertEqual(ib.waiting("qa"), [])

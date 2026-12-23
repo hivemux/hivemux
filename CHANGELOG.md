@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.130 — 2026-12-23
+
+- The office window is now called HQ (본부): the sidebar button, the menu's first item and `hivemux hq`. `hivemux office` still works, and the bee scene is still the bee office.
+- The team page is redrawn: a rail on the left, a top bar that gives way on small screens (phone: tabs stay in the header and scroll sideways, 44 px targets), five looks to pick under **Aa** (paper and ink, control room, dashboard, hive, kanban) beside the text size.
+- **My turn** tab: what waits for you, with a kind filter, a list with the detail beside it, approvals, **Send all** / mark all read, keys J/K, and **All projects** to see every project with something waiting. A sent answer waits 5 seconds with an **Undo**; **Past** shows the last 7 days.
+- **Answers** tab: any role's answer to what you typed in its window is kept for 30 days, with line breaks, and can be reopened. An answer says waiting or not sent, and why; one stuck for 10 minutes offers **Wake**. A message to a busy role is not typed into it: it waits until the role rests.
+- **Status** tab (was Progress): roles as a table with state counts as filters; Enter opens a role in **Setup**, which has its own drawer (Basics / Model / Prompt). **Board** shows the lead's board, deploy lanes and role notes (click one for the full note). **Docs** and **Report** follow the same design.
+- Questions: `hivemux team ask --update/--withdraw/--checked` and a daily refresh of the open ones; roles are told to date a past question so Past can show when.
+- Deploys: a lane's `require` commands and blocking watches hold its ship until they pass or are overridden with a reason; a release is followed after it leaves the lane, a stalled one is reported, a newer release closes the older open ones, and the queue refuses a piece that was sent back until it is sent again.
+- `hivemux worktree keep` keeps a worktree on purpose (owner role, until a date, 30 days at most); `done` refuses a kept one. `hivemux ps` lists servers and subagent processes with their owner role; a stop only touches processes it can prove are the subagent's own.
+- `team.toml` `[deny]` lists commands a role may not run (a bad list shows one line and never stops the guards). `.hivemux/env.md` goes into every role's start text. `hivemux team deadline add/done/list` puts a countdown line in the shared header. The lead gets a digest of open work, at most every 30 minutes.
+- A command aimed at another team's state is refused (messages still go, with the sender shown). A role in a pane, a folder or a worktree is matched to the right team, and a shell that outlived its tmux no longer types into a pane.
+- Every prompt you type is kept whole in the role records; roles' notes records are searchable with `ref search` and backed up daily.
+- Sidebar: its width no longer jumps when a bigger screen switches to a session a smaller one was on (`hivemux-switch` and the session trees); a resting sidebar tries its tmux calls again instead of leaving panes unmarked; the status line's spinner moves once a second.
+- Revive: a pane at a bare shell gets its mouse and screen reset; a failed resume is retried after 10 minutes and an hour with the error logged; resumes run six at a time and type only into a shell.
+- `hivemux connect` keeps host keys in hivemux's own known_hosts under the remembered name, so a changed IP or an edit to `~/.ssh/known_hosts` no longer breaks it. A disconnected Mac's pages leave the office at once.
+- An API-key terminal without Python 3.10+ shows one notice and runs plain Claude Code on the key; the Homebrew formula depends on python@3.13.
+- Team page: every value from team data is escaped in attributes and text (timeline role id, report card model and effort, state classes); audit tests fail on any unescaped value.
+- The office server's listen backlog is 128, so a page loading many files at once is not reset.
+
 ## 0.1.129 — 2026-12-19
 
 - A kill that reaches far more than meant is refused before it runs, for every Claude and subagent: pkill/pgrep options after the pattern (macOS reads them as more patterns), a pkill pattern that matches common processes (claude, node, tmux, Chrome, `npm run dev`), several patterns or none, killall of a common name, `kill -1`. Commands inside `$(...)`, backticks, `sh -c`, `eval` and `timeout` are read too; text that only mentions them passes. Every hivemux Claude gets the rule at start.
@@ -235,7 +255,7 @@
 
 - API key accounts: the spending shown for a key starts again from 0 when its credit runs out (the API terminal
   is told "Credit balance is too low", or the account list finds the key has no credit), so it shows what was
-  spent since the key was topped up: "kimeg-api on this computer since credit ran out 12-05 $3.20". It used to
+  spent since the key was topped up: "other-api on this computer since credit ran out 12-05 $3.20". It used to
   add up everything the key ever spent on this computer and never went down.
 
 ## 0.1.110 — 2026-12-07
@@ -279,7 +299,7 @@
   answer is for hivemux, so a Claude that was resting goes back to resting. One that had an answer you had not
   read stays done.
 - The status line names the account the Claude in front of you runs on. While it has not moved yet it says so
-  ("◉ default → jijh-api"); before, it named the account it would move to, as if it had already moved.
+  ("◉ default → other2-api"); before, it named the account it would move to, as if it had already moved.
 - German: the screens now say "Konto" like the docs, instead of mixing "Account" and "Konto".
 
 ## 0.1.107 — 2026-12-04
@@ -608,7 +628,7 @@
 
 ## 0.1.100 — 2026-12-01
 
-- API terminal: the name others find a session by (a team lead asked to message "wooriga-perf") stayed an old
+- API terminal: the name others find a session by (a team lead asked to message "other-perf") stayed an old
   one: the name given in the sidebar was shown but not passed on, and `/rename`, which the sidebar sends, went to
   Claude as a question. It now takes the sidebar's name, and `/rename <name>` renames it there and then (on the
   same conversation, and in its transcript, so the name stays on going back to Claude Code).
@@ -812,7 +832,7 @@
   balance is too low").
 - The API terminal's cost is right: it added up the SDK's running total at every answer, as if each were the
   turn's own, so the sum under the prompt and the cost after each answer grew far beyond what was spent.
-- Under the prompt the API terminal also shows what all its API key's terminals have spent ("jijh-api total
+- Under the prompt the API terminal also shows what all its API key's terminals have spent ("other2-api total
   $12.30"), kept in a ledger per key (sdk/cost/<account>.tsv) from this version on.
 - When the API key's credit is used up, the API terminal says so in red under the error and asks to change the
   project's account; it does not move by itself.

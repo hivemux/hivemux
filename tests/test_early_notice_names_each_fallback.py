@@ -30,10 +30,10 @@ class MoveTargets(unittest.TestCase):
     def test_each_project_own_fallback_is_named(self):
         with tempfile.TemporaryDirectory() as tmp:
             m = load(tmp)
-            own = {"wooriga": "shinjb-api", "hivemux": "shared"}
+            own = {"projA": "stage-api", "hivemux": "shared"}
             m.fallback = lambda sess=None: own.get(sess)
-            moving = [("%1", "wooriga"), ("%2", "hivemux"), ("%3", "wooriga")]
-            self.assertEqual(m.move_targets(moving, "shared"), "shared, shinjb-api")
+            moving = [("%1", "projA"), ("%2", "hivemux"), ("%3", "projA")]
+            self.assertEqual(m.move_targets(moving, "shared"), "shared, stage-api")
 
     def test_falls_back_to_the_given_one_when_none_known(self):
         with tempfile.TemporaryDirectory() as tmp:
