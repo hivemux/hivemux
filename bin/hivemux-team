@@ -3484,8 +3484,23 @@ def _inbox_turn_end(session, folder, rid, transcript):
     claims_only = not any(re.match(r"\s*[*_`#-]*\s*(Done|Blocked)\b", l) for l in said.splitlines())
     if claims_only and any(m["from"] == "queue" for m in named) and queue_on(folder):
         named = [m for m in named if m["from"] != "queue" or queue_submitted(folder, rid, m["acked_at"])]
+    if named and queue_on(folder):          # a reject notice stays open while its piece is still in rejected/: only a re-send or a drop settles it
+        left = {hivemux_inbox.task_stem(t) for r, t in open_rejects(folder) if r == rid}
+        def open_reject(m):
+            t = hivemux_inbox.QUEUE_TASK.match(m["body"]) if m["from"] == "queue" else None
+            return bool(t) and hivemux_inbox.task_stem(t.group(1)) in left
+        named = [m for m in named if not open_reject(m)]
     if named:
         ib.close_open(rid, only={m["id"] for m in named})
+
+
+def open_rejects(folder):
+    """[(role, task)] of the pieces sent back and still open in the queue's rejected/ / 돌려보낸 채 열린 조각"""
+    d = os.path.join(folder, ".hivemux", "queue", "rejected")
+    try:
+        return sorted(tuple(n[:-6].partition("__")[::2]) for n in os.listdir(d) if n.endswith(".patch") and "__" in n)
+    except OSError:
+        return []
 
 
 def queue_on(folder):
@@ -3499,7 +3514,7 @@ def queue_on(folder):
 def queue_submitted(folder, rid, since):
     """Has the role put a piece in the queue (waiting, taken, or sent back) since `since`? / 역할이 줄에 낸 것이 있나"""
     q = os.path.join(folder, ".hivemux", "queue")
-    for d in (q, os.path.join(q, "done"), os.path.join(q, "rejected"), os.path.join(q, "rejected", "closed")):
+    for d in (q, os.path.join(q, "done")):          # not rejected/: a sent-back piece keeps the mtime of its submit, it is no new submission
         try:
             for n in os.listdir(d):
                 if n.startswith(rid + "__") and n.endswith(".msg") and os.path.getmtime(os.path.join(d, n)) >= since - 5:
