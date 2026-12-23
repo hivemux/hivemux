@@ -287,11 +287,11 @@ class S3(unittest.TestCase):
             open(os.path.join(q, "dev__fix-7.msg"), "w").write("x")
             team.inbox_turn_end("s", folder, "dev", transcript("Queued: fix-7"))
             self.assertNotIn(b, [m["id"] for m in ib.open_items("dev")])
-        for sub in ("rejected", os.path.join("rejected", "closed")):       # a piece the queue already sent back still counts
+        for sub in ("rejected", os.path.join("rejected", "closed")):       # a piece the queue sent back is no new submission
             folder = tempfile.mkdtemp()
             os.makedirs(os.path.join(folder, ".hivemux", "queue", sub))
             open(os.path.join(folder, ".hivemux", "queue", sub, "dev__fix-7.msg"), "w").write("x")
-            self.assertTrue(team.queue_submitted(folder, "dev", 0), sub)
+            self.assertFalse(team.queue_submitted(folder, "dev", 0), sub)
         folder, ib, (a, b) = self.two("queue", "queue: fix-7 was rejected, it does not apply. Rebase")
         with mock.patch.object(team, "load", return_value={"role": []}), mock.patch.object(team, "team_dir", return_value=folder):
             team.inbox_turn_end("s", folder, "dev", transcript("Queued: fix-7"))   # [queue] off: as before
