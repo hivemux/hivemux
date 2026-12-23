@@ -844,7 +844,7 @@ function ago(at) {
   if (s < 3600) return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   return tr(`${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`, `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`);
 }
-const since = r => r.running && r.since && (r.state === 'run' || r.state === 'wait') ? ` <time data-since="${r.since}">${ago(r.since)}</time>` : '';
+const since = r => r.running && r.since && (r.state === 'run' || r.state === 'wait') ? ` <time data-since="${esc(r.since)}">${ago(r.since)}</time>` : '';
 const stateTag = r => { const k = kOf(r); return `<span class="st ${k}">${tr(...STATE[k])}${since(r)}</span>`; };
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => { el.textContent = ago(+el.dataset.since); }), 1000);
 // the context against the diet line: how full, and whether it is near or past / 다이어트 기준에 대한 컨텍스트: 얼마나 찼나, 가깝거나 넘었나
@@ -1103,11 +1103,11 @@ function aiDiff(plan) {   // what the proposed team changes / 제안된 팀이 �
   for (const r of plan.roles) {
     const o = now.find(x => x.id === r.id);
     const flags = x => [x.model, x.effort, advTag(x), x.subagents ? tr('서브에이전트 ', 'subagents ') + x.subagents : '', x.lead ? tr('리드', 'lead') : '', x.readonly ? tr('읽기 전용', 'read-only') : '', x.worktree ? tr('워크트리', 'worktree') : ''].filter(Boolean).join(' · ');
-    if (!o) rows.push(['add', tr('추가', 'Add'), `${esc(r.name)} — ${flags(r)}${r.like ? tr(` (지시문: ${esc((now.find(x => x.id === r.like) || { name: r.like }).name)} 기반)`, ` (prompt based on ${esc((now.find(x => x.id === r.like) || { name: r.like }).name)})`) : ''}`]);
-    else if (flags(o) !== flags(r) || o.name !== r.name) rows.push(['mod', tr('변경', 'Change'), `${esc(o.name)}${o.name !== r.name ? ' → ' + esc(r.name) : ''}: ${flags(o)} → ${flags(r)}`]);
+    if (!o) rows.push(['add', tr('추가', 'Add'), `${esc(r.name)} — ${esc(flags(r))}${r.like ? tr(` (지시문: ${esc((now.find(x => x.id === r.like) || { name: r.like }).name)} 기반)`, ` (prompt based on ${esc((now.find(x => x.id === r.like) || { name: r.like }).name)})`) : ''}`]);
+    else if (flags(o) !== flags(r) || o.name !== r.name) rows.push(['mod', tr('변경', 'Change'), `${esc(o.name)}${o.name !== r.name ? ' → ' + esc(r.name) : ''}: ${esc(flags(o))} → ${esc(flags(r))}`]);
   }
   for (const o of now) if (!ids.has(o.id)) rows.push(['del', tr('삭제', 'Remove'), esc(o.name)]);
-  if (plan.diet_at && team() && team().diet && team().diet.at !== plan.diet_at) rows.push(['mod', tr('변경', 'Change'), tr(`다이어트 기준: ${team().diet.at}K → ${plan.diet_at}K`, `Diet threshold: ${team().diet.at}K → ${plan.diet_at}K`)]);
+  if (plan.diet_at && team() && team().diet && team().diet.at !== plan.diet_at) rows.push(['mod', tr('변경', 'Change'), tr(`다이어트 기준: ${esc(team().diet.at)}K → ${esc(plan.diet_at)}K`, `Diet threshold: ${esc(team().diet.at)}K → ${esc(plan.diet_at)}K`)]);
   if (!team()) rows.unshift(['add', tr('템플릿', 'Template'), esc(plan.template === 'empty' ? tr('빈 팀', 'Empty team') : ((D.templates || []).find(t => t.id === plan.template) || { name: plan.template }).name)]);
   return rows;
 }
@@ -1354,14 +1354,14 @@ function progRoles(t) {
   const body = rows.map(r => {
     const k = kOf(r), f = fill(r), line = r.diet.how === 'off' ? tr('다이어트 끔', 'diet off') : `${r.diet.at}K`;
     const diet = [r.dieting && DIETING[r.dieting] ? tr(...DIETING[r.dieting]) : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
-    return `<tr class="${k}" tabindex="0" data-act="open" data-id="${r.id}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
+    return `<tr class="${k}" tabindex="0" data-act="open" data-id="${esc(r.id)}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
       <td><span class="dot ${k}"></span></td>
       <td><b>${esc(r.name)}</b>${r.lead ? ` <span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}</td>
       <td class="doing small">${esc(doingOf(t, r))}</td>
       <td>${stateTag(r)}</td>
       <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${r.diet.at}K`, `Context ${K(r.ctx)} of ${r.diet.at}K`)}"><i class="${f.cls || k}" style="width:${f.pct.toFixed(1)}%"></i></span>
         <span class="ctxline ${f.cls}">${r.ctx ? `${K(r.ctx)} / ${line}` : line}</span></td>
-      <td class="muted small">${esc(diet)}<span class="racts">${r.pane ? `<button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창으로 가기', 'Go to window')}</button>` : ''}${r.running && !r.dieting && r.diet.how !== 'off' ? `<button class="btn small" type="button" data-act="dietnow" data-id="${r.id}">${tr('지금 다이어트', 'Diet now')}</button>` : ''}</span></td></tr>`;
+      <td class="muted small">${esc(diet)}<span class="racts">${r.pane ? `<button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창으로 가기', 'Go to window')}</button>` : ''}${r.running && !r.dieting && r.diet.how !== 'off' ? `<button class="btn small" type="button" data-act="dietnow" data-id="${esc(r.id)}">${tr('지금 다이어트', 'Diet now')}</button>` : ''}</span></td></tr>`;
   }).join('');
   return `<table class="rtbl"><thead><tr><th scope="col"></th><th scope="col">${tr('역할', 'Role')}</th><th scope="col">${tr('지금 하는 일', 'Doing now')}</th><th scope="col">${tr('상태', 'State')}</th><th scope="col">${tr('컨텍스트', 'Context')}</th><th scope="col">${tr('다이어트', 'Diet')}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
@@ -1376,7 +1376,7 @@ function progTidy(t) {
     const pct = Math.round(r.ctx / (r.diet.at * 1000) * 100), how = r.diet.how === 'compact' ? tr('압축합니다', 'compacts') : tr('노트를 정리하고 새로 시작합니다', 'writes its notes and starts fresh');
     out.push(`<div class="card item"><div class="ih"><b>${r.dieting && DIETING[r.dieting] ? tr(`${esc(r.name)} · ${DIETING[r.dieting][0]}`, `${esc(r.name)} · ${DIETING[r.dieting][1]}`) : tr(`${esc(r.name)} · 다이어트 예정`, `${esc(r.name)} · Diet coming`)}</b></div>
       <p>${tr(`${esc(r.name)}이(가) ${r.diet.at}K 기준의 ${pct}%입니다. 쉴 때 ${how}.`, `${esc(r.name)} is at ${pct}% of its ${r.diet.at}K line; when idle it ${how}.`)}</p>
-      ${r.dieting ? '' : `<div class="iacts"><button class="btn" type="button" data-act="dietnow" data-id="${r.id}">${tr('지금 다이어트', 'Diet now')}</button></div>`}</div>`);
+      ${r.dieting ? '' : `<div class="iacts"><button class="btn" type="button" data-act="dietnow" data-id="${esc(r.id)}">${tr('지금 다이어트', 'Diet now')}</button></div>`}</div>`);
   });
   return out.join('');
 }
@@ -1746,11 +1746,11 @@ function qDetail(t, x) {
     : (rl ? `<div class="sstate s-${rl.c}" role="status"><b>${esc(rl.t)}</b></div>` : '') + (q.updated && ((S.drafts[k] || '').trim() || S.picks[k]) && !q.refreshing ? `<div class="sstate s-failed" role="status"><b>${tr('질문이 바뀌었습니다', 'The question changed')}</b> <span class="muted small">${tr('쓴 글은 그대로 있습니다', 'What you wrote is still here')}</span></div>` : '');
   const sent = s && s.st !== 'failed' ? `<div class="sstate s-${s.st}" role="status"><b>${esc(sendLine(t, q, s))}</b>${s.st === 'ready' ? `<i class="sbar" style="animation-duration:${SEND_MS}ms;animation-delay:-${Date.now() - s.at}ms"></i>` : ''}
       <div class="sprev">${esc(s.text)}</div>${s.st === 'sent' ? `<span class="muted small">${tr('역할이 받아 기록하면 닫힙니다', 'It closes when the role records it')}</span>` : ''}${s.st === 'sent' && Date.now() - s.at > STUCK_MS && r ? ` <button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? ` <button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}` : ''}${s.st === 'done' ? `<span class="muted small">${tr('지난 질문에서 볼 수 있습니다', 'You can see it under past questions')}</span>` : ''}</div>` : s ? `<div class="sstate s-failed" role="alert"><b>${esc(sendLine(t, q, s))}</b></div>` : '';
-  return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${x.pos}</span>` : ''}</div>
+  return `<div class="card bq ask"><div class="qh"><span class="chip c-wait">${tr('질문', 'Question')}</span><span class="muted small">${esc(r ? r.name : '?')} · ${esc(D.project.name || S.project || '')}</span>${x.pos ? `<span class="muted small tpos">${esc(x.pos)}</span>` : ''}</div>
     <h3 class="qtitle">${esc(x.title)}</h3>
     ${refBlock}
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
-    ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${esc(k)}" data-v="${o.k}" aria-pressed="${S.picks[k] === o.k}"${lock ? ' disabled' : ''}><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${esc(k)}" data-v="${esc(o.k)}" aria-pressed="${S.picks[k] === o.k}"${lock ? ' disabled' : ''}><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
     ${sent}
@@ -1760,7 +1760,7 @@ function qDetail(t, x) {
       ${s && s.st !== 'ready' && s.st !== 'failed' ? `<button class="btn${s.st === 'done' ? ' primary' : ''}" type="button" data-act="qnext">${tr('다음 질문', 'Next question')} <kbd>⌥↓</kbd></button>` : ''}<span style="flex:1"></span>
       ${r && r.pane ? `<button class="btn" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창에서 답하기', 'Answer in its window')} <kbd>W</kbd></button>` : ''}
       ${x.ghost || qChecking(q) ? '' : `<button class="btn" type="button" data-act="qrefresh" data-q="${esc(k)}">${tr('다시 확인', 'Check again')}</button>`}
-      ${x.ghost ? '' : `<button class="btn" type="button" data-act="qdone" data-i="${q.i}" data-head="${esc(q.head)}" data-id="${esc(q.id || '')}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button>`}<button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
+      ${x.ghost ? '' : `<button class="btn" type="button" data-act="qdone" data-i="${esc(q.i)}" data-head="${esc(q.head)}" data-id="${esc(q.id || '')}">${tr('창에서 이미 답했어요', 'Already answered in the window')}</button>`}<button class="btn ghost" type="button" data-act="tlater">${tr('나중에', 'Later')} <kbd>L</kbd></button></div></div>`;
 }
 function pastDetail(t, x) {
   return `<div class="card bq quiet"><div class="qh"><span class="chip c-done">${x.pq.withdrawn ? tr('거둠', 'Withdrawn') : tr('답함', 'Answered')}</span>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ''}<time>${when(x.at)}</time></div>
@@ -1770,7 +1770,7 @@ function apDetail(t, x) {
   if (x.trust) return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span></div><h3 class="qtitle">${x.title}</h3>
     <p>${tr(`${esc(x.who)}이(가) 이 폴더를 신뢰할지 확인을 요청하고 있습니다. 처음 여는 폴더이기 때문입니다.`, `${esc(x.who)} ask whether to trust this folder, as it is opened for the first time.`)}</p>
     <code>${esc(D.project.folder)}</code><div class="iacts"><button class="btn primary" type="button" data-act="trust">${tr('이 폴더를 신뢰하고 시작', 'Trust it and start')}</button></div></div>`;
-  return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span>${x.r.since ? `<time data-since="${x.r.since}">${ago(x.r.since)}</time>` : ''}</div><h3 class="qtitle">${esc(x.title)}</h3>
+  return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span>${x.r.since ? `<time data-since="${esc(x.r.since)}">${ago(x.r.since)}</time>` : ''}</div><h3 class="qtitle">${esc(x.title)}</h3>
     <p>${tr('권한 요청이나 질문에 답을 기다리고 있습니다. 창에서 답하면 이어서 일합니다.', 'It waits for an answer to a permission request or a question; answer in its window and it carries on.')}</p>
     <div class="iacts">${x.r.pane ? `<button class="btn primary" type="button" data-act="goto" data-pane="${esc(x.r.pane)}">${tr('창으로 이동', 'Go to window')}</button>` : ''}</div></div>`;
 }
@@ -1907,7 +1907,7 @@ function deployCards(dep, stalls) {
     return `<div class="dlane"><h3>${esc(name)}</h3>${cards.map(({ r, sts, state }) => `<div class="card drel${staleDeploy(r, state) ? ' stale' : ''}">
       <div class="drh"><span class="drv">${esc(r.id)}</span><span class="dpill ${state[0]}">${esc(state[1])}</span>${stl(r) ? stalled(stl(r)) : ''}${staleDeploy(r, state) ? `<span class="dpill fail">⚠ ${tr(`${Math.floor((Date.now() / 1000 - r.at) / 86400)}일째 진행 중`, `${Math.floor((Date.now() / 1000 - r.at) / 86400)} days in progress`)}</span><button class="btn small" type="button" data-act="dpclose" data-lane="${esc(r.lane)}" data-id="${esc(r.id)}">${tr('기록 닫기', 'Close record')}</button>` : ''}${r.note ? `<span class="muted small">${esc(r.note)}</span>` : ''}<span class="muted small" style="margin-left:auto">${when(r.at)}</span></div>
       ${staleDeploy(r, state) ? `<div class="muted small">${tr('오래 멈춘 기록입니다. 이미 끝났다면 닫아 주세요.', 'This record has been stuck a long time. If it is already over, close it.')}</div>` : ''}
-      <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${x.st}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
+      <div class="dpipe" style="--n:${sts.length}">${sts.map(x => `<div class="dst ${esc(x.st)}"${x.sub ? ` title="${esc(dpName(x.k) + ' · ' + x.sub)}"` : ''}>${x.st === 'run' && x.w < 1 ? `<i style="width:${Math.round(x.w * 100)}%"></i>` : ''}<span class="dsl">${esc(dpName(x.k))}${x.nof && x.st !== 'done' ? ' ' + esc(x.nof) : ''}</span></div>`).join('')}</div>
       ${dpTries(sts, r)}
       ${dpContents(r)}
       ${r.items && r.items.length ? `<div class="dits">${r.items.map(i => `<span class="dit${i.held ? ' held' : ''}">${esc(i.text)}</span>`).join('')}</div>` : ''}</div>`).join('')}
@@ -2289,7 +2289,7 @@ function orgChart(t) {
   const flow = flowOf(t), lead = t.roles.find(r => r.lead), kids = flow.filter(r => r !== lead);
   const node = r => { const k = kOf(r), lv = LVN[r.level];
     const ml = [r.model, r.effort, advTag(r), r.worktree ? tr('워크트리', 'worktree') : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
-    return `<button type="button" class="node${r.lead ? ' lead' : ''} k-${k}" data-act="node" data-id="${r.id}" draggable="true" aria-pressed="${r.id === S.sel}">
+    return `<button type="button" class="node${r.lead ? ' lead' : ''} k-${k}" data-act="node" data-id="${esc(r.id)}" draggable="true" aria-pressed="${r.id === S.sel}">
       <span class="nh"><span class="dot ${k}"></span><b>${esc(r.name)}</b>${r.lead ? `<span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}<span class="sr">${tr(...STATE[k])}</span></span>
       <span class="mono ml" title="${esc(ml)}">${esc(ml)}</span>
       <span class="lvrow"><span class="lv" role="img" aria-label="${tr('수준', 'Level')} ${r.level ? word(LEVELS, r.level) : tr('직접 설정', 'custom')}">${[1, 2, 3, 4].map(i => `<i class="${lv && i <= lv ? 'on' : ''}"></i>`).join('')}</span>${r.level ? '' : `<span class="lvw">${tr('직접 설정', 'Custom')}</span>`}</span>
@@ -2705,7 +2705,7 @@ const ACT = {
   noteclose: () => { $('#ndrawer').hidden = true; },
   open: b => { S.sel = b.dataset.id; setTab('setup'); },
   dclose: () => { S.sel = ''; redraw(); },
-  node: b => { if (S.sel === b.dataset.id) { S.sel = ''; redraw(); return; } S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${S.sel}"]`)?.focus(); },
+  node: b => { if (S.sel === b.dataset.id) { S.sel = ''; redraw(); return; } S.sel = b.dataset.id; S.ptab = 'mine'; redraw(); $(`.node[data-id="${esc(S.sel)}"]`)?.focus(); },
   move: b => { const ids = flowOf(team()).map(r => r.id), i = ids.indexOf(S.sel), j = i + +b.dataset.d; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(ids); },
   goto: b => post('/goto', S.ssh ? { pane: b.dataset.pane, ssh: S.ssh } : { pane: b.dataset.pane }),
   tlater: () => turnStep(1),
