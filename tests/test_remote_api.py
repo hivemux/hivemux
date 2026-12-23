@@ -289,9 +289,10 @@ class PostFields(unittest.TestCase):
     def test_an_unknown_via_with_rid_or_dev_is_refused_and_acts_nowhere(self):
         saved = O.teams.folders; self.addCleanup(setattr, O.teams, "folders", saved)
         O.teams.folders = lambda: {"alpha": self.f}
-        for extra in ({"rid": "r1"}, {"dev": "ph"}, {"rid": "r1", "dev": "ph"}):
-            r = O.remote_api(["post", "question/done", json.dumps({"project": "alpha", "via": "voice2", **extra})], ["alpha"])
-            self.assertEqual(r, {"ok": False, "say": "Unknown via"}, extra)
+        for via in ({"via": "voice2"}, {}, {"via": ""}, {"via": None}):         # an unknown, a missing and an empty via
+            for extra in ({"rid": "r1"}, {"dev": "ph"}, {"rid": "r1", "dev": "ph"}):
+                r = O.remote_api(["post", "question/done", json.dumps({"project": "alpha", **via, **extra})], ["alpha"])
+                self.assertEqual(r, {"ok": False, "say": "Unknown via"}, (via, extra))
         self.assertFalse(os.path.exists(os.path.join(self.f, ".hivemux", "remote.log")))
         self.assertFalse(os.path.exists(os.path.join(self.f, ".hivemux", "remote-rid.json")))
 
