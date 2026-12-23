@@ -152,6 +152,26 @@ class RemoteApi(unittest.TestCase):
                 self.assertEqual(self.call("post", action, json.dumps(req)), same, (action, req))
         self.assertEqual(self.posted, [])
 
+    def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
+        called = []
+        saved = O.teams.lead_message
+        O.teams.lead_message = lambda *a: called.append(a) or "sent"
+        self.addCleanup(setattr, O.teams, "lead_message", saved)
+        O.team_post = self.saved["team_post"]            # setUp stubs it; the real one is under test
+        for req in ({"text": "x"}, {"project": "", "text": "x"}, {"project": "  ", "text": "x"}):
+            self.assertEqual(O.team_api(["post", "lead/message", json.dumps(req)]), {"ok": False, "say": "No such project"})
+        self.assertEqual(called, [])
+        for kind in ("report", "prompt", "file"):
+            self.assertEqual(O.team_api([kind, "", "x"]), {"ok": False, "say": "No such project"}, kind)
+
+    def test_empty_project_from_a_team_folder_and_a_pane_types_nowhere(self):
+        import subprocess
+        env = dict(os.environ, TMUX_PANE="%0")           # a server started from a pane keeps its folder; a team pane has its pane
+        for cwd in (self.a, os.getcwd()):
+            r = subprocess.run([sys.executable, os.path.join(BIN, "hivemux-office"), "--team-api", "post", "lead/message", json.dumps({"project": "", "text": "x"})],
+                               capture_output=True, text=True, env=env, cwd=cwd, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"ok": False, "say": "No such project"}))
+
 
 class PostFields(unittest.TestCase):
     """docs/remote-seam.md §3, check 8f: via / dev / rid"""

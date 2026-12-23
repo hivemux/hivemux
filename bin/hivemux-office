@@ -1681,6 +1681,8 @@ def team_api(argv):
     if kind == "answers":         # "" = every team project here / "" 는 여기의 모든 팀 프로젝트
         name = argv[2] if len(argv) > 2 else ""
         return {"items": answers(name, None, "one" if name else "all", len(argv) > 3 and argv[3] == "1", remotes=False)}
+    if kind in ("report", "prompt", "file") and len(argv) > 2 and not argv[2].strip():
+        return {"ok": False, "say": "No such project"}
     if kind == "report" and len(argv) > 2:
         ok, rep = team_call(teams.report, argv[2], (argv[3] if len(argv) > 3 else "") or None)
         return {"ok": ok, "report": rep if ok else None, "say": "" if ok else rep}
@@ -1797,6 +1799,8 @@ def _team_post(action, req):
     project = str(req.get("project", ""))
     if action == "file/open":           # this computer's browser, not the project's / 프로젝트가 있는 컴퓨터가 아니라 이 컴퓨터의 브라우저
         return open_in_browser(req)
+    if not project.strip():             # never the caller's pane or folder: a post names its project / 부른 쪽의 칸이나 폴더로 대신하지 않는다
+        return {"ok": False, "say": "No such project"}
     if req.get("ssh"):
         host = str(req["ssh"])
         ok, out = remote_team(host, ["post", action, json.dumps({k: v for k, v in req.items() if k != "ssh"})],
