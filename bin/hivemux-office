@@ -1700,10 +1700,19 @@ def team_api(argv):
     return {"ok": False, "say": "?"}
 
 
+def remote_only(only):
+    """The enabled names whose folder is shared with no name that is not enabled: enabling goes by folder (realpath), so a second
+    session in a switched-off team's folder never opens that team / 켠 이름 중, 폴더를 켜지 않은 이름과 나누지 않는 것만"""
+    where = {n: os.path.realpath(f) for n, f in teams.folders().items() if f}
+    off = {where[n] for n in where if n not in only}
+    return [n for n in only if n not in where or where[n] not in off]
+
+
 def remote_api(argv, only):
     """--team-api --remote: the same calls for the paid Remote add-on, for the projects it enabled (`only`) and nothing else.
     An unknown project and a not enabled one answer the same, so a name is never confirmed to exist"""
     seam = hivemux_remote_seam
+    only = remote_only(only)
     kind = argv[0] if argv else ""
     name = argv[1] if len(argv) > 1 else ""
     if kind == "turns":       # file reads only: how many questions and answers wait, per enabled project

@@ -96,7 +96,7 @@ Never in the first version: `disband`, `role/delete`, `role/add`, `role`, `mode`
 Owned by the add-on (`<state dir>/enabled.json`, `hivemux remote project on|off|list <name>`); default off. Core gives the connector the list as `--only` on every call; core keeps no copy.
 A menu entry "Remote: on/off" in the page's project menu may run that command later; it needs nothing new from core.
 
-## 6. Entry and keeper (R13..R15)
+## 6. Entry and Guard (R13..R15)
 
 Found while writing this: `bin/hivemux-remote` already exists in core (the tmux key `prefix R`: a Claude Remote Control window). `bin/hivemux`'s extension lookup skips any name that also exists in `$HM_BIN`,
 so an add-on called `hivemux-remote` would never be reached by `hivemux remote`. Decision proposed here (lead to confirm):
@@ -104,7 +104,7 @@ so an add-on called `hivemux-remote` would never be reached by `hivemux remote`.
 - The add-on binary is **`hivemux-remote-team`** (name for the extension mechanism: `remote-team`).
 - Core adds in `bin/hivemux`: `remote) shift; ... exec` that add-on with `HIVEMUX_BIN=<core bin>`, `HX_OFFICE=<bin/hivemux-office>`, `HX_STATE=~/.local/share/hivemux/remote`; without it, one line to stderr: `Remote is a paid add-on: https://hivemux.dev` (exit 2, the line in the person's language). `hivemux remote` never starts anything else.
 - Subcommands belong to the add-on: `pair`, `devices`, `revoke`, `on`, `off`, `project`, `run`, `status`.
-- The keeper is the existing extension hook: `hivemux extensions-start` runs `hivemux-remote-team background` whenever the tmux server loads its settings (it must do nothing when already running). `hivemux remote on` may also add a launchd agent
+- The Guard is the existing extension hook: `hivemux extensions-start` runs `hivemux-remote-team background` whenever the tmux server loads its settings (it must do nothing when already running). `hivemux remote on` may also add a launchd agent
   for a Mac with no tmux server; core has no launchd helper for this and does not need one. `remote off` removes it. (R14: this is the answer; no core launchd code.)
 - State dir (R15): `~/.local/share/hivemux/remote/`. `hivemux doctor` and `hivemux uninstall` leave it alone (uninstall says so in one line); a test lists the paths core removes.
 

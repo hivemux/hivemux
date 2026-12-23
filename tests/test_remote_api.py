@@ -56,6 +56,16 @@ class RemoteApi(unittest.TestCase):
         for word in ("~/notes", "~/y"):
             self.assertNotIn(word, seam.say_clean(f"see {word} here"))
 
+    def test_n31_a_second_name_in_a_switched_off_folder_stays_closed(self):
+        O.teams.folders = lambda: {"alpha": self.a, "gamma": self.a, "beta": self.b}      # gamma's pane sits in alpha's folder
+        for argv in (("state", "gamma"), ("report", "gamma"), ("answers", "gamma"), ("prompt", "gamma", "dev")):
+            self.assertEqual(self.call(*argv, only=("gamma",)), {"ok": False, "say": "No such project"}, argv)
+        self.assertEqual(self.call("turns", only=("gamma",)), {})
+        self.assertEqual(self.call("post", "answer", json.dumps({"project": "gamma", "via": "remote"}), only=("gamma",)), {"ok": False, "say": "No such project"})
+        self.assertEqual(self.posted, [])
+        self.assertEqual(self.call("state", "gamma", only=("gamma", "alpha"))["project"]["project"], "alpha")      # both on: folder is on
+        self.assertEqual(self.call("state", "beta", only=("beta",))["project"]["project"], "alpha")
+
     def test_e_a_project_not_enabled_is_not_confirmed(self):
         for kind in (("state", "beta"), ("state", "nosuch"), ("report", "beta"), ("file", "beta", "x.md"), ("prompt", "beta", "dev"), ("answers", "beta")):
             self.assertEqual(self.call(*kind), {"ok": False, "say": "No such project"}, kind)
