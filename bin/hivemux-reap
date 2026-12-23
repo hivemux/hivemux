@@ -685,10 +685,20 @@ def ps_rows():
 
 def ps_cmd(a):
     """hivemux ps [--json] [--mine]: the servers and subagent processes with their owners (--mine: those started in my pane)"""
+    if "-h" in a or "--help" in a:
+        print("hivemux ps [--json] [--mine]\n" + tr("서버와 하위 프로세스를 주인과 함께 보여줍니다. --mine: 내 칸에서 시작한 것만", "Servers and subagent processes with their owners. --mine: only those started in my pane"))
+        return 0
+    bad = [x for x in a if x not in ("--json", "--mine")]
+    if bad:
+        print(f"hivemux ps: {tr('모르는 옵션', 'unknown option')} {bad[0]} (hivemux ps --help)", file=sys.stderr)
+        return 2
     rows = ps_rows()
     if "--mine" in a:
         import hivemux_ident
         me = hivemux_ident.my_pane()
+        if me:     # an id the live server does not have is as unknown as none: fail, never an empty list
+            seen = subprocess.run(["tmux", "display", "-p", "-t", me, "#{pane_id}"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+            me = me if seen == me else ""
         if not me:
             print(tr("내 칸을 알 수 없습니다 (tmux 칸 안이 아님)", "pane unknown: not inside a tmux pane"), file=sys.stderr)
             return 1
@@ -696,6 +706,8 @@ def ps_cmd(a):
     if "--json" in a:
         print(json.dumps(rows, ensure_ascii=False))
         return 0
+    if rows:
+        print(f"{'PID':>7} {'PORT':8} {'OWNER':28} {'IDLE':>6}  {'FLAGS':20} {'FOLDER'}  {'COMMAND'}")
     for r in rows:
         who = ((r["team"] + "/" if r["team"] else "") + (r["role"] or r["pane"] or "?")) + (f" agent {r['agent'][:8]}{' ended' if r['agent_ended'] else ''}" if r["agent"] else "")
         flags = " ".join(x for x, on in (("kept", r["kept"]), ("in use", r["connections"]), ("starter gone", not r["starter_alive"])) if on)
