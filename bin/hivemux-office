@@ -1728,6 +1728,8 @@ def remote_api(argv, only):
     only = remote_only(only)
     kind = argv[0] if argv else ""
     name = argv[1] if len(argv) > 1 else ""
+    if kind == "caps":        # what this core knows: the vias it logs (an old core fails here, so the add-on sends no newer via to it)
+        return {"ok": True, "vias": list(seam.VIAS)}
     if kind == "turns":       # file reads only: how many questions and answers wait, per enabled project
         out = {}
         for n in sorted(only):
@@ -1743,6 +1745,8 @@ def remote_api(argv, only):
         if not isinstance(req, dict):
             return seam.refuse("?")
         name = str(req.get("project", ""))
+        if req.get("via") not in (None, "") and req.get("via") not in seam.VIAS and ("rid" in req or "dev" in req):
+            return seam.refuse("Unknown via")          # phone fields with a via this core does not log: never acted on without a ledger line
         if name not in only or req.get("ssh") or argv[1] not in seam.POST_ALLOW:
             if name in only and req.get("via") in seam.VIAS:
                 seam.log_post(teams.folders().get(name, ""), req.get("dev"), argv[1], name, False, via=req.get("via"))

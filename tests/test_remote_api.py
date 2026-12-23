@@ -283,6 +283,18 @@ class PostFields(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.b, ".hivemux", "remote.log")))
         self.assertEqual(open(os.path.join(self.a, ".hivemux", "remote.log")).read().count("\n"), 1)
 
+    def test_caps_lists_the_vias_this_core_logs_and_needs_no_project(self):
+        self.assertEqual(O.remote_api(["caps"], []), {"ok": True, "vias": ["remote", "remote-voice"]})
+
+    def test_an_unknown_via_with_rid_or_dev_is_refused_and_acts_nowhere(self):
+        saved = O.teams.folders; self.addCleanup(setattr, O.teams, "folders", saved)
+        O.teams.folders = lambda: {"alpha": self.f}
+        for extra in ({"rid": "r1"}, {"dev": "ph"}, {"rid": "r1", "dev": "ph"}):
+            r = O.remote_api(["post", "question/done", json.dumps({"project": "alpha", "via": "voice2", **extra})], ["alpha"])
+            self.assertEqual(r, {"ok": False, "say": "Unknown via"}, extra)
+        self.assertFalse(os.path.exists(os.path.join(self.f, ".hivemux", "remote.log")))
+        self.assertFalse(os.path.exists(os.path.join(self.f, ".hivemux", "remote-rid.json")))
+
 
 if __name__ == "__main__":
     unittest.main()
