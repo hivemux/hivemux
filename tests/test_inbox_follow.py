@@ -102,10 +102,11 @@ class S3(unittest.TestCase):
         team.inbox_turn_end("s", folder, "dev", line)                       # a is closed already: the line still names it
         self.assertEqual([m["id"] for m in ib.open_items("dev")], [b])
 
-    def test_a_rearming_turn_end_kicks_the_runner_only_when_something_was_armed(self):
+    def test_a_turn_end_kicks_the_runner_while_any_work_is_open_acked_or_woken(self):
         folder, ib, mid = Follow.open_one(self)
         team.inbox_turn_end("s", folder, "dev", transcript("looking"))
-        self.assertEqual(self.kicks, [])
+        self.assertEqual(self.kicks, ["s"])                    # acked, open: one place arms the runner for it
+        self.kicks.clear()
         ib.mark_woken("dev", mid)
         team.inbox_turn_end("s", folder, "dev", transcript("looking"))
         self.assertEqual(self.kicks, ["s"])

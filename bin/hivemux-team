@@ -3428,6 +3428,15 @@ def turn_prompt_text(transcript):
 
 
 def inbox_turn_end(session, folder, rid, transcript):
+    """Close what the turn's last reply names (_inbox_turn_end), then arm the runner for what is left open / 닫고 나서 남은 일에 러너를 건다"""
+    import hivemux_inbox
+    try:
+        _inbox_turn_end(session, folder, rid, transcript)
+    finally:
+        inbox_arm(hivemux_inbox.Inbox(folder), session, folder)
+
+
+def _inbox_turn_end(session, folder, rid, transcript):
     """A role's turn ended: work it was sent stays open unless its last reply has a Done:/Blocked:/Queued: line (read from the
     transcript, no model). The line closes what it names ([m<id>] or the queue task); naming nothing it closes the newest one only.
     A turn without a closing line arms the already woken ones to be followed up again (twice at most)
@@ -3436,8 +3445,7 @@ def inbox_turn_end(session, folder, rid, transcript):
     ib = hivemux_inbox.Inbox(folder)
     text = last_reply_text(transcript)
     if not CLOSING.search(text):
-        if ib.rearm(rid):
-            inbox_kick(session)       # the runner may have ended: no-op while one runs / 러너가 끝났을 수 있다
+        ib.rearm(rid)                 # the runner is armed by inbox_turn_end (inbox_arm) / 러너는 inbox_turn_end 가 건다
         return
     items = [m for m in ib.open_items(rid, with_spent=True) if hivemux_inbox.followable(m)]
     if not items:
@@ -5844,6 +5852,20 @@ def inbox_run(session, most=900):
         inbox_kick(session)           # time ran out with work left: carry on / 시간이 다 됐는데 남았다: 이어서
 
 
+def inbox_arm(ib, session, folder):
+    """The one place that arms the runner for work left open: messages to deliver, and acked work still without a closing line
+    (it used to start only for un-acked ones, so an ack that came first left the open work unfollowed)
+    남은 일이 있으면 러너를 거는 단 한 곳: 전달할 것, 확인했는데 닫는 줄이 없는 열린 일 (확인이 먼저 오면 따라가지 못했다)"""
+    try:
+        lead = next((r["id"] for r in load(team_dir(folder))["role"] if r.get("lead")), "")
+    except (OSError, SystemExit, KeyError):
+        lead = ""
+    if ib.needs_runner(lead):
+        inbox_kick(session)
+        return True
+    return False
+
+
 def inbox_kick(session):
     """Start the runner detached if none is running / 돌고 있지 않으면 떼어 내서 시작한다"""
     try:
@@ -5862,8 +5884,7 @@ def send_msg(session, to, text, frm="", kind="action", at=0):
     mid = ib.send(to, frm or "user", text, kind, at)
     if kind == "action":
         got = ib.deliver(to, inbox_typer(session)) == "typed"
-        if ib.waiting(to) or ib.held(to):
-            inbox_kick(session)
+        inbox_arm(ib, session, folder)
         return mid, got
     return mid, False
 

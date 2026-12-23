@@ -174,6 +174,17 @@ class Inbox:
                 out.append({**m, "acked_at": int(a.get("at", 0))})
         return out
 
+    def needs_runner(self, lead=""):
+        """Some role has work a runner has to carry on: messages waiting or held, or open work (acked, no closing line) to follow up.
+        The lead's open work goes to the digest, never a wake
+        어느 역할이든 러너가 이어 갈 일이 있다: 기다리는 것, 붙들린 것, 열린 일 (리드의 열린 일은 요약으로만)"""
+        for r in self.roles():
+            if self.waiting(r) or self.held(r):
+                return True
+            if r != lead and any(followable(m) for m in self.open_items(r)):
+                return True
+        return False
+
     def spent(self, role, mid):
         """Followed up and not asked again: once it was woken it waits for the role's next turn without a closing line to arm it
         again, and after WAKES wakes never / 깨운 뒤에는 닫는 줄 없는 다음 턴이 다시 켜기 전까지, WAKES 번 뒤에는 영영 쉰다"""
