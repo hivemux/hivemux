@@ -12,12 +12,13 @@ type_in 을 거친다. 그래서 하나하나 hivemux 것으로 적히고 (mark_
 있었고, 그중 하나는 긴 글 바로 뒤에 Enter 를 눌렀다. Claude Code 는 그것을 붙여넣기로 받아 Enter 가 줄바꿈이 되고
 프롬프트가 보내지지 않은 채 남았다.
 """
-import hashlib, os, re, shutil, subprocess, time
+import contextlib, fcntl, hashlib, os, re, shutil, subprocess, tempfile, time
 import hivemux_ident
 
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 HERE = os.path.dirname(os.path.realpath(__file__))
 PASTED_RE = re.compile(r"</?pasted_content\b[^>]*>")
+TYPE_LOCK_WAIT = 60       # seconds a typer waits for the pane's turn / 칸의 차례를 기다리는 초
 TYPED_KEEP = 600        # seconds a typed prompt is waited for / 친 프롬프트를 기다리는 초
 
 
@@ -134,6 +135,34 @@ def on_screen(pane):
     return bool(win) and win in tmux("list-clients", "-F", "#{window_id}").split()
 
 
+@contextlib.contextmanager
+def pane_lock(pane, wait=None):
+    """One typer at a time per pane (every caller goes through type_in): two typers' text came out as one line
+    ("/rename n1" and a message). Yields True with the lock, False when it did not come within wait seconds
+    칸마다 한 번에 하나만 친다 (모든 호출이 type_in 을 거친다): 둘이 치면 한 줄로 섞였다. 잠그면 True, wait 초 안에 못 잠그면 False"""
+    d = os.path.join(tempfile.gettempdir(), f"hivemux-type-{os.getuid()}")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{os.environ.get('HIVEMUX_SOCKET', '')}-{pane}")
+    fd = os.open(os.path.join(d, name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    end = time.time() + (TYPE_LOCK_WAIT if wait is None else wait)
+    got = False
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                got = True
+                break
+            except OSError:
+                if time.time() >= end:
+                    break
+                time.sleep(0.1)
+        yield got
+    finally:
+        if got:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
 def type_in(pane, text, attach=False, offscreen=False, free=False):
     """Have the pane's Claude take text as a prompt; True when it went in.
     Through hivemux's mod when the pane has it: it runs the text once the turn under way is done, and what the
@@ -148,6 +177,11 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
     보낸다), 잠깐 쉬고 Enter (한꺼번에 들어온 긴 글은 붙여넣기로 받고, 바로 뒤 Enter 는 줄바꿈이다), 글이 그대로면 한 번
     더. attach: 붙일 @파일 언급이 있다. mod 의 프롬프트는 붙이지 않으니 늘 쳐 넣는다 (hivemux 는 그것을 /clear 직후 빈
     입력창에 보낸다)"""
+    with pane_lock(pane) as got:
+        return got and _type_in(pane, text, attach, offscreen, free)
+
+
+def _type_in(pane, text, attach, offscreen, free):
     if hivemux_ident.stale_context():
         return False                    # this process outlived its tmux server: the pane id may be another team's now / 낡은 서버의 칸 번호는 치지 않는다
     mark_typed(pane, text)
