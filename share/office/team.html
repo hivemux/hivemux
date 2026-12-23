@@ -1352,14 +1352,14 @@ function progRoles(t) {
   const rows = flowOf(t).map((r, i) => ({ r, i })).filter(x => !S.pf || PGROUP[kOf(x.r)] === S.pf).sort((a, b) => PORDER[kOf(a.r)] - PORDER[kOf(b.r)] || a.i - b.i).map(x => x.r);
   if (!rows.length) return `<div class="pad muted">${tr('이 상태의 역할이 없습니다.', 'No role in this state.')}</div>`;
   const body = rows.map(r => {
-    const k = kOf(r), f = fill(r), line = r.diet.how === 'off' ? tr('다이어트 끔', 'diet off') : `${r.diet.at}K`;
+    const k = kOf(r), f = fill(r), line = r.diet.how === 'off' ? tr('다이어트 끔', 'diet off') : `${esc(r.diet.at)}K`;
     const diet = [r.dieting && DIETING[r.dieting] ? tr(...DIETING[r.dieting]) : '', r.readonly ? tr('읽기 전용', 'read-only') : ''].filter(Boolean).join(' · ');
     return `<tr class="${k}" tabindex="0" data-act="open" data-id="${esc(r.id)}" title="${tr('구성에서 이 역할 열기', 'Open this role in Setup')}">
       <td><span class="dot ${k}"></span></td>
       <td><b>${esc(r.name)}</b>${r.lead ? ` <span class="chip lead">${tr('리드', 'Lead')}</span>` : ''}</td>
       <td class="doing small">${esc(doingOf(t, r))}</td>
       <td>${stateTag(r)}</td>
-      <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${r.diet.at}K`, `Context ${K(r.ctx)} of ${r.diet.at}K`)}"><i class="${f.cls || k}" style="width:${f.pct.toFixed(1)}%"></i></span>
+      <td class="ctxc"><span class="ctxbar" role="img" aria-label="${tr(`컨텍스트 ${K(r.ctx)}, 기준 ${esc(r.diet.at)}K`, `Context ${K(r.ctx)} of ${esc(r.diet.at)}K`)}"><i class="${f.cls || k}" style="width:${f.pct.toFixed(1)}%"></i></span>
         <span class="ctxline ${f.cls}">${r.ctx ? `${K(r.ctx)} / ${line}` : line}</span></td>
       <td class="muted small">${esc(diet)}<span class="racts">${r.pane ? `<button class="btn small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창으로 가기', 'Go to window')}</button>` : ''}${r.running && !r.dieting && r.diet.how !== 'off' ? `<button class="btn small" type="button" data-act="dietnow" data-id="${esc(r.id)}">${tr('지금 다이어트', 'Diet now')}</button>` : ''}</span></td></tr>`;
   }).join('');
@@ -1375,7 +1375,7 @@ function progTidy(t) {
   t.roles.filter(r => r.running && r.diet.how !== 'off' && (r.dieting || fill(r).cls)).forEach(r => {
     const pct = Math.round(r.ctx / (r.diet.at * 1000) * 100), how = r.diet.how === 'compact' ? tr('압축합니다', 'compacts') : tr('노트를 정리하고 새로 시작합니다', 'writes its notes and starts fresh');
     out.push(`<div class="card item"><div class="ih"><b>${r.dieting && DIETING[r.dieting] ? tr(`${esc(r.name)} · ${DIETING[r.dieting][0]}`, `${esc(r.name)} · ${DIETING[r.dieting][1]}`) : tr(`${esc(r.name)} · 다이어트 예정`, `${esc(r.name)} · Diet coming`)}</b></div>
-      <p>${tr(`${esc(r.name)}이(가) ${r.diet.at}K 기준의 ${pct}%입니다. 쉴 때 ${how}.`, `${esc(r.name)} is at ${pct}% of its ${r.diet.at}K line; when idle it ${how}.`)}</p>
+      <p>${tr(`${esc(r.name)}이(가) ${esc(r.diet.at)}K 기준의 ${pct}%입니다. 쉴 때 ${how}.`, `${esc(r.name)} is at ${pct}% of its ${esc(r.diet.at)}K line; when idle it ${how}.`)}</p>
       ${r.dieting ? '' : `<div class="iacts"><button class="btn" type="button" data-act="dietnow" data-id="${esc(r.id)}">${tr('지금 다이어트', 'Diet now')}</button></div>`}</div>`);
   });
   return out.join('');
@@ -1750,7 +1750,7 @@ function qDetail(t, x) {
     <h3 class="qtitle">${esc(x.title)}</h3>
     ${refBlock}
     <div class="qt md qmain">${mdLite(qShort(pq.text))}</div>
-    ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${esc(k)}" data-v="${esc(o.k)}" aria-pressed="${S.picks[k] === o.k}"${lock ? ' disabled' : ''}><span class="ok">${o.k}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${pq.opts.length ? `<div class="opts" role="group" aria-label="${tr('선택지', 'Choices')}">${pq.opts.map(o => `<button type="button" class="opt" data-act="qpick" data-q="${esc(k)}" data-v="${esc(o.k)}" aria-pressed="${S.picks[k] === o.k}"${lock ? ' disabled' : ''}><span class="ok">${esc(o.k)}</span><span class="ot">${mdInline(qShort(o.text))}</span>${o.rec ? `<span class="rec">${tr('추천', 'Recommended')}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${pq.tail ? `<div class="qt md">${mdLite(qShort(pq.tail))}</div>` : ''}
     ${qLinkChips(links)}
     ${sent}
@@ -1767,7 +1767,7 @@ function pastDetail(t, x) {
     <h3 class="qtitle">${esc(x.title)}</h3>${x.pq.withdrawn ? `<div class="sstate s-done"><b>${tr('거둔 이유', 'Why it was withdrawn')}</b> · ${esc(x.pq.withdrawn)}</div>` : ''}<div class="qt md">${mdLite(x.pq.body)}</div>${qLinkChips(qLinks(x.pq.body))}</div>`;
 }
 function apDetail(t, x) {
-  if (x.trust) return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span></div><h3 class="qtitle">${x.title}</h3>
+  if (x.trust) return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span></div><h3 class="qtitle">${esc(x.title)}</h3>
     <p>${tr(`${esc(x.who)}이(가) 이 폴더를 신뢰할지 확인을 요청하고 있습니다. 처음 여는 폴더이기 때문입니다.`, `${esc(x.who)} ask whether to trust this folder, as it is opened for the first time.`)}</p>
     <code>${esc(D.project.folder)}</code><div class="iacts"><button class="btn primary" type="button" data-act="trust">${tr('이 폴더를 신뢰하고 시작', 'Trust it and start')}</button></div></div>`;
   return `<div class="card item wait"><div class="qh"><span class="chip c-alert">${tr('승인', 'Approval')}</span>${x.r.since ? `<time data-since="${esc(x.r.since)}">${ago(x.r.since)}</time>` : ''}</div><h3 class="qtitle">${esc(x.title)}</h3>
@@ -2366,7 +2366,7 @@ function drawDetail() {
       <label class="row"><input type="checkbox" data-flag="readonly" ${r.readonly ? 'checked' : ''}><span class="t">${tr('읽기 전용', 'Read-only')}<small>${tr('파일을 수정하지 않고 검토만 수행 (검사 역할에 적합)', 'Reviews without editing files (for reviewers).')}</small></span></label>
       <label class="row">${tr('담당 폴더', 'Owned folders')}<input class="owns" id="fowns" value="${esc(r.owns)}" placeholder="docs/spec/" spellcheck="false"></label>
       <div class="row"><span class="t">${tr('다이어트 기준', 'Diet line')}<small>${tr('컨텍스트가 기준을 넘고 쉴 때', 'when context passes it and the role is idle')}</small></span>
-        <span class="stepper"><button type="button" id="dminus" aria-label="${tr('10K 낮추기', 'Lower by 10K')}">−</button><b>${r.diet.at}K</b><button type="button" id="dplus" aria-label="${tr('10K 높이기', 'Raise by 10K')}">+</button></span></div>
+        <span class="stepper"><button type="button" id="dminus" aria-label="${tr('10K 낮추기', 'Lower by 10K')}">−</button><b>${esc(r.diet.at)}K</b><button type="button" id="dplus" aria-label="${tr('10K 높이기', 'Raise by 10K')}">+</button></span></div>
       <div class="row"><span class="t">${tr('다이어트 방식', 'Diet')}</span>${seg('diet', DIETS, r.diet.how, tr('다이어트 방식', 'Diet'))}</div>
       <div class="ctxbox">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="ctxline" id="dctx" style="flex:1"></span><button class="btn small" type="button" id="dnow" ${r.running && r.diet.how !== 'off' ? '' : 'disabled'}>${tr('지금 다이어트', 'Diet now')}</button></div>
