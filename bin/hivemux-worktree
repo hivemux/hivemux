@@ -824,11 +824,18 @@ def lead_of(team):
 
 def cmd_add(args):
     name, base, folder, i, share = "", "", "", 0, True
+    usage = tr("hivemux worktree add <이름> [--base REF] [--no-share] [폴더]", "hivemux worktree add <name> [--base REF] [--no-share] [folder]")
+    if any(a in ("-h", "--help", "help") for a in args):
+        print(usage)
+        return 0
     while i < len(args):
         if args[i] == "--base" and i + 1 < len(args):
             base, i = args[i + 1], i + 2
         elif args[i] == "--no-share":
             share, i = False, i + 1
+        elif args[i].startswith("-"):
+            print(tr(f"모르는 옵션: {args[i]}", f"Unknown option: {args[i]}") + "\n" + usage)
+            return 2
         elif not name:
             name, i = args[i], i + 1
         else:

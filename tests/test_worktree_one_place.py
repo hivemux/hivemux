@@ -38,6 +38,20 @@ class OnePlace(unittest.TestCase):
         self.assertEqual(row["project"], "myproj")
         self.assertEqual(row["flags"], [])
 
+    def test_add_help_and_unknown_options_make_no_worktree(self):
+        made = lambda: set(os.listdir(os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj"))) if os.path.isdir(os.path.join(self.data, "hivemux", "worktrees.noindex", "myproj")) else set()
+        for flag in ("--help", "-h"):
+            r = self.run_wt("add", flag)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("hivemux worktree add", r.stdout)
+        r = self.run_wt("add", "--bogus")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--bogus", r.stdout)
+        r = self.run_wt("add", "ok1", "--nope")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(made(), set())
+        self.assertNotIn("wt/--help", sh("git", "branch", "--list", cwd=self.repo).stdout)
+
     def _origin(self):
         c = lambda *a: sh("git", "-c", "user.name=t", "-c", "user.email=t@t", *a, cwd=self.repo)
         c("update-ref", "refs/remotes/origin/main", "HEAD")
