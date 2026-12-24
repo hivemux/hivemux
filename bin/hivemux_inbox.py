@@ -11,7 +11,7 @@ Called by bin/hivemux-team (send, tell, inbox ...). No database: files, atomic r
                     <id>.withdrawn  the sender took it back: never delivered     not_before: held until that time (send --at)
                     <id>.closed  the role's turn ended with Done:/Blocked:/Queued:     <id>.woken  the open work was followed up once
 """
-import contextlib, fcntl, json, os, re, time
+import contextlib, fcntl, json, os, re, subprocess, time
 
 ID_RE = re.compile(r"^\s*\[m([0-9a-z]{6,12})\]")
 REST_GRACE = 20      # seconds a role rests with a typed message not acked before it is typed again
@@ -74,7 +74,57 @@ class Inbox:
         while os.path.exists(self.path(to, mid, "msg")):
             mid = format(int(mid, 16) + 1, "x")
         _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n" + (f"not_before: {int(at)}\n" if at else "") + f"---\n{body.strip()}\n")
+        if kind == "action":
+            self.close_older_checks(to, frm, mid)
         return mid
+
+    def _commits(self, body):
+        """The commits a text names by hash (7-40 hex chars that resolve): full hashes, in text order"""
+        out = []
+        for h in re.findall(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])", body):
+            try:
+                r = subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(self.root)), "rev-parse", "--verify", "-q", h + "^{commit}"],
+                                   capture_output=True, text=True, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                return []
+            if r.returncode == 0 and r.stdout.strip() not in out:
+                out.append(r.stdout.strip())
+        return out
+
+    def _ancestor(self, old, new):
+        try:
+            return subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(self.root)), "merge-base", "--is-ancestor", old, new],
+                                  capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def close_older_checks(self, role, frm, mid):
+        """A newer request from the same sender names commits that descend from every commit an older open request names:
+        the older check is out of date, so it is closed (not yet typed: never typed)
+        a newer per-hash request from the same sender supersedes the older one / 같은 사람의 더 새 해시 요청이 옛 요청을 닫는다"""
+        new = self.message(role, mid)
+        newc = self._commits(new["body"]) if new else []
+        if not newc:
+            return 0
+        n = 0
+        for i in self.ids(role):
+            if i >= mid:
+                continue
+            m = self.message(role, i)
+            if not m or m["kind"] != "action" or m["from"] != frm or os.path.exists(self.path(role, i, "closed")):
+                continue
+            st = self.state(role, i)
+            if st in ("withdrawn", "stuck") or (st == "acked" and not (_read(self.path(role, i, "acked")) or {}).get("open")):
+                continue
+            oldc = self._commits(m["body"])
+            if not oldc or any(o in newc or not any(self._ancestor(o, c) for c in newc) for o in oldc):
+                continue
+            if st == "new":
+                self.withdraw(role, i)
+            else:
+                _write(self.path(role, i, "closed"), json.dumps({"at": int(time.time())}))
+            n += 1
+        return n
 
     def message(self, role, mid):
         try:
