@@ -19,7 +19,8 @@ class LinkPill(unittest.TestCase):
 
     def test_name_shrinks_below_its_28ch_cap(self):
         lkn = rule(".bq .lk .lkn")
-        self.assertIn("min(28ch, 100%)", lkn)
+        self.assertIn("max-width: 28ch", lkn)
+        self.assertNotIn("min(", lkn)  # a % cap does not resolve in min-content sizing
         self.assertIn("min-width: 0", lkn)
 
 
