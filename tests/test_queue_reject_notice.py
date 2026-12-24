@@ -87,6 +87,33 @@ class RejectNotice(unittest.TestCase):
         self.assertTrue(self.q.close_reject("r", "fix2", "resent", "fix2b"))
         self.assertEqual(self.followable(), [])
 
+    def reject_named(self, task):
+        for e in (".patch", ".msg"):
+            open(f"{self.f}/.hivemux/queue/rejected/r__{task}{e}", "w").write("x\n")
+        mid = self.ib.send("r", "queue", BODY.replace("fix2", task))
+        time.sleep(0.003)
+        self.ib.ack("r", f"[m{mid}] from queue: " + BODY.replace("fix2", task))
+        return mid
+
+    def test_closing_one_piece_never_closes_the_notice_of_a_similarly_named_one(self):
+        # t2157d and t2157e share a stem; no --resends links them: closing e leaves d's notice open
+        d, e = self.reject_named("t2157d"), self.reject_named("t2157e")
+        self.assertTrue(self.q.close_reject("r", "t2157e", "resent", "t2157f"))
+        self.assertEqual(self.followable(), [d])
+        self.assertEqual(self.q.open_rejects(), [("r", "t2157d")])
+
+    def test_a_line_names_a_piece_by_its_exact_name_or_by_its_resends_chain(self):
+        self.reject_named("c3")
+        said = lambda text: team.said_names_task(self.f, "r", "c3", text)
+        self.assertTrue(said("Done: re-sent c3."))
+        self.assertFalse(said("Done: re-sent c3b."))        # no suffix guess
+        self.assertFalse(said("Done: re-sent c"))
+        self.assertFalse(said("Done: re-sent c1."))          # c1 is no link of c3 yet
+        os.makedirs(self.f + "/.hivemux/queue/rejected/closed", exist_ok=True)
+        with open(self.f + "/.hivemux/queue/rejected/closed/closed.log", "a") as f:
+            f.write("1\tr\tc1\tresent\tc3\n")             # c3 re-sent c1 (--resends c1)
+        self.assertTrue(said("Done: re-sent c1."))           # the explicit link leads to the open c3
+
     def test_queued_with_nothing_re_sent_does_not_close_it_even_when_the_reject_came_within_5s_of_the_submit(self):
         self.reject(age=3)             # submitted 3 s before the reject
         self.turn_end("Queued: fix2 waits in the queue.")

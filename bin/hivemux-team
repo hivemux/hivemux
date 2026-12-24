@@ -3436,6 +3436,20 @@ def inbox_turn_end(session, folder, rid, transcript):
         inbox_arm(hivemux_inbox.Inbox(folder), session, folder)
 
 
+def said_names_task(folder, rid, task, said):
+    """Does the closing line name this queue task: by its exact name, or by another link of a --resends chain that leads to
+    it (the queue's recorded links only; no stem, no suffix guess) / 줄이 이 조각을 이름 그대로, 또는 --resends 사슬의 다른 이름으로 말하나"""
+    if re.search(r"(?<![\w.-])" + re.escape(task) + r"(?![\w-]|\.\w)", said):
+        return True
+    if not queue_on(folder):
+        return False
+    import hivemux_queue
+    q = hivemux_queue.Queue(folder, load(team_dir(folder)).get("queue"), None)
+    links = q.resent_by(rid)
+    words = {w.rstrip(".,;:)") for w in re.findall(r"[\w.-]+", said)}
+    return any(task in q.open_in_chain(rid, w) for w in words if w in links)
+
+
 def _inbox_turn_end(session, folder, rid, transcript):
     """A role's turn ended: work it was sent stays open unless its last reply has a Done:/Blocked:/Queued: line (read from the
     transcript, no model). The line closes what it names ([m<id>] or the queue task); naming nothing it closes the newest one only.
@@ -3464,7 +3478,7 @@ def _inbox_turn_end(session, folder, rid, transcript):
     named = []
     for m in items:
         t = hivemux_inbox.QUEUE_TASK.match(m["body"]) if m["from"] == "queue" else None
-        if any(m["id"].startswith(i) for i in ids) or (t and re.search(r"(?<![\w.-])" + re.escape(hivemux_inbox.task_stem(t.group(1))) + r"(?:[a-z]\d*)?(?![\w-]|\.\w)", said)):
+        if any(m["id"].startswith(i) for i in ids) or (t and said_names_task(folder, rid, hivemux_inbox.task_name(t.group(1)), said)):
             named.append(m)
     if not named and any(i for i in ids if any(a.startswith(i) for a in ib.ids(rid))):
         return                        # names a message already closed (second handler on one line): never close another
@@ -3485,10 +3499,10 @@ def _inbox_turn_end(session, folder, rid, transcript):
     if claims_only and any(m["from"] == "queue" for m in named) and queue_on(folder):
         named = [m for m in named if m["from"] != "queue" or queue_submitted(folder, rid, m["acked_at"])]
     if named and queue_on(folder):          # a reject notice stays open while its piece is still in rejected/: only a re-send or a drop settles it
-        left = {hivemux_inbox.task_stem(t) for r, t in open_rejects(folder) if r == rid}
+        left = {t for r, t in open_rejects(folder) if r == rid}
         def open_reject(m):
             t = hivemux_inbox.QUEUE_TASK.match(m["body"]) if m["from"] == "queue" else None
-            return bool(t) and hivemux_inbox.task_stem(t.group(1)) in left
+            return bool(t) and hivemux_inbox.task_name(t.group(1)) in left
         named = [m for m in named if not open_reject(m)]
     if named:
         closing = next((l.strip() for l in said.splitlines() if CLOSING.match(l)), "")
@@ -5653,7 +5667,7 @@ def _next_at(w, now):
     return int(now + 86400)
 
 
-def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks=""):
+def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks="", replaces=""):
     """A role hands a check to hivemux. only: the team named with -s; a pane of another team is not that team's role
     역할이 확인을 hivemux 에 맡긴다. only: -s 로 정한 팀. 다른 팀의 칸은 그 팀의 역할이 아니다"""
     import datetime
@@ -5681,6 +5695,12 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
         known = {q.get("lane") or "dev"} if q else set()      # the queue gates only the lane it ships / 큐는 자기가 내보내는 레인만 막는다
         if blocks.strip() not in known:
             die(f"--blocks {blocks.strip()}: not a lane the queue ships (known: {', '.join(sorted(known)) or 'none; no queue in team.toml'})")
+    replaces = replaces.strip()
+    if replaces:                  # an explicit link only: the old name must be a watch of this team, else nothing is recorded / 이름 그대로, 없으면 아무것도 안 한다
+        if replaces == name:
+            die("--replaces names another watch than this one")
+        if not _watch_read(os.path.join(watch_dir(folder), replaces + ".json")):
+            die(f"--replaces {replaces}: no such watch in this team (names must match exactly); nothing was added")
     now = int(time.time())
     if until in ("pass", "never"):
         end = until
@@ -5694,7 +5714,7 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
     w = {"name": name, "role": role["id"], "run": run.strip(), "mark": mark.strip(), "until": end,
          "every": 0 if at else max(WATCH_MIN, _span(every or "30m")), "at": at, "days": days if at else "",
          "cwd": worktree_of(folder, role) if role["worktree"] and os.path.isdir(worktree_of(folder, role)) else folder,
-         "blocks": blocks.strip(), "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
+         "blocks": blocks.strip(), "replaces": replaces, "on": True, "made": now, "due": now, "last_mark": None, "runs": 0, "last": None, "wake": None}
     if at:
         w["due"] = _next_at(w, now)
     os.makedirs(watch_dir(folder), exist_ok=True)
@@ -5761,7 +5781,7 @@ def watch_cmd(session, pane, args, rid=""):
             else:
                 die(f"Unknown option: {k}")
         watch_add(pane, args[1], o.get("run", ""), o.get("mark", ""), o.get("every", ""), o.get("at", ""), o.get("days", ""),
-                  o.get("until", ""), rid, session, o.get("blocks", ""))
+                  o.get("until", ""), rid, session, o.get("blocks", ""), o.get("replaces", ""))
     elif sub == "stop" and len(args) == 2:
         if not watch_stop(folder, args[1], "stopped by " + (found[3]["id"] if found else "user")):
             die(f"No such watch: {args[1]}")
@@ -5771,7 +5791,7 @@ def watch_cmd(session, pane, args, rid=""):
             last = w.get("last") or {}
             print(f"{w['name']}\t{w['role']}\t{'on' if w.get('on') else 'off'}\t{last.get('line', '-')}\t{watch_result(folder, w)}")
     else:
-        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD] [--blocks <lane>]\n"
+        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD] [--blocks <lane>] [--replaces <old-name>]\n"
             f"{WATCH} list | stop <name>")
 
 
@@ -6323,6 +6343,25 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
                     pass
 
 
+def _watch_close_replaced(folder, w, now):
+    """A pass of a renamed check settles the open fail / not-yet of the watch it --replaces, and of what that one replaced in turn
+    (explicit links, exact names, this team only; a link to a name that is gone ends the chain) / 이름을 바꾼 확인이 통과하면 --replaces 로
+    이은 옛 확인의 열린 실패를 닫는다 (사슬을 따라; 이름 그대로, 같은 팀만)"""
+    seen, cur = {w["name"]}, w
+    while cur.get("replaces") and cur["replaces"] not in seen:
+        seen.add(cur["replaces"])
+        path = os.path.join(watch_dir(folder), cur["replaces"] + ".json")
+        old = _watch_read(path)
+        if not old:
+            return
+        if old.get("fail_since") or (old.get("last") or {}).get("how") in ("fail", "not-yet"):
+            old["fail_since"], old["fail_line"] = 0, ""
+            old["last"] = {"at": now, "how": "replaced", "line": f"replaced by {w['name']}, which passes"}
+            old["on"], old["ended"] = False, {"at": now, "why": f"replaced by {w['name']}"}
+            _watch_write(path, old)
+        cur = old
+
+
 def _watch_once(folder, path, now):
     """Run one watch if it is due; returns it as it is now / 때가 된 감시를 한 번 돌린다"""
     w = _watch_read(path)
@@ -6381,6 +6420,8 @@ def _watch_once(folder, path, now):
     if fresh.get("on") and fresh.get("until") == "pass" and (fresh.get("last") or {}).get("how") == "pass" and "runs" in upd:
         fresh["on"], fresh["ended"] = False, {"at": now, "why": "passed"}
     _watch_write(path, fresh)
+    if (upd.get("last") or {}).get("how") == "pass" and "runs" in upd:
+        _watch_close_replaced(folder, fresh, now)
     f = w.get("follow")
     if f and "runs" in upd and (fresh.get("last") or {}).get("how") in ("pass", "fail"):
         ok = fresh["last"]["how"] == "pass"

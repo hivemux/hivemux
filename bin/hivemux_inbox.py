@@ -24,9 +24,10 @@ QUEUE_TASK = re.compile(r"^(?:\(for [^)]*\)\s*)?queue: (?:shipping the batch wit
 REJECT_RE = re.compile(r"^(?:\(for [^)]*\)\s*)?queue: (?:shipping the batch with )?\S+ (?:was rejected|was pulled from the batch|failed on a file it changed|could not be committed)")
 
 
-def task_stem(t):
-    """A task name without a resubmit suffix: fix-7b and fix-7c are the same piece / 다시 낸 이름의 꼬리 (b, c1) 를 뗀 이름"""
-    return re.sub(r"(?<=\d)[a-z]\d*$", "", t.rstrip(".,;:)"))
+def task_name(t):
+    """A queue task's exact name as a notice or a closing line writes it (trailing punctuation off): no stem, no suffix guess;
+    pieces are linked only by the explicit --resends of the queue / 이름 그대로 (꼬리 구두점만 뗀다). 이어짐은 --resends 만"""
+    return t.rstrip(".,;:)")
 WAKES = 2             # an open item is followed up this many times at most
 
 
@@ -303,13 +304,13 @@ class Inbox:
     def close_queue_notices(self, role, task):
         """A rejected piece was re-sent or dropped: the open reject notices the queue sent the role about it are done with
         돌려보낸 조각을 다시 냈거나 버렸다: 그 일로 줄이 보낸 열린 알림은 끝"""
-        stem, n = task_stem(task), 0
+        task, n = task_name(task), 0
         for i in self.ids(role):
             m = self.message(role, i)
             if not m or m["kind"] != "action" or m["from"] != "queue" or not REJECT_RE.match(m["body"]):
                 continue
             t = QUEUE_TASK.match(m["body"])
-            if not t or task_stem(t.group(1)) != stem or os.path.exists(self.path(role, i, "closed")):
+            if not t or task_name(t.group(1)) != task or os.path.exists(self.path(role, i, "closed")):
                 continue
             st = self.state(role, i)
             if st == "new":
