@@ -224,11 +224,21 @@ class Inbox:
         """A rejected piece was re-sent or dropped: the open reject notices the queue sent the role about it are done with
         돌려보낸 조각을 다시 냈거나 버렸다: 그 일로 줄이 보낸 열린 알림은 끝"""
         stem, n = task_stem(task), 0
-        for m in self.open_items(role, with_spent=True):
-            t = QUEUE_TASK.match(m["body"]) if m["from"] == "queue" and REJECT_RE.match(m["body"]) else None
-            if t and task_stem(t.group(1)) == stem:
-                _write(self.path(role, m["id"], "closed"), json.dumps({"at": int(time.time())}))
-                n += 1
+        for i in self.ids(role):
+            m = self.message(role, i)
+            if not m or m["kind"] != "action" or m["from"] != "queue" or not REJECT_RE.match(m["body"]):
+                continue
+            t = QUEUE_TASK.match(m["body"])
+            if not t or task_stem(t.group(1)) != stem or os.path.exists(self.path(role, i, "closed")):
+                continue
+            st = self.state(role, i)
+            if st == "new":
+                self.withdraw(role, i)       # not typed yet: never typed now / 아직 안 쳤으면 치지 않는다
+            elif st != "sent" and not (_read(self.path(role, i, "acked")) or {}).get("open"):
+                continue                     # withdrawn, stuck or acked as not open: nothing to close
+            # typed but the ack is not written yet (the role acted on it at once): closed first, so the late ack leaves it closed / 확인이 늦어도 닫힌 채
+            _write(self.path(role, i, "closed"), json.dumps({"at": int(time.time())}))
+            n += 1
         return n
 
     def mark_woken(self, role, mid):

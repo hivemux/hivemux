@@ -64,6 +64,24 @@ class RejectNotice(unittest.TestCase):
         self.q.drop("r", "fix2", "superseded:fix3")
         self.assertEqual((self.q.open_rejects(), self.followable()), ([], []))
 
+    def test_a_drop_before_the_ack_is_written_leaves_the_notice_closed(self):
+        # the role acts on the notice at once: the drop runs before its ack lands (qa step3d S1: woken twice after the drop)
+        for e in (".patch", ".msg"):
+            open(self.f + "/.hivemux/queue/rejected/r__fix2" + e, "w").write("x\n")
+        self.mid = self.ib.send("r", "queue", BODY)
+        self.ib.mark_sent("r", [self.mid]) if hasattr(self.ib, "mark_sent") else open(self.ib.path("r", self.mid, "sent"), "w").write("{}")
+        self.q.drop("r", "fix2", "superseded:fix3")
+        self.ib.ack("r", f"[m{self.mid}] from queue: {BODY}")
+        self.assertEqual(self.followable(), [])
+        self.assertEqual([m["id"] for m in self.ib.open_items("r", with_spent=True)], [])
+
+    def test_a_drop_before_the_notice_is_typed_withdraws_it(self):
+        for e in (".patch", ".msg"):
+            open(self.f + "/.hivemux/queue/rejected/r__fix2" + e, "w").write("x\n")
+        self.mid = self.ib.send("r", "queue", BODY)
+        self.q.drop("r", "fix2", "superseded:fix3")
+        self.assertEqual(self.ib.waiting("r"), [])
+
     def test_a_resend_under_the_same_name_or_resends_closes_the_notice(self):
         self.reject()
         self.assertTrue(self.q.close_reject("r", "fix2", "resent", "fix2b"))
