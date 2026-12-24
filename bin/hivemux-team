@@ -5985,6 +5985,8 @@ def tell_cmd(session, args):
             hits = inbox_of(session)[0].replaceable(sender, repl)
         except ValueError as e:
             die(tr(f"--replaces {e}: 이 팀에서 당신이 보낸 메시지가 아닙니다", f"--replaces {e}: not a message you sent in this team"))
+        ids = ", ".join(f"m{i}" for _, i in hits)
+        text += "\n" + tr(f"{ids} 를 대체합니다: 그 요청은 끝났으니 이것을 따르십시오", f"replaces {ids}: that request is settled, follow this one")
     mid, got = send_msg(session, to, text, sender, kind, at if kind == "action" else 0)
     ib = inbox_of(session)[0]
     for r, i, how in ib.replace(hits):

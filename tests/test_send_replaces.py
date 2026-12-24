@@ -64,6 +64,14 @@ class Replaces(unittest.TestCase):
         self.assertEqual(self.ib.state("qa", third), "withdrawn")
         self.assertIn(f"m{typed}", out); self.assertIn(f"m{third}", out)
 
+    def test_receiver_text_names_the_replaced_ids_only_with_replaces(self):
+        old = self.ib.send("qa", "user", "old")
+        self.send("qa", "plain")
+        self.send("qa", "new", "--replaces", f"m{old}")
+        bodies = [self.ib.message("qa", i)["body"] for i in self.ib.ids("qa")]
+        self.assertFalse(any("replaces" in b or "대체" in b for b in bodies[1:2]))
+        self.assertTrue(any(f"m{old}" in b and ("replaces" in b or "대체" in b) for b in bodies[2:]))
+
     def test_id_from_another_sender_or_team_is_refused_and_nothing_sent(self):
         theirs = self.ib.send("qa", "lead", "from lead")
         before = self.ib.ids("qa")

@@ -78,8 +78,10 @@ class Inbox:
 
     def _commits(self, body):
         """(commits a text names by hash, number of hash-like words that do not resolve here)"""
-        out, miss = [], 0
-        for h in re.findall(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])", body):
+        out, miss, t0 = [], 0, time.time()
+        for h in re.findall(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])", body)[:20]:     # at most 20 words, 2 s
+            if time.time() - t0 > 2:
+                return [], 1
             try:
                 r = subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(self.root)), "rev-parse", "--verify", "-q", h + "^{commit}"],
                                    capture_output=True, text=True, timeout=10)
