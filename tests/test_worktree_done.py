@@ -153,6 +153,39 @@ class WorktreeDone(unittest.TestCase):
             top.kill()
             subprocess.run(["pkill", "-9", "-P", str(top.pid)], capture_output=True)
 
+    def test_an_orphan_of_ppid_1_is_the_callers_by_its_pane_in_its_env(self):
+        # the real `cd X && cmd &` from a Claude Bash call: the tool's shell exits, the child is left under launchd (ppid 1), the
+        # process tree no longer leads to the Claude. Its env still names the pane: the caller's pane stops it, another pane only lists it
+        data, fake = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        self.addCleanup(shutil.rmtree, fake, True)
+        open(os.path.join(fake, "tmux"), "w").write("#!/bin/sh\n[ \"$1\" = display ] && echo 4242\nexit 0\n")
+        os.chmod(os.path.join(fake, "tmux"), 0o755)
+        pidfile = os.path.join(data, "orphan.pid")
+        code = ("import os,sys,time\nif os.fork(): sys.exit(0)\nos.setsid()\nopen(sys.argv[1],'w').write(str(os.getpid()))\ntime.sleep(60)")
+        child_env = dict(os.environ, TMUX_PANE="%7")
+        subprocess.run([sys.executable, "-c", code, pidfile], cwd=self.wt, env=child_env)
+        for _ in range(50):
+            if os.path.exists(pidfile) and open(pidfile).read():
+                break
+            time.sleep(0.1)
+        pid = int(open(pidfile).read())
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(pid)], capture_output=True))
+        try:
+            ppid = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(ppid, "1", "the child must be an orphan")
+            base = dict(os.environ, XDG_DATA_HOME=data, HIVEMUX_LANG="en", CLAUDE_PID="999999", TMUX="/x,4242,0", PATH=fake + os.pathsep + os.environ["PATH"])
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env={**base, "TMUX_PANE": "%8"}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)     # another pane's: listed, not stopped
+            self.assertEqual(subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode, 0)
+            self.assertTrue(os.path.exists(self.wt))
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env={**base, "TMUX_PANE": "%7"}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)     # the caller's pane: stopped, folder removed
+            self.assertIn(str(pid), r.stdout)
+            self.assertFalse(os.path.exists(self.wt))
+        finally:
+            subprocess.run(["kill", "-9", str(pid)], capture_output=True)
+
     def test_it_names_the_server_its_port_and_who_started_it(self):
         import socket
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
