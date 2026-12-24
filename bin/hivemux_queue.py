@@ -318,6 +318,32 @@ class Queue:
         hivemux_inbox.Inbox(self.folder).close_queue_notices(role, task)       # the role's reject notice is settled with it / 알림도 같이 끝
         return True
 
+    def resent_by(self, role):
+        """{task: {tasks that re-sent it under another name}} from closed.log: the explicit --resends links, nothing guessed"""
+        links = {}
+        try:
+            with open(os.path.join(self.q, "rejected", "closed", "closed.log")) as f:
+                for line in f:
+                    p = line.rstrip("\n").split("\t")
+                    if len(p) >= 5 and p[1] == role and p[3] == "resent" and p[4] and p[4] != p[2]:
+                        links.setdefault(p[2], set()).add(p[4])
+        except OSError:
+            pass
+        return links
+
+    def open_in_chain(self, role, name):
+        """The open rejects of `role` that `name` stands for: itself if open, else those reached through its recorded re-sends / 이름이 가리키는 열린 것"""
+        links, seen, todo, found = self.resent_by(role), set(), [name], []
+        while todo:
+            n = todo.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            if os.path.exists(os.path.join(self.q, "rejected", f"{role}__{n}.patch")):
+                found.append(n)
+            todo.extend(sorted(links.get(n, ())))
+        return found
+
     def drop(self, role, task, reason):
         """The role gives up a rejected piece: a reason is required and recorded / 이유를 적어 버린다"""
         if not str(reason or "").strip():
@@ -338,15 +364,18 @@ class Queue:
         d = subprocess.run(["git", "-C", work_dir, "diff", "--binary", mb, "HEAD"], capture_output=True).stdout
         if not d.strip():
             raise ValueError("nothing to send: no commits since " + mb[:8])
-        if resends and (not re.fullmatch(r"[A-Za-z0-9._-]+", resends)
-                        or not os.path.exists(os.path.join(self.q, "rejected", f"{role}__{resends}.patch"))):
-            raise ValueError(f"no rejected piece of {role} named {resends}")      # loud: a wrong name closes nothing
+        parents = []                                           # several parents: --resends a,b / 여러 부모는 쉼표로
+        for name in [x for x in re.split(r"[,\s]+", resends or "") if x]:
+            heads = self.open_in_chain(role, name) if re.fullmatch(r"[A-Za-z0-9._-]+", name) else []
+            if not heads:
+                raise ValueError(f"no rejected piece of {role} named {name}")      # loud: a wrong name closes nothing
+            parents += [h for h in heads if h not in parents]
         stem = os.path.join(self.q, f"{role}__{task}")
         open(stem + ".patch", "wb").write(d)
         text = message.strip() + "".join(f"\nCheck: {c}" for c in checks) + "\n"
         open(stem + ".msg", "w").write(text)
-        if resends:
-            self.close_reject(role, resends, "resent", task)
+        for name in parents:
+            self.close_reject(role, name, "resent", task)
         self.close_reject(role, task, "resent", task)          # the same name again / 같은 이름으로 다시
         return stem
 
