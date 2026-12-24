@@ -5305,7 +5305,7 @@ def question_answer(session, answers):
     # every answer goes through the inbox, the one idle-check: it is typed at once when the role rests, else it waits there
     # (busy, a dialog, a draft in a pane without the mod) and goes by itself. A wait is not a failure
     # 답은 모두 받은편지함으로 (하나의 쉼 확인): 역할이 쉬면 바로, 아니면 거기서 기다렸다 저절로 나간다. 기다림은 실패가 아니다
-    waits = []
+    waits, codes = [], {}
     for (rid, pane, msg), (name, _) in zip(msgs, sent):
         try:
             mid, got = send_msg(session, rid, msg, "user")
@@ -5323,6 +5323,7 @@ def question_answer(session, answers):
                     continue
                 why = hold_of(folder, rid, pane)
                 why = "" if why == "free" else why
+            codes[rid] = why      # the page maps the code (busy, dialog, draft, unseen) to its own words
             waits.append((name, tr(HOLD_KO.get(why, "기다리는 중"), HOLD_EN.get(why, "waiting")), rid))
     held = {n for n, _, _ in waits} | {n for n, _, _ in left}
     ok = [n for n, _ in sent if n not in held]
@@ -5336,7 +5337,7 @@ def question_answer(session, answers):
     print(msg)
     # which roles got it, which wait and why, which failed: the page marks each answer by its role, not all alike
     # 어느 역할이 받았나, 누가 왜 기다리나, 누가 실패했나: 페이지는 답마다 그 역할대로 표시한다
-    return {"say": msg, "held": {rid: why for _, why, rid in waits}, "failed": {rid: why for _, why, rid in left}}
+    return {"say": msg, "held": {rid: codes.get(rid, "") for _, _, rid in waits}, "failed": {rid: why for _, why, rid in left}}
 
 
 HOLD_KO = {"busy": "작업 중", "dialog": "대화창이 열려 있음", "draft": "쓰던 글이 있어 기다림", "unseen": "입력창이 화면에 안 보임"}

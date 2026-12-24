@@ -43,3 +43,30 @@ class HoldOf(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SendReturnsCodes(unittest.TestCase):
+    """question_answer's "held" is the code the page maps to words (busy, dialog, draft, unseen), not a translated phrase"""
+    def test_held_is_a_code(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, ".hivemux"))
+        qpath = os.path.join(d, "q.md")
+        open(qpath, "w", encoding="utf-8").write("## planner · 10:55 (waiting for an answer)\nWhich?\n")
+        keys = ("project", "load", "team_dir", "panes", "send_msg", "hold_of", "prompt_free", "tmux", "label", "log_prompt", "locked")
+        saved = {k: getattr(team, k) for k in keys}
+        self.addCleanup(lambda: [setattr(team, k, v) for k, v in saved.items()])
+        role = {"id": "planner", "name": "planner", "name_en": "planner", "lead": False}
+        team.project = lambda s: ("s", d)
+        team.load = lambda t: {"role": [role]}
+        team.team_dir = lambda f: d
+        team.panes = lambda s: [{"role": "planner", "pane": "%1", "cmd": "claude"}]
+        team.tmux = lambda *a, **k: "done"
+        team.prompt_free = lambda p: True
+        team.label = lambda r: r["id"]
+        team.log_prompt = lambda *a, **k: None
+        team.send_msg = lambda *a, **k: ("m1", False)
+        team.hold_of = lambda folder, rid, pane: "busy"
+        os.replace(qpath, os.path.join(d, "questions.md"))
+        r = team.question_answer("s", [{"index": 0, "head": "planner · 10:55 (waiting for an answer)", "text": "A"}])
+        self.assertEqual(r["held"], {"planner": "busy"})
