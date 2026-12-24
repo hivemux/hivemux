@@ -140,7 +140,7 @@ class InboxTest(unittest.TestCase):
 
     def test_two_messages_to_a_busy_role_both_arrive_in_order_when_it_rests(self):
         a = self.ib.send("dev", "lead", "first")
-        b = self.ib.send("dev", "lead", "second")
+        b = self.ib.send("dev", "qa", "second")
         self.ready = False
         for _ in range(3):
             self.assertEqual(self.ib.deliver("dev", self.typer), "busy")
@@ -157,9 +157,34 @@ class InboxTest(unittest.TestCase):
 
     def test_order_one_at_a_time(self):
         a = self.ib.send("dev", "lead", "first")
-        b = self.ib.send("dev", "lead", "second")
+        b = self.ib.send("dev", "qa", "second")
         self.ib.deliver("dev", self.typer)
         self.assertEqual(self.ib.deliver("dev", self.typer), "waiting")              # b waits for a's ack
+        self.ib.ack("dev", self.typed[0][1])
+        self.ib.deliver("dev", self.typer)
+        self.assertEqual([t.split()[0] for _, t in self.typed], [f"[m{a}]", f"[m{b}]"])
+
+    def test_three_queued_from_one_sender_are_one_turn_newest_carries_older_ride(self):
+        a = self.ib.send("dev", "lead", "first")
+        b = self.ib.send("dev", "lead", "second")
+        c = self.ib.send("dev", "lead", "third")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "typed")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "waiting")              # nothing else is typed: one turn
+        self.assertEqual(len(self.typed), 1)
+        text = self.typed[0][1]
+        self.assertTrue(text.startswith(f"[m{c}]"))
+        for old in (a, b):
+            self.assertIn(self.ib.path("dev", old, "msg"), text)
+        self.ib.ack("dev", text)
+        for i in (a, b, c):
+            self.assertEqual(self.ib.state("dev", i), "acked")
+        self.assertEqual(self.ib.deliver("dev", self.typer), "idle")
+        self.assertEqual(len(self.typed), 1)
+
+    def test_queued_from_two_senders_are_one_turn_each(self):
+        a = self.ib.send("dev", "lead", "from lead")
+        b = self.ib.send("dev", "qa", "from qa")
+        self.ib.deliver("dev", self.typer)
         self.ib.ack("dev", self.typed[0][1])
         self.ib.deliver("dev", self.typer)
         self.assertEqual([t.split()[0] for _, t in self.typed], [f"[m{a}]", f"[m{b}]"])

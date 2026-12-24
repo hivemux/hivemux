@@ -268,8 +268,19 @@ class Inbox:
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 return "busy"
+            riding = set()
+            for i in self.ids(role):
+                riding |= set((_read(self.path(role, i, "sent"), {}) or {}).get("with", []))
             for m in self.waiting(role, now=now):
+                if m["id"] in riding:
+                    continue                                  # rides on a typed turn: its ack comes with that one
                 sent = _read(self.path(role, m["id"], "sent"))
+                older = []
+                if not sent:                                  # unsent ones of one sender: the newest is the turn, older ride on it
+                    mine = [x for x in self.waiting(role, now=now) if x["from"] == m["from"] and x["id"] not in riding
+                            and not os.path.exists(self.path(role, x["id"], "sent"))]
+                    m = max(mine, key=lambda x: (x["at"], x["id"]))
+                    older = [x for x in mine if x is not m and x["id"] != m["id"]]
                 if sent and now - sent["at"] < self.ack_after:
                     return "waiting"
                 if sent and resting is not None:
@@ -288,7 +299,7 @@ class Inbox:
                     _write(self.path(role, m["id"], "stuck"), json.dumps({"at": int(now), "tries": sent["tries"]}))
                     continue
                 fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"]] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
-                fyis = [f for f in fyis if f]
+                fyis = [f for f in fyis if f] + older
                 if not typer(role, self.text_for(role, m, fyis)):
                     return "busy"
                 _write(self.path(role, m["id"], "sent"), json.dumps({"at": int(now), "tries": (sent["tries"] if sent else 0) + 1, "with": [f["id"] for f in fyis]}))
