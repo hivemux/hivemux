@@ -6261,6 +6261,26 @@ def runner_lock(folder, test=False):
     return f
 
 
+def _stop_group(p):
+    """SIGTERM the command's process group, wait a short grace (10 s, TIME_SCALE aware) so traps can run, then SIGKILL what is left / 먼저 TERM, 유예 후 KILL"""
+    try:
+        os.killpg(p.pid, 15)
+    except OSError:
+        return
+    until = time.time() + 10 / time_scale()
+    while time.time() < until:
+        p.poll()                        # reap the leader: a zombie keeps the group alive
+        try:
+            os.killpg(p.pid, 0)
+        except OSError:
+            return
+        time.sleep(0.05)
+    try:
+        os.killpg(p.pid, 9)
+    except OSError:
+        pass
+
+
 def _sh(cmd, cwd, timeout, out=None, tick=None):
     """(exit code, output) of a shell command; a long one is stopped. tick() is called about every 20 s while it runs / 셸 명령의 (종료 코드, 출력)"""
     try:
@@ -6276,10 +6296,7 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
             return p.returncode, (o.decode("utf-8", "replace") if o else "")
         except subprocess.TimeoutExpired as e:
             if p.poll() is not None and p.stdout:      # the command ended but a detached child holds the pipe: take what is readable, close it
-                try:
-                    os.killpg(p.pid, 9)         # leftovers of its own group; a setsid child is not in it
-                except OSError:
-                    pass
+                _stop_group(p)          # leftovers of its own group; a setsid child is not in it
                 try:
                     o, _ = p.communicate(timeout=2)
                 except subprocess.TimeoutExpired as e2:
@@ -6287,10 +6304,7 @@ def _sh(cmd, cwd, timeout, out=None, tick=None):
                     p.stdout.close()
                 return p.returncode, (o.decode("utf-8", "replace") if o else "")
             if time.time() >= end:
-                try:
-                    os.killpg(p.pid, 9)
-                except OSError:
-                    pass
+                _stop_group(p)
                 try:
                     if p.stdout:
                         p.stdout.close()    # a grandchild may still hold the pipe: do not wait for EOF
