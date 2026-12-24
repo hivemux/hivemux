@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envprobe  # noqa: E402
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hivemux-worktree")
-ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "HIVEMUX_LANG": "en"}
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "HIVEMUX_LANG": "en", "CLAUDE_PID": "999999"}
 
 
 def sh(*a, cwd=None):
@@ -113,7 +113,7 @@ class WorktreeDone(unittest.TestCase):
     def test_the_callers_own_idle_leftover_is_stopped_but_another_ones_is_not(self):
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data, True)
-        env = dict(os.environ, XDG_DATA_HOME=data, HIVEMUX_LANG="en")
+        env = dict(os.environ, XDG_DATA_HOME=data, HIVEMUX_LANG="en", CLAUDE_PID="999999")
         other = subprocess.Popen(["sleep", "30"], cwd=self.wt)
         try:
             r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
@@ -134,6 +134,24 @@ class WorktreeDone(unittest.TestCase):
             self.assertFalse(os.path.exists(self.wt))
         finally:
             other.kill()
+
+    def test_a_cd_and_background_subshell_is_found_by_its_parents_not_its_env(self):
+        # `cd X && cmd &` leaves a bash subshell whose env cannot be read: the owner is found up the process tree
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        top = subprocess.Popen(["sh", "-c", f"cd '{self.wt}' && sleep 30 & wait"], cwd="/")
+        try:
+            time.sleep(1)
+            env = dict(os.environ, XDG_DATA_HOME=data, HIVEMUX_LANG="en", CLAUDE_PID="999999")
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout)             # started under another Claude: listed, not stopped
+            env["CLAUDE_PID"] = str(top.pid)
+            r = subprocess.run([sys.executable, BIN, "done", self.wt], cwd="/", env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)  # under the caller's own Claude: stopped
+            self.assertFalse(os.path.exists(self.wt))
+        finally:
+            top.kill()
+            subprocess.run(["pkill", "-9", "-P", str(top.pid)], capture_output=True)
 
     def test_it_names_the_server_its_port_and_who_started_it(self):
         import socket

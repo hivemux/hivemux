@@ -128,6 +128,36 @@ def named_in_args(add, me):
                     add(w, int(f[0]))
 
 
+def caller_claude():
+    """The Claude that calls `done`: CLAUDE_PID, else the nearest process above this one named claude (0: none)"""
+    cp = os.environ.get("CLAUDE_PID", "")
+    if cp.isdigit():
+        return int(cp)
+    me = ancestors()
+    r = run(["ps", "-axo", "pid=,comm="])
+    for l in (r.stdout.splitlines() if r and r.returncode == 0 else []):
+        f = l.split(None, 1)
+        if len(f) == 2 and f[0].isdigit() and int(f[0]) in me and f[1].rsplit("/", 1)[-1] == "claude":
+            return int(f[0])
+    return 0
+
+
+def under(pid, top, ps=None):
+    """True when top is above pid in the process tree (a `cd X && cmd &` subshell and its child are under the shell, then the Claude, that started them)"""
+    if not top:
+        return False
+    if ps is None:
+        r = run(["ps", "-axo", "pid=,ppid="])
+        ps = {int(f[0]): int(f[1]) for f in (l.split() for l in (r.stdout.splitlines() if r and r.returncode == 0 else [])) if len(f) == 2 and f[0].isdigit() and f[1].isdigit()}
+    seen = set()
+    while pid in ps and pid not in seen and pid > 1:
+        seen.add(pid)
+        pid = ps[pid]
+        if pid == top:
+            return True
+    return False
+
+
 def own_idle(d, busy):
     """Holders of folder d that the caller may stop: every holder pid must be in the caller's own ledger (its subagent ended) or started in
     the caller's own pane, not kept, nothing connected, and resting (no cpu use). One that is not: [] (nothing stopped). [pid] / 부른 쪽의 것이고 쉬는 홀더"""
@@ -135,7 +165,7 @@ def own_idle(d, busy):
             for w in who if not isinstance(w, str)}
     if not pids:
         return []
-    me, mine = ancestors(), hivemux_ident.my_pane()
+    me, mine, cl = ancestors(), hivemux_ident.my_pane(), caller_claude()
     led = {(r["pid"], r["start"]): r for r in hivemux_ledger.ledger()}
     out = []
     for pid in sorted(pids):
@@ -144,7 +174,7 @@ def own_idle(d, busy):
         if not start or hivemux_ledger.kept(pid, start):
             return []
         row = led.get((pid, start))
-        own = bool(row and row["claude"] in me) or bool(mine and env_of(pid).get("TMUX_PANE") == mine)
+        own = bool(row and row["claude"] in me) or bool(mine and env_of(pid).get("TMUX_PANE") == mine) or under(pid, cl)
         if not own:
             return []                       # one holder that is not the caller's: nothing is stopped, the list is shown
         if row and not hivemux_ledger.agent_ended(row["agent"], row["transcript"]):
