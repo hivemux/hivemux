@@ -193,6 +193,17 @@ def type_in(pane, text, attach=False, offscreen=False, free=False):
         return got and _type_in(pane, text, attach, offscreen, free)
 
 
+def bg_counts(bg):
+    """(subagents, shells) from the @claude_bg text "A S" / 배경 일 개수"""
+    return tuple(([int(x) for x in str(bg).split() if x.isdigit()] + [0, 0])[:2])
+
+
+def turn_state(state, bg):
+    """"run" with no subagent and only background shells left is "shell": the turn is over (one rule for panes() and typing)"""
+    agents, shells = bg_counts(bg)
+    return "shell" if state == "run" and not agents and shells > 0 else state
+
+
 def _type_in(pane, text, attach, offscreen, free):
     if hivemux_ident.stale_context():
         return False                    # this process outlived its tmux server: the pane id may be another team's now / 낡은 서버의 칸 번호는 치지 않는다
@@ -212,6 +223,8 @@ def _type_in(pane, text, attach, offscreen, free):
     # free = only into an idle Claude: text typed while it works goes into Claude Code's own queue (handled twice, and Esc
     # pulls it into the prompt box). It waits in hivemux's inbox instead / free 는 쉬는 Claude 에게만: 일하는 중에 친 글은 Claude
     # Code 의 줄에 들어간다. 그 대신 받은편지함에서 기다린다
+    if free and st == "run":
+        st = turn_state(st, tmux("show", "-pqv", "-t", pane, "@claude_bg"))
     if free and st in ("run", "test"):
         return False
     if free and not prompt_free(pane):

@@ -79,6 +79,7 @@ import hivemux_i18n          # the screen's language, one place for every helper
 import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
+import hivemux_type
 from hivemux_type import PASTED_RE, mark_typed, was_typed, prompt_free, prompt_text, send, type_in, wait_free   # one way to type into a Claude / Claude 에 치는 단 하나의 길
 import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_records       # role records in SQLite (ref add/search/show/export)
@@ -1508,10 +1509,9 @@ def panes(session):
             d = dict(zip(("pane", "window", "role", "sid", "cmd", "state", "index", "at", "ctx", "diet", "since", "bg"), p))
             # a turn over with only background shells left (no subagents) is "shell", not working (the sidebar's look_of)
             # 턴이 끝나고 배경 셸만 남았으면 (서브에이전트 없음) 일하는 중이 아니라 "shell" (사이드바의 look_of)
-            agents, shells = ([int(x) for x in d.pop("bg").split() if x.isdigit()] + [0, 0])[:2]
+            agents, shells = hivemux_type.bg_counts(d.pop("bg"))
             d["agents"], d["shells"] = agents, shells       # background work, for the diet button / 배경 일, 다이어트 단추용
-            if d["state"] == "run" and not agents and shells > 0:
-                d["state"] = "shell"
+            d["state"] = hivemux_type.turn_state(d["state"], "%d %d" % (agents, shells))
             out.append(d)
     return out
 
@@ -5798,7 +5798,10 @@ def inbox_resting(session):
     """resting for Inbox.deliver: the role's Claude is done or idle (not working, no dialog open)"""
     def resting(role):
         p = next((x for x in panes(session) if x["role"] == role and not SHELLS.match(x["cmd"])), None)
-        return bool(p) and tmux("show", "-pqv", "-t", p["pane"], "@claude_state").strip() in ("done", "idle")
+        if not p:
+            return False
+        st = tmux("show", "-pqv", "-t", p["pane"], "@claude_state").strip()
+        return hivemux_type.turn_state(st, tmux("show", "-pqv", "-t", p["pane"], "@claude_bg")) in ("done", "idle", "shell")
     return resting
 
 
