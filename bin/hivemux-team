@@ -1648,7 +1648,7 @@ def status(session):
                       "running": running, "state": p.get("state", "") if running else ("off" if p else ""),
                       "ctx": int(p["ctx"]) if p.get("ctx", "").isdigit() else 0, "dieting": p.get("diet", "") if running else "",
                       "since": int(p["since"]) if running and p.get("since", "").isdigit() else 0,     # in this state since / 이 상태가 된 때
-                      "trust": bool(running and needs_trust(p["pane"])), "hold": hold_of(folder, r["id"], p["pane"]) if running else "", "notes": note_brief(notes_path(folder, r["id"]))})
+                      "trust": bool(running and needs_trust(p["pane"])), "hold": (hold_of(folder, r["id"], p["pane"]).replace("free", "")) if running else "", "notes": note_brief(notes_path(folder, r["id"]))})
     return {"project": session, "folder": folder, **common,
             "team": {"id": team.get("id", ""), "mode": team_mode(team), "notify": team.get("notify", "lead"), "pages": team["pages"], "name": label(team), "description": label(team, "description"),
                      "flow": team.get("flow") or [r["id"] for r in team["role"]], "diet": team["diet"], "roles": roles,
@@ -5277,7 +5277,9 @@ def question_answer(session, answers):
             # a dialog or a working Claude is a wait (the inbox types when it ends), only a real draft keeps the question open
             # 대화창이나 작업 중은 기다림 (끝나면 받은편지함이 친다). 진짜 쓰던 글만 질문을 열어 둔다
             busy = pane and tmux("show", "-pqv", "-t", pane, "@claude_state").strip() in ("wait", "run", "test")
-            if not pane or not (prompt_free(pane) or busy):
+            # only text really seen in the box holds the question; no prompt line on screen is not a draft (it waits in the inbox)
+            draft = bool(pane and not busy and prompt_text(pane) not in (None, "") and not prompt_free(pane))
+            if not pane or draft:
                 left.append((label(who), tr("역할 창이 닫혀 있음", "the role's window is closed") if not pane
                              else tr("쓰던 글이 있어 기다림", "text in its prompt box"), who["id"]))
                 continue
@@ -5312,6 +5314,15 @@ def question_answer(session, answers):
             continue
         if not got:
             why = hold_of(folder, rid, pane)
+            if why == "free":      # resting, empty box, still waiting: type it now, and log that it had to be retried
+                ib = inbox_of(session)[0]
+                got = ib.deliver(rid, inbox_typer(session)) == "typed"
+                with open(os.path.join(ib.root, "_hold.log"), "a", encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%F %T')} {rid} free-box retry {'typed' if got else 'not typed'} {mid}\n")
+                if got:
+                    continue
+                why = hold_of(folder, rid, pane)
+                why = "" if why == "free" else why
             waits.append((name, tr(HOLD_KO.get(why, "기다리는 중"), HOLD_EN.get(why, "waiting")), rid))
     held = {n for n, _, _ in waits} | {n for n, _, _ in left}
     ok = [n for n, _ in sent if n not in held]
@@ -5328,8 +5339,8 @@ def question_answer(session, answers):
     return {"say": msg, "held": {rid: why for _, why, rid in waits}, "failed": {rid: why for _, why, rid in left}}
 
 
-HOLD_KO = {"busy": "작업 중", "dialog": "대화창이 열려 있음", "draft": "쓰던 글이 있어 기다림"}
-HOLD_EN = {"busy": "it is working", "dialog": "a dialog is open", "draft": "text in its prompt box"}
+HOLD_KO = {"busy": "작업 중", "dialog": "대화창이 열려 있음", "draft": "쓰던 글이 있어 기다림", "unseen": "입력창이 화면에 안 보임"}
+HOLD_EN = {"busy": "it is working", "dialog": "a dialog is open", "draft": "text in its prompt box", "unseen": "its prompt box is not on screen"}
 
 
 def hold_of(folder, rid, pane):
@@ -5343,7 +5354,17 @@ def hold_of(folder, rid, pane):
     if not hivemux_inbox.Inbox(folder).waiting(rid):
         return ""
     st = tmux("show", "-pqv", "-t", pane, "@claude_state").strip()
-    return "dialog" if st == "wait" else "busy" if st in ("run", "test") else "draft"
+    if st == "wait":
+        return "dialog"
+    if st in ("run", "test"):
+        return "busy"
+    # resting: say "draft" only for text really seen in the box; no prompt line on screen is its own reason; an empty box
+    # holds nothing back ("free": the caller types it now)
+    # 쉬는 중: 입력창에서 글을 실제로 본 때만 draft. 입력창이 안 보이면 따로, 비었으면 붙잡는 것 없음 (free)
+    box = prompt_text(pane)
+    if box is None:
+        return "unseen"
+    return "free" if prompt_free(pane) else "draft"
 
 
 def claude_pid(pane):

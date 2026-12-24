@@ -1701,7 +1701,7 @@ const headCore = h => String(h).replace(/\s*\((?:답을 기다림|waiting[^)]*|�
 S.pastOf = (t, q) => (t.past || []).find(p => p && q.id && p.id === q.id) || (t.past || []).find(p => p && p.role === q.role && headCore(p.head) === headCore(q.head));
 const sendWho = (t, q) => (qRole(t, q) || {}).name || '?';
 // the one line that tells a send's state; the list row and the detail say the same words / 보내기 상태 한 줄: 목록 줄과 상세가 같은 문구
-const holdWhy = (h, ko) => h === 'dialog' ? (ko ? '대화창이 열려 있음' : 'a dialog is open') : h === 'draft' ? (ko ? '쓰던 글이 있음' : 'text in its prompt box') : (ko ? '작업 중' : 'it is working');
+const holdWhy = (h, ko) => h === 'dialog' ? (ko ? '대화창이 열려 있음' : 'a dialog is open') : h === 'draft' ? (ko ? '쓰던 글이 있음' : 'text in its prompt box') : h === 'unseen' ? (ko ? '입력창이 화면에 안 보임' : 'its prompt box is not on screen') : (ko ? '작업 중' : 'it is working');
 function sendLine(t, q, s) {
   const who = q ? sendWho(t, q) : '';
   if (!s) return '';
