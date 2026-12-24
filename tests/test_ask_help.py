@@ -22,6 +22,8 @@ class AskHelp(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 team.ask_cmd("s", [flag])
             self.assertIn("hivemux team ask", out.getvalue())
+            for opt in ("--update <id>", "--changed", "--withdraw <id>", "--checked <id>"):
+                self.assertIn(opt, out.getvalue())
         self.assertEqual(self.calls, [])
 
     def test_unknown_option_first_is_refused(self):

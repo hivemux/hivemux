@@ -4970,8 +4970,14 @@ def ask_cmd(session, args):
     사용자에게 질문 하나를 .hivemux/questions.md 에 상황판이 읽는 한 가지 모양으로 올린다: 제목, 질문, 선택지 (A. 이름 — 이유),
     파일과 링크. 역할이 직접 적었더니 모양이 제각각이라 화면이 놓치는 것이 있었다."""
     opts, links, rec, role_id, text, mark, again = [], [], "", None, [], {}, False
-    usage = tr("hivemux team ask <질문> [--option 글]... [--recommend A] [--link '이름|경로']... [--role R]",
-               "hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]")
+    usage = tr("hivemux team ask <질문> [--option 글]... [--recommend A] [--link '이름|경로']... [--role R]\n"
+               "hivemux team ask --update <id> [--changed <한 줄>]    올린 질문을 고침\n"
+               "hivemux team ask --withdraw <id> <이유>              질문을 거둠\n"
+               "hivemux team ask --checked <id>                      확인했다고 표시",
+               "hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]\n"
+               "hivemux team ask --update <id> [--changed <line>]    update a posted question\n"
+               "hivemux team ask --withdraw <id> <reason>            withdraw a question\n"
+               "hivemux team ask --checked <id>                      mark it checked")
     if any(a in ("-h", "--help") for a in args):
         print(usage)
         return
