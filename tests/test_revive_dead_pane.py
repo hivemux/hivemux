@@ -71,6 +71,21 @@ class ReviveRealPane(unittest.TestCase):
         self.env = {**ENV, "TMUX": f"{sock},0,0", "HOME": self.tmp, "XDG_DATA_HOME": self.tmp, "HIVEMUX_CLAUDE": claude,
                     "HIVEMUX_LANG": "en"}
 
+    def diag(self):
+        # tearDown removes the logs: a failing run shows what the sweep and the resume did and what the panes show
+        out = []
+        for n in ("reap.log", "resume.log"):
+            try:
+                with open(os.path.join(self.tmp, "hivemux", n)) as f:
+                    out.append(f"--- {n}\n" + f.read())
+            except OSError:
+                out.append(f"--- {n} missing")
+        for k, p in self.panes.items():
+            out.append(f"--- pane {k} {p}\n" + tmux("capture-pane", "-p", "-t", p).stdout)
+        ps = subprocess.run(["ps", "-U", str(os.getuid()), "-wwo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
+        out.append("--- hivemux processes\n" + "\n".join(l for l in ps.splitlines() if "hivemux" in l and "unittest" not in l))
+        return "\n".join(out)
+
     def tearDown(self):
         tmux("kill-server")
         self.stop_resumes()
@@ -102,6 +117,18 @@ class ReviveRealPane(unittest.TestCase):
     def opt(self, pane, name):
         return tmux("show", "-pqv", "-t", pane, name).stdout.strip()
 
+    def test_another_servers_resume_of_the_same_pane_id_is_not_work_on_this_pane(self):
+        # every tmux server has a %0: a resume running for another server's %0 (another test run, another socket)
+        # must not keep this pane from being revived
+        other = subprocess.Popen(["bash", "-c", "sleep 60; true", "hivemux-resume", self.panes["dead"], "sid-other", "/elsewhere"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            r = self.sweep()
+            self.assertEqual([l.split("\t")[0] for l in r.stdout.splitlines()], [self.panes["dead"]], r.stdout)
+        finally:
+            other.kill()
+            other.wait()
+
     def test_dry_run_starts_nothing(self):
         r = self.sweep()
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -121,7 +148,7 @@ class ReviveRealPane(unittest.TestCase):
             if self.runs():
                 break
             time.sleep(0.1)
-        self.assertEqual(self.runs(), [self.panes["dead"]])
+        self.assertEqual(self.runs(), [self.panes["dead"]], self.diag())
         self.assertTrue(self.opt(self.panes["dead"], "@hivemux-revive").isdigit())
         with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
             reap_log = f.read()
@@ -199,7 +226,7 @@ class ReviveRealPane(unittest.TestCase):
         with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:
             log = f.read()
         self.assertIn("the last one said: Claude did not stay up (sid-spent): No conversation found", log)
-        self.assertIn("gave up after 3 tries", log)
+        self.assertIn("gave up after 3 tries", log, self.diag())
         self.assertTrue(self.opt(pane, "@hivemux-revive").endswith("gaveup"))
         self.sweep("--apply")
         with open(os.path.join(self.tmp, "hivemux", "reap.log")) as f:

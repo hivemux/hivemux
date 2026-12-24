@@ -841,6 +841,18 @@ def offwork_panes():
         return set()
 
 
+def works_on(p, cmd):
+    """Is this hivemux command line at work on this pane? Pane ids repeat across tmux servers (every server has a %0), so a
+    resume also names the session and folder of this pane, a team start its session; another server's does not count"""
+    if not (BUSY.search(cmd) and re.search(r"\s%s(\s|$)" % re.escape(p["pane_id"]), cmd)):
+        return False
+    if "hivemux-resume" in cmd:
+        return all(v in cmd for v in (p["@claude_session"], p["@claude_cwd"]) if v)
+    if "hivemux-team" in cmd:
+        return f" {p['session_name']} " in cmd + " "
+    return True
+
+
 def dead(p, t, off):
     """Why the pane is not one to bring back ('' when it is): a Claude or role pane at a bare shell, not closed on
     purpose, not clocked out, and nothing of hivemux working on it now"""
@@ -858,8 +870,7 @@ def dead(p, t, off):
     at = p["@hivemux-role-at"]
     if at.isdigit() and time.time() - int(at) < 60:
         return "starting"
-    pane = p["pane_id"]
-    if any(BUSY.search(v["cmd"]) and re.search(r"\s%s(\s|$)" % re.escape(pane), v["cmd"]) for v in t.values()):
+    if any(works_on(p, v["cmd"]) for v in t.values()):
         return "hivemux at work"          # a resume (and its retries), an account move, a clock in, an update
     return ""
 
