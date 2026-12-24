@@ -101,6 +101,20 @@ def answered(replies, waiter, other, since):
     return any(frm == other and to == waiter and at > since for at, frm, to in replies)
 
 
+def inbox_replies(inbox, waiters):
+    """[(at, from, to)] of the action messages in the waiters' inboxes; a fyi is a note, not an answer"""
+    out = []
+    for rid in waiters:
+        try:
+            for i in inbox.ids(rid):
+                m = inbox.message(rid, i)
+                if m and m["kind"] == "action":
+                    out.append((m["at"], m["from"], rid))
+        except OSError:
+            continue
+    return out
+
+
 def due(notes_dir, roles, session, panes, told, now, replies=()):
     """What to say now: ([(pane, text)], told). panes: {role id: (pane, state, state_at, dieting)};
     told: {key: [times, last]}, kept only for waits still written;

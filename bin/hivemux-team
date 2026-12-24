@@ -6408,15 +6408,7 @@ def wait_replies(folder, notes, now):
     except OSError:
         pass
     import hivemux_inbox
-    ib = hivemux_inbox.Inbox(folder)
-    for rid in {w[0] for w in hivemux_waits.waits(notes, now)}:
-        try:
-            for i in ib.ids(rid):
-                m = ib.message(rid, i)
-                if m:
-                    out.append((m["at"], m["from"], rid))
-        except OSError:
-            continue
+    out += hivemux_waits.inbox_replies(hivemux_inbox.Inbox(folder), {w[0] for w in hivemux_waits.waits(notes, now)})
     return out
 
 

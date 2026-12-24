@@ -1,5 +1,5 @@
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import importlib.util, os, tempfile, time, unittest
+import importlib.util, os, sys, tempfile, time, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("hivemux_waits", os.path.join(ROOT, "bin", "hivemux_waits.py"))
@@ -131,6 +131,26 @@ class WaitAnswered(unittest.TestCase):
                               ([(t + 60, "qa", "dev")], 1),         # another role
                               ([(t + 60, "lead", "dev")], 0)):      # lead -> dev after the time: answered
             self.assertEqual(len(hw.due(d, self.ROLES, "s", panes, {}, now, replies)[0]), told, replies)
+
+
+class WaitAnsweredByInbox(unittest.TestCase):
+    ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
+
+    def test_only_an_action_message_answers_a_fyi_does_not(self):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import hivemux_inbox
+        now = time.time()
+        at = time.strftime("%H:%M", time.localtime(now - 3600))
+        notes = tempfile.mkdtemp()
+        with open(os.path.join(notes, "dev.md"), "w", encoding="utf-8") as f:
+            f.write(f"Waiting: lead — the review (since {at})\n")
+        panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
+        for kind, told in (("fyi", 1), ("action", 0)):
+            ib = hivemux_inbox.Inbox(tempfile.mkdtemp())
+            ib.send("dev", "lead", "245b7a3 PASS", kind=kind)
+            replies = hw.inbox_replies(ib, {"dev"})
+            replies = [(max(t, int(hw.since_epoch(*at.split(":"), now)) + 60), f, to) for t, f, to in replies]     # sent after the since-time
+            self.assertEqual(len(hw.due(notes, self.ROLES, "s", panes, {}, now, replies)[0]), told, kind)
 
 
 class FyiDelivered(unittest.TestCase):
