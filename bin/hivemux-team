@@ -3493,7 +3493,8 @@ def _inbox_turn_end(session, folder, rid, transcript):
     if named:
         closing = next((l.strip() for l in said.splitlines() if CLOSING.match(l)), "")
         for m in named:                   # the sender hears of an action closed with nothing sent back to it / 답을 안 보내고 닫으면 보낸 쪽에 알린다
-            if m["from"] not in ("user", "queue", "hivemux", "?", rid) and not ib.replied(m["from"], rid, m["at"]):
+            settled = any(os.path.exists(ib.path(rid, m["id"], k)) for k in ("withdrawn", "closed"))    # the sender withdrew or replaced it itself / 보낸 쪽이 거두거나 바꾼 것
+            if m["from"] not in ("user", "queue", "hivemux", "?", rid) and not settled and not ib.replied(m["from"], rid, m["at"]):
                 ib.send(m["from"], "hivemux", f"Your message [m{m['id']}] to {rid} was closed ({closing[:160]}) but {rid} sent you no reply. Ask {rid} again if you needed an answer.")
         ib.close_open(rid, only={m["id"] for m in named})
 

@@ -49,6 +49,13 @@ class Follow(unittest.TestCase):
         self.assertIn(f"[m{mid}]", hit[0]["body"])
         self.assertIn("no reply", hit[0]["body"])
 
+    def test_no_notice_for_a_message_the_sender_withdrew_or_replaced(self):
+        for how in ("withdrawn", "closed"):
+            folder, ib, mid = self.open_one()
+            hi._write(ib.path("dev", mid, how), "{}")          # the sender settled it (send --replaces) while the role had it open
+            team.inbox_turn_end("s", folder, "dev", transcript(f"Done: [m{mid}] x"))
+            self.assertEqual([n for n in (ib.message("lead", i) for i in ib.ids("lead")) if n["from"] == "hivemux"], [], how)
+
     def test_closed_after_a_reply_stays_quiet(self):
         folder, ib, mid = self.open_one()
         ib.send("lead", "dev", "here is the answer")
