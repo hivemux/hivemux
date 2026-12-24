@@ -2599,7 +2599,30 @@ function drawReport() {
     <div class="card outs"><h2 class="ct" id="h-outs">${tr('당일 산출물', 'Outputs of the day')}${R.outputs.length ? `<em class="n">${R.outputs.length}</em>` : ''}</h2>${R.outputs.slice().reverse().map(o => `<div class="out"><span class="chip sm ${o.new ? 'c-done' : 'c-run'}">${o.new ? tr('신규', 'New') : tr('수정', 'Changed')}</span><span class="op">${esc(o.path)}</span><span class="ot">${hm(o.at)}</span></div>`).join('') || `<span class="none">${tr('수정된 파일 기록이 없습니다', 'No file changes recorded')}</span>`}</div>
     <p class="srcs">${tr('자료 출처: 역할 상태 기록(states.log), 업무 전달(handoffs.log), 다이어트(diet.log), 수정된 파일(files.log), 꿀 장부, 역할 대화의 토큰, 역할 브랜치의 커밋. 모두 프로젝트의 .hivemux/ 폴더에 있습니다.', "Sources: role states (states.log), hand-offs (handoffs.log), diets (diet.log), changed files (files.log), the honey ledger, tokens from the roles' conversations and commits on the roles' branches, all in the project's .hivemux/ folder.")}</p></section></div>`;
   bindReport();
+  fitSegs();
   if ($('#chart')) $('#chart').scrollLeft = keep;
+}
+// bars: at least 3 px and never over the next bar of their lane, so each bar's centre is its own hit (phone, long days)
+// 막대: 3px 이상, 같은 줄의 다음 막대 위로는 넘지 않는다 (폰에서 가운데를 눌러도 자기 막대)
+let segRO = null;
+function fitSegs() {
+  const pl = $('.plot');
+  if (segRO) segRO.disconnect();
+  if (!pl) return;
+  const fit = () => {
+    const W = pl.offsetWidth, lanes = {};
+    pl.querySelectorAll('.tseg').forEach(b => {
+      if (!b.dataset.w) b.dataset.w = b.style.width;
+      b._l = parseFloat(b.style.left) / 100 * W; b._w = parseFloat(b.dataset.w) / 100 * W;
+      (lanes[b.style.top] = lanes[b.style.top] || []).push(b);
+    });
+    for (const bs of Object.values(lanes)) {
+      bs.sort((a, b) => a._l - b._l);
+      bs.forEach((b, i) => { let w = Math.max(3, b._w); if (bs[i + 1]) w = Math.min(w, bs[i + 1]._l - b._l - 1); b.style.width = Math.max(1, w).toFixed(2) + 'px'; });
+    }
+  };
+  fit();
+  segRO = new ResizeObserver(fit); segRO.observe(pl);
 }
 function bindReport() {
   const ch = $('#chart');
