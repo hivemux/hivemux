@@ -42,6 +42,40 @@ class EscapeAudit(unittest.TestCase):
                     bad.append((HTML.count("\n", 0, m.start()) + 1, e))
         self.assertEqual(bad, [])
 
+    # Text between tags: a bare identifier (`${name}`) or a call (`${f(x)}`) must be a reviewed one. Reviewed = it holds
+    # a number, a fixed word, an already-escaped string, or HTML built by a helper whose own interpolations are
+    # checked by the tests above. A new name here fails until someone has read where it comes from.
+    BARE_OK = {"nq", "na", "where", "line", "big", "sub", "body", "head", "story", "honey", "label", "desc", "extra",
+               "em", "l", "t", "c"}
+    CALL_OK = {"ago", "since", "stateTag", "icon", "word", "aiText", "inline", "inl", "mdLite", "mdInline", "qLinkChips",
+               "qLinks", "qShort", "modelsLine", "goalCard", "when", "mark", "K", "hm", "hmDur", "cnt", "draftOn",
+               "ansMd", "ansAgo", "ansDay", "ansThread", "ansPastMore", "ansRow", "sendRow", "itemDetail", "boardCards",
+               "orgChart", "sec", "seg", "li", "pop", "includes", "indexOf", "split", "toLowerCase", "map", "join", "slice"}
+
+    @staticmethod
+    def _strip_safe(e):
+        # drop every esc(...) / tr(...) call with its arguments: what is inside is escaped or a fixed word
+        while True:
+            m = re.search(r'\b(?:esc|tr)\(', e)
+            if not m:
+                return e
+            i, d = m.end(), 1
+            while i < len(e) and d:
+                d += (e[i] == '(') - (e[i] == ')')
+                i += 1
+            e = e[:m.start()] + e[i:]
+
+    def test_bare_identifiers_and_calls_in_text_nodes_are_reviewed(self):
+        bad = []
+        for m in re.finditer(r'>([^<>`\n]*\$\{[^<>`\n]*)<', HTML):
+            for e in re.findall(r'\$\{((?:[^{}]|\{[^{}]*\})*)\}', m.group(1)):
+                e = e.strip()
+                names = {e} if re.fullmatch(r'[A-Za-z_]\w*', e) else set()
+                calls = set(re.findall(r'\b([A-Za-z_]\w*)\(', self._strip_safe(e)))
+                if names - self.BARE_OK or calls - self.CALL_OK:
+                    bad.append((HTML.count("\n", 0, m.start()) + 1, e[:80]))
+        self.assertEqual(bad, [])
+
     def test_fixed_sites_are_escaped(self):
         for s in ('class="dst ${esc(x.st)}"', 'data-since="${esc(r.since)}"', 'data-since="${esc(x.r.since)}"',
                   'data-id="${esc(r.id)}"', 'data-i="${esc(q.i)}"', 'data-v="${esc(o.k)}"',
