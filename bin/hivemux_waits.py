@@ -95,9 +95,16 @@ def settled(found, bad, roles, session, told):
     return True
 
 
-def due(notes_dir, roles, session, panes, told, now):
+def answered(replies, waiter, other, since):
+    """True when `other` sent `waiter` something after `since`: the wait is answered, whatever the note still says.
+    replies: [(at, from role id, to role id)] from the hand-off log and the waiter's inbox"""
+    return any(frm == other and to == waiter and at > since for at, frm, to in replies)
+
+
+def due(notes_dir, roles, session, panes, told, now, replies=()):
     """What to say now: ([(pane, text)], told). panes: {role id: (pane, state, state_at, dieting)};
-    told: {key: [times, last]}, kept only for waits still written"""
+    told: {key: [times, last]}, kept only for waits still written;
+    replies: what roles sent each other [(at, from, to)]: a wait the other role answered after its time is not told"""
     out, keep = [], {}
     names = {r["id"]: r["label"] for r in roles}
     seen, bad = dict(told.get("_seen") or {}), []
@@ -129,6 +136,8 @@ def due(notes_dir, roles, session, panes, told, now):
             told_now(key, [1, now], p[0])
             continue
         if r["id"] == rid or now - since < WAITED or times >= TIMES or now - last < AGAIN:
+            continue
+        if answered(replies, rid, r["id"], since):
             continue
         p = panes.get(r["id"])
         if unready(p, now):

@@ -6397,6 +6397,29 @@ def waits_start(session, folder):
     runner_replace(os.path.join(team_dir(folder), "waits.lock"), "waits-loop", folder, free, start)
 
 
+def wait_replies(folder, notes, now):
+    """[(at, from, to)] a waiter was sent: hand-offs (SendMessage) and its inbox (hivemux team send), for the waiters in the notes"""
+    out = []
+    try:
+        for l in hivemux_logs.tail(os.path.join(team_dir(folder), "handoffs.log"), 200):
+            f = l.split("\t")
+            if len(f) >= 3 and f[0].isdigit():
+                out.append((int(f[0]), f[1], f[2]))
+    except OSError:
+        pass
+    import hivemux_inbox
+    ib = hivemux_inbox.Inbox(folder)
+    for rid in {w[0] for w in hivemux_waits.waits(notes, now)}:
+        try:
+            for i in ib.ids(rid):
+                m = ib.message(rid, i)
+                if m:
+                    out.append((m["at"], m["from"], rid))
+        except OSError:
+            continue
+    return out
+
+
 def waits_loop(session, folder):
     """Once a minute, tell a resting role that a teammate waits on it (hivemux_waits); ends when no notes wait.
     Code only: no tokens until a role is told"""
@@ -6446,7 +6469,7 @@ def waits_loop(session, folder):
             ib = hivemux_inbox.Inbox(folder)
             if sum(len(ib.promote_fyi(r, w)) for r, w in hivemux_waits.fyi_due(hivemux_waits.waits(notes, now), roles, session, panes)):
                 inbox_kick(session)      # a waiter's fyi goes out now / 기다리는 쪽의 fyi 를 보낸다
-            out, told = hivemux_waits.due(notes, roles, session, panes, told, now)
+            out, told = hivemux_waits.due(notes, roles, session, panes, told, now, wait_replies(folder, notes, now))
             undo = told.pop("_undo", {})
             for pane, text in out:
                 if type_in(pane, text):

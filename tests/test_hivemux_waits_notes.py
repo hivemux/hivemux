@@ -113,6 +113,26 @@ class WaitsNoGuess(unittest.TestCase):
         self.assertEqual(len(hw.due(d, self.ROLES, "s", {"dev": ("%2", "idle", now - 700, "")}, {}, now)[0]), 1)
 
 
+class WaitAnswered(unittest.TestCase):
+    ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
+
+    def test_a_message_from_the_other_role_after_the_time_answers_the_wait(self):
+        now = time.time()
+        since = now - 3600
+        at = time.strftime("%H:%M", time.localtime(since))
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "dev.md"), "w", encoding="utf-8") as f:
+            f.write(f"Waiting: lead — the review (since {at})\n")
+        panes = {"lead": ("%1", "idle", 0, ""), "dev": ("%2", "idle", 0, "")}
+        self.assertEqual(len(hw.due(d, self.ROLES, "s", panes, {}, now)[0]), 1)             # told without an answer
+        t = int(hw.since_epoch(*at.split(":"), now))
+        for replies, told in (([(t - 60, "lead", "dev")], 1),       # before the wait: no answer
+                              ([(t + 60, "dev", "lead")], 1),       # the wrong way round
+                              ([(t + 60, "qa", "dev")], 1),         # another role
+                              ([(t + 60, "lead", "dev")], 0)):      # lead -> dev after the time: answered
+            self.assertEqual(len(hw.due(d, self.ROLES, "s", panes, {}, now, replies)[0]), told, replies)
+
+
 class FyiDelivered(unittest.TestCase):
     ROLES = [{"id": "lead", "label": "lead", "lead": True}, {"id": "dev", "label": "dev", "lead": False}]
 
