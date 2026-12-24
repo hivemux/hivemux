@@ -42,15 +42,132 @@ class EscapeAudit(unittest.TestCase):
                     bad.append((HTML.count("\n", 0, m.start()) + 1, e))
         self.assertEqual(bad, [])
 
-    # Text between tags: a bare identifier (`${name}`) or a call (`${f(x)}`) must be a reviewed one. Reviewed = it holds
-    # a number, a fixed word, an already-escaped string, or HTML built by a helper whose own interpolations are
-    # checked by the tests above. A new name here fails until someone has read where it comes from.
-    BARE_OK = {"nq", "na", "where", "line", "big", "sub", "body", "head", "story", "honey", "label", "desc", "extra",
-               "em", "l", "t", "c"}
-    CALL_OK = {"ago", "since", "stateTag", "icon", "word", "aiText", "inline", "inl", "mdLite", "mdInline", "qLinkChips",
-               "qLinks", "qShort", "modelsLine", "goalCard", "when", "mark", "K", "hm", "hmDur", "cnt", "draftOn",
-               "ansMd", "ansAgo", "ansDay", "ansThread", "ansPastMore", "ansRow", "sendRow", "itemDetail", "boardCards",
-               "orgChart", "sec", "seg", "li", "pop", "includes", "indexOf", "split", "toLowerCase", "map", "join", "slice"}
+    # Text between tags, any shape (name, call, ternary, index, ||, over several lines): after esc(...) / tr(...) calls are taken out,
+    # what is left must be one of these reviewed expressions: a number, a fixed word or table, a pre-escaped string, or HTML built by a
+    # helper whose own interpolations these tests check. A new or changed expression fails until someone has read where it comes from.
+    REVIEWED = {
+        '',
+        '!prov.advisors.includes(r.advisor || prov.advisors[0]) ? unused : r.advisor && !r.uses.advisor ? :',
+        "ANS.past ? rows + ansPastMore(hit) : ''",
+        "D.projects.length ? : ''",
+        "FILE_ICON[l.name.split('.').pop().toLowerCase()] || '📄'",
+        'ICON[k]',
+        'K(t.tokens)',
+        'K(tok)',
+        'R.diets.length',
+        'R.handoffs.length',
+        'R.outputs.length',
+        'R.summary ? :',
+        'R.waits.length',
+        'S.table ? :',
+        'ago(r.since)',
+        'ago(x.r.since)',
+        'aiText(m.text)',
+        'ansAgo(a.at)',
+        'ansDay(a.done_at)',
+        'ansMd(m.text)',
+        'big',
+        'boardCards(b.text)',
+        'body',
+        'c',
+        'cards',
+        'cnt(k)',
+        'desc',
+        "draftOn(x.q) ? : ''",
+        'em',
+        'en === undefined ? ko :',
+        'extra',
+        'goalCard(t)',
+        'gp && gp.withdrawn ? :',
+        "hand.slice(0, 6).map(li).join('')",
+        "hand.slice(6).map(li).join('')",
+        'head',
+        'hm(h.at)',
+        'hm(m.at)',
+        'hm(o.at)',
+        'hm(s.end)',
+        'hm(s.start)',
+        'hm(t)',
+        'hmDur(work)',
+        'honey',
+        'i + 1',
+        'icon(r.id, 40)',
+        'inl((ul || ol)[1])',
+        'inl(b[1])',
+        'inl(h[1])',
+        'inl(l)',
+        'inline(line)',
+        'inline(x)',
+        'itemDetail(t, x)',
+        'its.indexOf(a) + 1',
+        'its.length',
+        "its.map(ansRow).join('')",
+        'l',
+        "l.map(esc).join(' · ')",
+        'label',
+        'line',
+        'm.added ? :',
+        'm.applied ? :',
+        'mark(r)',
+        'mdInline(qShort(o.text))',
+        'mdLite(m.text)',
+        "mdLite(p.b.join('\\n'))",
+        'mdLite(qShort(pq.tail))',
+        'mdLite(qShort(pq.text))',
+        "mdLite(r.notes.full || '')",
+        'mdLite(x.pq.body)',
+        'modelsLine(p.roles)',
+        'modelsLine(t.roles)',
+        'na',
+        'nq',
+        'o.new ? :',
+        'orgChart(t)',
+        "p.mac ? '\\u21c4 ' + + ' \\u00b7 ' : ''",
+        "p.mac ? '⇄ ' + + ' · ' : ''",
+        'p.mac ? :',
+        "p.team ? ' \\u00b7 ' + : ''",
+        "p.team ? ' · ' + : ''",
+        "prov.models.includes(r.model) ? { fable: , opus: , sonnet: , haiku: }[r.model] || '' : unused",
+        'qLinkChips(qLinks(x.pq.body))',
+        "r.readonly ? ' · ' + : ''",
+        'r.subagents && !r.uses.subagents ? unused :',
+        "r.work ? hmDur(r.work) : '–'",
+        "r.worktree ? ' · ' + : ''",
+        'refBlock',
+        's ? :',
+        "s.kind === 'run' ? :",
+        "sec('h-byrole', )",
+        "sec('h-day', )",
+        "seg('diet', DIETS, r.diet.how, )",
+        "seg('kind', KINDS, r.kind, )",
+        "sel ? ansThread(sel, its) : ''",
+        'sendRow(t, x)',
+        'since(r)',
+        'stateTag(r)',
+        "step === 1 ? 1 : '✓'",
+        'story',
+        'sub',
+        't',
+        't.builtin ? :',
+        'titles[w.step]',
+        'w.step + 1',
+        'w.step === 2 ? :',
+        'waiting ? :',
+        'when(h.at)',
+        'when(m.at)',
+        'when(r.at)',
+        'when(r.notes.at)',
+        'when(x.at)',
+        'where',
+        'word(LEVELS, r.level)',
+        "ws.map(li).join('')",
+        'x ? :',
+        "x.at ? ' · ' + when(x.at) : ''",
+        'x.n',
+        "x.nof && x.st !== 'done' ? ' ' + : ''",
+        'x.pq.withdrawn ? :',
+        "|| '—'",
+    }
 
     @staticmethod
     def _strip_safe(e):
@@ -65,16 +182,21 @@ class EscapeAudit(unittest.TestCase):
                 i += 1
             e = e[:m.start()] + e[i:]
 
-    def test_bare_identifiers_and_calls_in_text_nodes_are_reviewed(self):
+    def unreviewed_text_expressions(self, html):
         bad = []
-        for m in re.finditer(r'>([^<>`\n]*\$\{[^<>`\n]*)<', HTML):
+        for m in re.finditer(r'>([^<>`]*\$\{[^<>`]*)<', html):
             for e in re.findall(r'\$\{((?:[^{}]|\{[^{}]*\})*)\}', m.group(1)):
-                e = e.strip()
-                names = {e} if re.fullmatch(r'[A-Za-z_]\w*', e) else set()
-                calls = set(re.findall(r'\b([A-Za-z_]\w*)\(', self._strip_safe(e)))
-                if names - self.BARE_OK or calls - self.CALL_OK:
-                    bad.append((HTML.count("\n", 0, m.start()) + 1, e[:80]))
-        self.assertEqual(bad, [])
+                e = re.sub(r"\s+", " ", self._strip_safe(e.strip())).strip()
+                if e not in self.REVIEWED:
+                    bad.append((html.count("\n", 0, m.start()) + 1, e[:80]))
+        return bad
+
+    def test_every_expression_in_text_nodes_is_reviewed(self):
+        self.assertEqual(self.unreviewed_text_expressions(HTML), [])
+
+    def test_the_text_guard_catches_a_ternary_and_a_two_line_node(self):
+        planted = HTML + "\n<i>${ok ? r.name : ''}</i>\n<b>\n${r.name}</b>"
+        self.assertEqual([e for _, e in self.unreviewed_text_expressions(planted)], ["ok ? r.name : ''", "r.name"])
 
     def test_fixed_sites_are_escaped(self):
         for s in ('class="dst ${esc(x.st)}"', 'data-since="${esc(r.since)}"', 'data-since="${esc(x.r.since)}"',
