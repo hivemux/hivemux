@@ -143,6 +143,19 @@ class Inbox:
             out.append((r, i, how))
         return out
 
+    def replied(self, to, frm, since):
+        """Has `frm` sent `to` any message at or after `since` (seconds)? / frm 이 to 에게 그 뒤로 보낸 것이 있나"""
+        for i in self.ids(to):
+            try:
+                if int(i, 16) < int(since) * 1000:         # ids are send times in ms / 아이디는 보낸 시각(ms)
+                    continue
+            except ValueError:
+                pass
+            m = self.message(to, i)
+            if m and m["from"] == frm and m["at"] >= since:
+                return True
+        return False
+
     def message(self, role, mid):
         try:
             head, _, body = open(self.path(role, mid, "msg")).read().partition("\n---\n")

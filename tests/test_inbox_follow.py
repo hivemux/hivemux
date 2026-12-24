@@ -40,6 +40,21 @@ class Follow(unittest.TestCase):
             team.inbox_turn_end("s", folder, "dev", transcript(text))
             self.assertEqual(ib.open_items("dev"), [], text)
 
+    def test_closed_with_no_reply_tells_the_sender(self):
+        folder, ib, mid = self.open_one()
+        team.inbox_turn_end("s", folder, "dev", transcript("Done: x"))
+        notes = [ib.message("lead", i) for i in ib.ids("lead")]
+        hit = [n for n in notes if n["from"] == "hivemux"]
+        self.assertEqual(len(hit), 1, notes)
+        self.assertIn(f"[m{mid}]", hit[0]["body"])
+        self.assertIn("no reply", hit[0]["body"])
+
+    def test_closed_after_a_reply_stays_quiet(self):
+        folder, ib, mid = self.open_one()
+        ib.send("lead", "dev", "here is the answer")
+        team.inbox_turn_end("s", folder, "dev", transcript("Done: x"))
+        self.assertEqual([n for n in (ib.message("lead", i) for i in ib.ids("lead")) if n["from"] == "hivemux"], [])
+
     def test_a_reply_without_one_leaves_it_open(self):
         for text in ("I will look at it next", "Doing x. Done with part one but more to go"):
             folder, ib, mid = self.open_one()

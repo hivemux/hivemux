@@ -47,6 +47,7 @@ class RunnerForOpenWork(unittest.TestCase):
         reply("Looked into it.")
         team.inbox_turn_end("qa", self.folder, "r", tr)
         self.assertTrue(self.kicks)
+        team.send_msg("qa", "lead", "fixed, see the patch", "r")      # the answer; a closing without one tells the sender
         self.kicks.clear()
         reply(f"Done: [m{mid}] fixed")
         team.inbox_turn_end("qa", self.folder, "r", tr)
