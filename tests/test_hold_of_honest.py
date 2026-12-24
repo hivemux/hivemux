@@ -70,3 +70,15 @@ class SendReturnsCodes(unittest.TestCase):
         os.replace(qpath, os.path.join(d, "questions.md"))
         r = team.question_answer("s", [{"index": 0, "head": "planner · 10:55 (waiting for an answer)", "text": "A"}])
         self.assertEqual(r["held"], {"planner": "busy"})
+
+
+class SameWords(unittest.TestCase):
+    """the page's holdWhy and the server's HOLD_KO / HOLD_EN say the same words for each code"""
+    def test_page_and_server_words_match(self):
+        import re
+        html = open(os.path.join(BIN, "..", "share", "office", "team.html"), encoding="utf-8").read()
+        fn = html[html.index("const holdWhy"):].split("\n")[0]
+        for code in ("dialog", "draft", "unseen"):
+            m = re.search(r"h === '%s' \? \(ko \? '([^']+)' : '([^']+)'\)" % code, fn)
+            self.assertTrue(m, code)
+            self.assertEqual((m.group(1), m.group(2)), (team.HOLD_KO[code], team.HOLD_EN[code]), code)
