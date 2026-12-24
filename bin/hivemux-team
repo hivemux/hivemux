@@ -32,7 +32,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team deploy <lane> <release> <stage> [done|run|fail|wait] [--progress N/M] [--detail T] [--item T] [--hold T] [--note T] [--stages a,b,c] [--commit SHA] [--follow CMD] [--retry-of REL] [-s S]
   hivemux-team deploy close <lane> <release> --reason superseded|verified|dropped|'<text>'
                                               (the lead) record where a release is on its way out; the Board tab draws it / 릴리스가 나가는 길의 어디쯤인지 기록 (상황판이 그린다)
-  hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
+  hivemux-team send <role> <text|-> [--fyi] [--at HH:MM] [--replaces m<id>[,m<id>]] [-s S]   (also: tell) keep a message as a file, type it when the role rests, again until acked
   hivemux-team inbox status|run [-s S]
                                               (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
                                               with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
@@ -5952,7 +5952,7 @@ def tell_cmd(session, args):
     """hivemux team send|tell <role> <text|-> [--fyi]: the message is kept as a file and typed into the role's prompt when it rests,
     typed again until it is acked; --fyi: kept for the role, rides on its next message, wakes nobody
     메시지를 파일로 두고 역할이 쉴 때 입력창에 친다. 확인될 때까지 다시 친다. --fyi: 깨우지 않고 다음 메시지에 실려 간다"""
-    kind, rest, i, frm, at = "action", [], 0, "", 0
+    kind, rest, i, frm, at, repl = "action", [], 0, "", 0, []
     while i < len(args):
         if args[i] == "--fyi":
             kind, i = "fyi", i + 1
@@ -5960,6 +5960,8 @@ def tell_cmd(session, args):
             frm, i = args[i + 1], i + 2         # a tool speaking (hivemux reap), not a role nor the user
         elif args[i] == "--at" and i + 1 < len(args):
             at, i = hold_time(args[i + 1]), i + 2
+        elif args[i] == "--replaces" and i + 1 < len(args):
+            repl, i = [x for x in args[i + 1].split(",") if x], i + 2
         elif args[i] == "--wait" and i + 1 < len(args):
             i += 2                      # old option, kept so callers do not break / 옛 옵션
         else:
@@ -5976,7 +5978,22 @@ def tell_cmd(session, args):
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
         die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
-    mid, got = send_msg(session, to, text, (f"{other}/" if other else "") + (frm or (found[3]["id"] if found else "user")), kind, at if kind == "action" else 0)
+    sender = (f"{other}/" if other else "") + (frm or (found[3]["id"] if found else "user"))
+    hits = []
+    if repl:
+        try:
+            hits = inbox_of(session)[0].replaceable(sender, repl)
+        except ValueError as e:
+            die(tr(f"--replaces {e}: 이 팀에서 당신이 보낸 메시지가 아닙니다", f"--replaces {e}: not a message you sent in this team"))
+    mid, got = send_msg(session, to, text, sender, kind, at if kind == "action" else 0)
+    ib = inbox_of(session)[0]
+    for r, i, how in ib.replace(hits):
+        print(tr("대체했습니다", "replaced") + f" [m{i}] ({r}): " + (tr("치지 않고 거뒀습니다", "withdrawn, never typed") if how == "withdrawn" else tr("닫았습니다", "closed")))
+    if kind == "action" and not repl:
+        old = [i for i in ib.older_check_hints(to, sender, mid)]
+        if old:
+            print(tr("힌트: 더 옛 커밋을 가리키는 옛 메시지 " + ", ".join(f"m{i}" for i in old) + " — 대체하려면 --replaces " + ",".join(f"m{i}" for i in old),
+                     "hint: older " + ", ".join(f"m{i}" for i in old) + " name older commits; add --replaces " + ",".join(f"m{i}" for i in old)))
     if at and kind == "action":
         print(tr(f"{time.strftime('%H:%M', time.localtime(at))} 까지 붙들어 둡니다", f"held until {time.strftime('%H:%M', time.localtime(at))}"), f"[m{mid}]")
         return

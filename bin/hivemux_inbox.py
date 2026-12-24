@@ -11,7 +11,7 @@ Called by bin/hivemux-team (send, tell, inbox ...). No database: files, atomic r
                     <id>.withdrawn  the sender took it back: never delivered     not_before: held until that time (send --at)
                     <id>.closed  the role's turn ended with Done:/Blocked:/Queued:     <id>.woken  the open work was followed up once
 """
-import contextlib, fcntl, json, os, re, time
+import contextlib, fcntl, json, os, re, subprocess, time
 
 ID_RE = re.compile(r"^\s*\[m([0-9a-z]{6,12})\]")
 REST_GRACE = 20      # seconds a role rests with a typed message not acked before it is typed again
@@ -75,6 +75,71 @@ class Inbox:
             mid = format(int(mid, 16) + 1, "x")
         _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n" + (f"not_before: {int(at)}\n" if at else "") + f"---\n{body.strip()}\n")
         return mid
+
+    def _commits(self, body):
+        """(commits a text names by hash, number of hash-like words that do not resolve here)"""
+        out, miss = [], 0
+        for h in re.findall(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])", body):
+            try:
+                r = subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(self.root)), "rev-parse", "--verify", "-q", h + "^{commit}"],
+                                   capture_output=True, text=True, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                return [], 1
+            if r.returncode != 0:
+                miss += 1
+            elif r.stdout.strip() not in out:
+                out.append(r.stdout.strip())
+        return out, miss
+
+    def _ancestor(self, old, new):
+        try:
+            return subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(self.root)), "merge-base", "--is-ancestor", old, new],
+                                  capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def older_check_hints(self, role, frm, mid, limit=20, budget=2.0):
+        """Ids of older open actions from the same sender that name only commits older than the ones message `mid` names: a hint
+        for --replaces, nothing is closed. At most `limit` older messages, `budget` seconds / 닫지 않고 알리기만 한다"""
+        new = self.message(role, mid)
+        newc = self._commits(new["body"])[0] if new else []
+        if not newc:
+            return []
+        t0, out = time.time(), []
+        for i in [x for x in self.ids(role) if x < mid][-limit:]:
+            if time.time() - t0 > budget:
+                break
+            m = self.message(role, i)
+            if not m or m["kind"] != "action" or m["from"] != frm or os.path.exists(self.path(role, i, "closed")) or self.state(role, i) in ("withdrawn", "stuck"):
+                continue
+            oldc, miss = self._commits(m["body"])
+            if oldc and not miss and not any(o in newc or not any(self._ancestor(o, c) for c in newc) for o in oldc):
+                out.append(i)
+        return out
+
+    def replaceable(self, frm, ids):
+        """[(role, id)] for the given ids, or ValueError naming the first that is not a message of this inbox from `frm`"""
+        out = []
+        for x in ids:
+            hit = self.find(x)
+            m = self.message(*hit) if hit else None
+            if not m or m["from"] != frm:
+                raise ValueError(x)
+            out.append(hit)
+        return out
+
+    def replace(self, hits):
+        """Settle exactly these (role, id): not typed yet is withdrawn, typed or open is closed. [(role, id, how)]"""
+        out = []
+        for r, i in hits:
+            how = "closed"
+            if self.state(r, i) == "new":
+                how = self.withdraw(r, i)
+            if how != "withdrawn":
+                _write(self.path(r, i, "closed"), json.dumps({"at": int(time.time())}))
+                how = "closed"
+            out.append((r, i, how))
+        return out
 
     def message(self, role, mid):
         try:
