@@ -212,6 +212,12 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.ib.sweep("dev", "[m123456789] not ours", 90), "")
         self.assertEqual(self.ib.sweep("dev", None, 90), "")
 
+    def test_roles_skip_dot_folders(self):
+        # a stray inbox/.hivemux (or any dot folder) is not a role
+        os.makedirs(os.path.join(self.ib.root, "dev"))
+        os.makedirs(os.path.join(self.ib.root, ".hivemux"))
+        self.assertEqual(self.ib.roles(), ["dev"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -412,7 +412,7 @@ class Inbox:
 
     def roles(self):
         try:
-            return sorted(d for d in os.listdir(self.root) if os.path.isdir(os.path.join(self.root, d)))
+            return sorted(d for d in os.listdir(self.root) if not d.startswith(".") and os.path.isdir(os.path.join(self.root, d)))
         except OSError:
             return []
 
