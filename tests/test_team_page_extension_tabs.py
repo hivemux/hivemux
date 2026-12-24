@@ -53,6 +53,7 @@ class ExtensionPagesTest(unittest.TestCase):
 class ShellHidesExtensionsTest(unittest.TestCase):
     """In the phone app's shell no extension entry is drawn: ext.js stays out and the page hides any left over."""
 
+    @unittest.skipUnless(shutil.which("node"), "node is needed to run the page's script")
     def test_ext_js_does_nothing_in_the_shell(self):
         import subprocess
         share = os.path.join(_BIN, "..", "share", "office")

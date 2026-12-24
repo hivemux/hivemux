@@ -57,6 +57,7 @@ class TeamPageShellTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"'/heartbeat'", SRC)), 1)
         self.assertIn("hm-shell", NET)
 
+    @unittest.skipUnless(shutil.which("node"), "node is needed to run the page's script")
     def test_b_shell_mode_with_a_fake_shell(self):
         tmp = tempfile.mkdtemp(prefix="hivemux-shell-")
         self.addCleanup(shutil.rmtree, tmp, True)
