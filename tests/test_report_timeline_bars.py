@@ -12,9 +12,9 @@ HTML = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 JS = r"""
 let created = 0;
 global.ResizeObserver = class { constructor(f) { this.f = f; } observe() {} disconnect() {} };
-const W = 860, mk = (left, width, top) => ({ style: { left, width, top }, dataset: {} });
-const bars = %s.map(([l, w, t]) => mk(l, w, t));
-const plot = { offsetWidth: W, querySelectorAll: () => bars };
+const W = 860, mk = (left, width, top, cls) => ({ style: { left, width, top }, dataset: {}, cls: cls || 'tseg' });
+const bars = %s.map(([l, w, t, c]) => mk(l, w, t, c));
+const plot = { offsetWidth: W, querySelectorAll: sel => bars.filter(b => b.cls === (sel === '.diet' ? 'diet' : 'tseg')) };
 const $ = sel => sel === '.plot' ? plot : null;
 %s
 fitSegs();
@@ -43,6 +43,19 @@ class TimelineBars(unittest.TestCase):
         self.assertGreaterEqual(w2, 3)                     # the last one is at least 3 px
         other = [x for x in out if x[0] == "78px"][0]
         self.assertGreaterEqual(other[2], 3)               # another lane is not trimmed by the first
+
+    def test_a_gap_under_one_pixel_still_leaves_the_bar_its_own_centre(self):
+        out = self.run_fit([["40.00%", "0.10%", "26px"], ["40.035%", "0.15%", "26px"]])
+        (_, l1, w1), (_, l2, w2) = sorted(out)
+        self.assertLess(l1 + w1 / 2, l2)                   # the first one's centre is before the next bar
+
+    def test_diets_of_one_lane_do_not_sit_on_each_other(self):
+        out = self.run_fit([["40.00%", "", "7px", "diet"], ["40.02%", "", "7px", "diet"], ["10.00%", "", "7px", "diet"], ["40.00%", "", "39px", "diet"]])
+        px = lambda x: x[1] * 100 / 860                   # diets are placed in px, the helper prints as if %
+        lane = sorted(px(x) for x in out if x[0] == "7px")
+        self.assertGreaterEqual(lane[2] - lane[1], 18)     # the two that were minutes apart are a full circle apart
+        other = [x for x in out if x[0] == "39px"][0]
+        self.assertAlmostEqual(px(other), 0.4 * 860, delta=1)   # another lane is where its time says
 
 
 if __name__ == "__main__":

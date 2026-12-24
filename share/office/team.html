@@ -2618,7 +2618,21 @@ function fitSegs() {
     });
     for (const bs of Object.values(lanes)) {
       bs.sort((a, b) => a._l - b._l);
-      bs.forEach((b, i) => { let w = Math.max(3, b._w); if (bs[i + 1]) w = Math.min(w, bs[i + 1]._l - b._l - 1); b.style.width = Math.max(1, w).toFixed(2) + 'px'; });
+      // under 2 px between starts a bar takes half the gap (the browser's hit area drifts about 1 px from the drawn box); earlier bars
+      // sit on top, so a bar's centre is never taken by the next one
+      bs.forEach((b, i) => { let w = Math.max(3, b._w); if (bs[i + 1]) { const gap = bs[i + 1]._l - b._l; w = Math.min(w, gap >= 2 ? gap - 1 : gap / 2); } b.style.width = Math.max(0.1, w).toFixed(2) + 'px'; b.style.zIndex = bs.length - i; });
+    }
+    // diet circles of one lane never sit on each other (two diets within minutes): the later one moves right, its label keeps the time
+    const dl = {};
+    pl.querySelectorAll('.diet').forEach(b => {
+      if (!b.dataset.x) b.dataset.x = b.style.left;
+      b._l = parseFloat(b.dataset.x) / 100 * W;
+      (dl[b.style.top] = dl[b.style.top] || []).push(b);
+    });
+    for (const bs of Object.values(dl)) {
+      bs.sort((a, b) => a._l - b._l);
+      let at = -1e9;
+      bs.forEach(b => { at = Math.max(b._l, at + 18); b.style.left = at.toFixed(2) + 'px'; });
     }
   };
   fit();
