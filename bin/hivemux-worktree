@@ -612,6 +612,29 @@ def transcript_idle(sid):
     return None if best is None else time.time() - best
 
 
+def session_cwd(sid):
+    """The folder a session was started in, read from its conversation file (the first record that has one and is a real git folder); "" when unknown / 세션이 시작된 폴더. 모르면 빈 문자열"""
+    import glob
+    for g in (os.path.join(HOME, ".claude", "projects", "*", sid + ".jsonl"), os.path.join(DATA, "accounts", "*", "projects", "*", sid + ".jsonl")):
+        for f in glob.glob(g):
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    for i, line in enumerate(fh):
+                        if i > 300:
+                            break
+                        if '"cwd"' not in line:
+                            continue
+                        try:
+                            c = json.loads(line).get("cwd")
+                        except ValueError:
+                            continue
+                        if isinstance(c, str) and os.path.isdir(c) and main_repo(c):
+                            return os.path.realpath(c)
+            except OSError:
+                pass
+    return ""
+
+
 def scratch_rows(days, busy):
     rows = []
     for proj, sid, d in scratch_dirs():
@@ -1276,7 +1299,7 @@ def newest_change(d):
     """Epoch of the newest file git sees changed or new in the checkout, else of the last commit. Every entry is read (NUL separated, no quoting);
     more than 5000 of them counts as "now" (a tree that busy is in use) / 가장 최근 바뀐 파일의 시각. 5000개가 넘으면 지금으로 본다"""
     out = subprocess.run(["git", "-C", d, "status", "--porcelain", "-z", "-uall"], capture_output=True, text=True, errors="replace", timeout=120, stdin=subprocess.DEVNULL).stdout
-    toks, best, i = out.split("\0"), 0, 0
+    toks, best, i, seen = out.split("\0"), 0, 0, set()
     if len(toks) > 5000:
         return time.time()
     while i < len(toks):
@@ -1292,11 +1315,16 @@ def newest_change(d):
             best = max(best, sx.st_mtime)
         except OSError:
             pass
-        # a delete or move changes the folder it was in, and a file that is gone has no time of its own / 지우거나 옮기면 있던 폴더의 시각이 바뀐다
-        try:
-            best = max(best, os.lstat(os.path.dirname(fp)).st_mtime)
-        except OSError:
-            pass
+        # a delete or move changes the folder it was in, and a folder emptied by it may be gone too: every existing ancestor up to the root counts
+        # 지우거나 옮기면 있던 폴더의 시각이 바뀐다. 폴더째 사라졌으면 남은 위쪽 폴더 모두
+        a = os.path.dirname(fp)
+        while a not in seen and len(a) >= len(d):
+            seen.add(a)
+            try:
+                best = max(best, os.lstat(a).st_mtime)
+            except OSError:
+                pass
+            a = os.path.dirname(a)
     return max(best, int(git(d, "log", "-1", "--format=%ct")[1] or 0))
 
 
@@ -1455,6 +1483,8 @@ def cmd_restore(args):
     return 0
 
 
+AUTO_BOX = [False]       # a tick of `tidy --auto`: acting and the scratch walk are boxed too / 틱 안에서는 손대기와 임시 폴더 훑기도 시간을 끊는다
+SCRATCH_CURSOR, SCRATCH_DONE, SCRATCH_TOTAL, ACT_SKIPPED = [0], [0], [0], [0]
 PLAN_CURSOR, PLAN_DONE = [0], [0]     # where the plan starts in the worktree list, and how many it looked at / 계획이 시작할 곳, 본 개수
 PLAN_SIZED = [True]     # False in a real run: only what is acted on is measured (du of every node_modules was most of a run) / 실제 실행에서는 손댈 것만 잰다
 
@@ -1591,13 +1621,24 @@ def scratch_plan(main, conf, busy):
             return None
         return t, {"path": d, "branch": "", "role": "", "rule": "scratch", "action": "scratch", "why": why, "gb": round(size_gb(d), 2)}
 
-    for proj, sid, d in scratch_dirs():
-        if proj not in mine:
-            continue
+    items = [x for x in scratch_dirs() if x[0] in mine]
+    cur = SCRATCH_CURSOR[0] % len(items) if items else 0
+    items = items[cur:] + items[:cur]                                   # a run that ran out of time goes on where it stopped / 시간이 모자랐으면 멈춘 곳부터
+    SCRATCH_DONE[0], SCRATCH_TOTAL[0], stop = len(items), len(items), (time.time() + TIDY_PROJECT if AUTO_BOX[0] else 0)
+    for k, (proj, sid, d) in enumerate(items):
+        if stop and k and time.time() > stop:
+            SCRATCH_DONE[0] = k
+            break
         if sid not in live:
-            ti = transcript_idle(sid)
-            r = row(d, "session is gone (pane closed, diet or clear) and nothing runs in it") if (ti is None or ti >= 3600) and not inside(d, busy) else None
+            ti = transcript_idle(sid)                                   # not found = unknown = keep (a session outside every pane has no pane to show) / 모르면 둔다
+            if ti is None or ti < 3600 or inside(d, busy):
+                continue
+            cwd = session_cwd(sid)                                      # whose it is is decided by where the session ran, not by the folder's name / 누구 것인지는 이름이 아니라 세션이 돈 곳으로
+            if not cwd or os.path.realpath(main_repo(cwd)) != os.path.realpath(main):
+                continue
+            r = row(d, "session is gone (pane closed, diet or clear) and nothing runs in it")
             if r and time.time() - r[0] >= 3600:
+                r[1]["sid"] = sid
                 rows.append(r[1])
             continue
         for n in sorted(os.listdir(d)):
@@ -1622,7 +1663,13 @@ def tidy_run(main, conf, dry=True):
     for row in rows:
         if row.get("ignored"):
             notify_once(main, row, f"hivemux would tidy your idle merged worktree {row['path']} but keeps it: {row['why']}. Move or delete those files, or the worktree, yourself", conf)
+    act_stop = time.time() + TIDY_PROJECT if AUTO_BOX[0] else 0
+    ACT_SKIPPED[0] = 0
     for row in rows:
+        if act_stop and time.time() > act_stop and row["action"] in ("trim", "save", "remove", "pool", "scratch"):
+            row.update(action="keep", why="out of time for this tick: the next tick goes on")      # sizing and removing are boxed too / 크기 재기와 지우기도 끊는다
+            ACT_SKIPPED[0] += 1
+            continue
         if row["action"] in ("trim", "save", "remove", "pool") and not row["gb"]:      # measured now, just before it is acted on / 손대기 직전에 잰다
             row["gb"] = round(sum(size_gb(os.path.join(row["path"], n)) for n in row["trim"]) if row["action"] == "trim" else
                               size_gb(os.path.join(row["path"], "node_modules") if row["action"] == "pool" else row["path"]), 2)
@@ -1640,6 +1687,10 @@ def tidy_run(main, conf, dry=True):
         if row["action"] == "scratch":
             if inside(row["path"], busy_paths()):           # started something since the plan / 계획 뒤에 시작함
                 row.update(action="keep", why="changed while tidying: something is running in it")
+                continue
+            lv = live_sessions() if row.get("sid") else set()
+            if row.get("sid") and (lv is None or row["sid"] in lv or (transcript_idle(row["sid"]) or 0) < 3600):
+                row.update(action="keep", why="changed while tidying: the session is live or was just used")      # idle is read again right before the removal / 지우기 직전에 한 번 더
                 continue
             if walk_facts(row["path"])[1]:                  # a checkout appeared since the plan (or too big to judge) / 계획 뒤에 체크아웃이 생겼다
                 row.update(action="keep", why="changed while tidying: it holds a git checkout now")
@@ -1783,7 +1834,7 @@ def low_disk(main, conf, free, st):
 
 
 TIDY_BUDGET = 60        # seconds a tick may spend before the rest waits for the next one / 한 번에 쓸 수 있는 초
-TIDY_PROJECT = 20       # seconds one project may spend judging merged-ness in a tick / 프로젝트 하나가 판단에 쓸 수 있는 초
+TIDY_PROJECT = 20       # seconds one project may spend in a tick on each of: judging, the scratch walk, acting (so about 60 s plus one item in flight; TIDY_BUDGET stops the next project) / 프로젝트 하나가 틱에서 판단, 임시 폴더 훑기, 손대기에 각각 쓸 수 있는 초
 LOW_EVERY = 3600        # while the disk stays low a project is tidied at most this often / 디스크가 모자라도 프로젝트마다 이만큼 간격
 
 
@@ -1829,18 +1880,28 @@ def tidy_auto(now=None):
                 tidy_state_write(main, st)
                 continue
             MERGED_DEADLINE[0] = time.time() + TIDY_PROJECT       # what is not judged in time is judged by the next run / 못 한 판단은 다음 번에
-            PLAN_CURSOR[0] = st.get("cursor", 0)
+            PLAN_CURSOR[0], SCRATCH_CURSOR[0], AUTO_BOX[0] = st.get("cursor", 0), st.get("scursor", 0), True
+            SCRATCH_DONE[0] = SCRATCH_TOTAL[0] = 0
             try:
                 tidy_run(main, conf, dry=False)
             finally:
-                MERGED_DEADLINE[0] = 0.0
+                MERGED_DEADLINE[0], AUTO_BOX[0] = 0.0, False
             total = len(worktrees_of(main))
             covered = (st.get("covered", 0) if PLAN_CURSOR[0] else 0) + PLAN_DONE[0]      # trees looked at since this pass began / 이번 순회에서 본 수
+            scovered = (st.get("scovered", 0) if SCRATCH_CURSOR[0] else 0) + SCRATCH_DONE[0]
+            more = False
             if covered < total:                                       # out of time: the rest next tick, until the pass has covered all / 나머지는 다음 틱에
-                st["cursor"], st["covered"] = (PLAN_CURSOR[0] + PLAN_DONE[0]) % total, covered
-                tip = ""
+                st["cursor"], st["covered"], more = (PLAN_CURSOR[0] + PLAN_DONE[0]) % total, covered, True
             else:
                 st["cursor"], st["covered"] = 0, 0
+            if scovered < SCRATCH_TOTAL[0] or (SCRATCH_TOTAL[0] and SCRATCH_DONE[0] < SCRATCH_TOTAL[0]):
+                st["scursor"], st["scovered"], more = (SCRATCH_CURSOR[0] + SCRATCH_DONE[0]) % max(SCRATCH_TOTAL[0], 1), scovered, True
+            else:
+                st["scursor"], st["scovered"] = 0, 0
+            if ACT_SKIPPED[0]:
+                more = True
+            if more:
+                tip = ""
             if low:
                 low_disk(main, conf, free, st)
             st.update(tip=tip, at=now)

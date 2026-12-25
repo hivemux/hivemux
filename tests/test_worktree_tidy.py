@@ -1,7 +1,7 @@
 """tidy (T1/T7): a clean, idle worktree whose HEAD is in the default branch goes by itself; anything else stays with the reason; a dry run is the
 same plan with nothing removed; a run for project A never touches project B."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import importlib.machinery, importlib.util, os, shutil, subprocess, sys, tempfile, time, unittest
+import importlib.machinery, importlib.util, json, os, shutil, subprocess, sys, tempfile, time, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
@@ -345,11 +345,9 @@ class Tidy(unittest.TestCase):
 
 
     def test_scratch_of_a_gone_session_goes_a_live_ones_fresh_folder_stays_and_b_is_untouched(self):
-        base = os.path.join(self.t, "scratch")
-        os.environ["HIVEMUX_SCRATCH"] = base
-        self.addCleanup(os.environ.pop, "HIVEMUX_SCRATCH", None)
-        self.addCleanup(setattr, wt, "live_sessions", wt.live_sessions)
-        wt.live_sessions = lambda: {"live1"}
+        base = self.scratch_env(live=["live1"])
+        for sid, m in (("gone1", self.a), ("live1", self.a), ("gone2", self.b)):
+            self.transcript(sid, m)
         old = time.time() - 3 * 86400
 
         def mk(main, sid, *subs):
@@ -440,8 +438,17 @@ class Tidy(unittest.TestCase):
 
 
     # ---- review 9ec54e5 ----
+    def transcript(self, sid, cwd, days=3):
+        """The session's conversation file, as Claude Code writes it: where it ran, and when it last changed"""
+        f = os.path.join(wt.HOME, ".claude", "projects", "p", sid + ".jsonl")
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, "w").write(json.dumps({"type": "user", "cwd": cwd}) + "\n")
+        os.utime(f, (time.time() - days * 86400,) * 2)
+
     def scratch_env(self, live=()):
         base = os.path.join(self.t, "scratch")
+        self.addCleanup(setattr, wt, "HOME", wt.HOME)
+        wt.HOME = os.path.join(self.t, "home")
         os.environ["HIVEMUX_SCRATCH"] = base
         self.addCleanup(os.environ.pop, "HIVEMUX_SCRATCH", None)
         self.addCleanup(setattr, wt, "live_sessions", wt.live_sessions)
@@ -450,6 +457,7 @@ class Tidy(unittest.TestCase):
 
     def mk_scratch(self, base, main, sid, files, days=3):
         d = os.path.join(base, wt.encode_cwd(main), sid)
+        self.transcript(sid, main, days)
         old = time.time() - days * 86400
         for f in files:
             fp = os.path.join(d, f)
@@ -721,6 +729,75 @@ class Tidy(unittest.TestCase):
         self.assertGreater(len(ticks), 2, ticks)                       # so there were more ticks
         self.assertEqual(len(seen), n, (ticks, seen))                  # and between them every tree was looked at
         self.assertEqual(ticks[-1][2], 0, ticks)                       # then it is quiet
+
+    def test_r1_a_tracked_folder_deleted_just_now_makes_the_tree_recent(self):
+        p = self.add(self.a, "r1")
+        os.makedirs(os.path.join(p, "sub", "deep"))
+        open(os.path.join(p, "sub", "deep", "x"), "w").write("1\n")
+        sh("git", "-C", p, "add", "sub")
+        sh("git", "-C", p, "commit", "-qm", "sub", date="2020-01-01T00:00:00")
+        old = time.time() - 20 * 86400
+        for x in (p, os.path.join(p, "sub"), os.path.join(p, "sub", "deep")):
+            os.utime(x, (old, old))
+        self.assertGreater(time.time() - wt.newest_change(p), 20 * 86400)         # nothing changed: as old as the commit (2020)
+        shutil.rmtree(os.path.join(p, "sub"))                                     # the whole folder goes just now
+        self.assertLess(time.time() - wt.newest_change(p), 60)
+
+    def test_r2_a_session_is_judged_by_where_it_ran_not_by_the_folders_name(self):
+        base = self.scratch_env()
+        c = self.repo("a-auto")                                                   # t/a-auto and t/a/auto encode alike
+        os.makedirs(os.path.join(self.a, "auto"))
+        d = os.path.join(base, wt.encode_cwd(c), "gone7")
+        os.makedirs(os.path.join(d, "scratchpad"))
+        open(os.path.join(d, "scratchpad", "f"), "w").write("x")
+        for x in (os.path.join(d, "scratchpad", "f"), os.path.join(d, "scratchpad"), d):
+            os.utime(x, (time.time() - 3 * 86400,) * 2)
+        self.transcript("gone7", os.path.join(self.a, "auto"))                    # it ran in repo a
+        conf = dict(wt.tidy_conf(c), scratch=True)
+        self.assertEqual(wt.scratch_plan(c, conf, {}), [])                        # a-auto must not plan it
+        self.transcript("gone7", c)                                               # had it run in a-auto it is a-auto's
+        self.assertEqual([os.path.realpath(r["path"]) for r in wt.scratch_plan(c, conf, {})], [os.path.realpath(d)])
+
+    def test_r3_a_session_outside_every_pane_is_kept_unless_known_idle_and_idle_is_read_again_before_removing(self):
+        base = self.scratch_env()
+        d = self.mk_scratch(base, self.a, "nopane", ["scratchpad/f"])
+        os.remove(os.path.join(wt.HOME, ".claude", "projects", "p", "nopane.jsonl"))      # no conversation file found: unknown
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(d))
+        self.transcript("nopane", self.a, days=0)                                 # used just now
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(d))
+        self.transcript("nopane", self.a, days=3)                                 # known idle: planned
+        orig = wt.scratch_plan
+        self.addCleanup(setattr, wt, "scratch_plan", orig)
+
+        def used_after_the_plan(*a, **k):
+            r = orig(*a, **k)
+            self.transcript("nopane", self.a, days=0)
+            return r
+        wt.scratch_plan = used_after_the_plan
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(d))                                         # touched between plan and removal: stays
+        wt.scratch_plan = orig
+        self.transcript("nopane", self.a, days=3)
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertFalse(os.path.isdir(d))
+
+    def test_r4_acting_and_the_scratch_walk_are_boxed_in_a_tick_and_the_rest_waits(self):
+        base = self.scratch_env()
+        ds = [self.mk_scratch(base, self.a, "g%d" % i, ["scratchpad/f"]) for i in range(3)]
+        p = self.add(self.a, "r4")
+        self.addCleanup(setattr, wt, "TIDY_PROJECT", wt.TIDY_PROJECT)
+        self.addCleanup(wt.AUTO_BOX.__setitem__, 0, False)
+        wt.TIDY_PROJECT, wt.AUTO_BOX[0] = -1, True                                # no time at all: one item still goes (progress)
+        rows = self.plan(self.a, dry=False)
+        self.assertLess(wt.SCRATCH_DONE[0], wt.SCRATCH_TOTAL[0])
+        self.assertGreater(wt.ACT_SKIPPED[0], 0)
+        self.assertEqual(len([x for x in ds if os.path.isdir(x)]), 3 - 0 if wt.ACT_SKIPPED[0] else 2)
+        self.assertTrue(any(r["why"].startswith("out of time") for r in rows.values()))
+        wt.AUTO_BOX[0] = False
+        self.plan(self.a, dry=False)
+        self.assertFalse(any(os.path.isdir(x) for x in ds))                       # without the box all go
 
     def test_b8d_a_project_run_out_of_time_goes_on_where_it_stopped(self):
         ps = [self.add(self.a, "t%d" % i) for i in range(4)]
