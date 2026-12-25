@@ -15,6 +15,8 @@
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
   hivemux worktree scratch [list|sweep] [--days N]   Claude Code's per-session work folders in /tmp: list, or remove the
                                     ones of sessions that have been idle N days (default 3) and have nothing running in them
+  hivemux worktree tidy [--dry-run] [--json] [folder]   by mechanism, per project ([tidy] in its team.toml, off until enabled): a clean worktree whose HEAD is in the default branch goes after merged_hours;
+                                    --dry-run lists what would go and why, by the same code
   hivemux worktree noindex [folder] move idle worktrees of the old place (~/.local/share/hivemux/worktrees) into the Spotlight-free one (git worktree move,
                                     a link left at the old path), and each project's .hivemux/work to work.noindex (link left)
 The place: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees.noindex/<project>/<name> (a .noindex name keeps Spotlight out; older ones stay in worktrees/).
@@ -332,7 +334,7 @@ def size_gb(d):
     return int((r.stdout.split() or ["0"])[0]) / 1048576
 
 
-def state(d, busy=None):
+def state(d, busy=None, sized=True):
     """{path, branch, size, days, why: [reasons it is not safe], safe} / 안전하지 않은 이유가 비면 safe"""
     why = []
     _, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
@@ -354,7 +356,7 @@ def state(d, busy=None):
         held = holders(d, busy)
         why.append(tr("안에서 무언가 돌고 있음", "something is running in it") + (": " + "; ".join(held) if held else ""))
     _, age = git(d, "log", "-1", "--format=%ct")
-    return {"path": d, "branch": br, "size": round(size_gb(d), 2), "days": int((time.time() - int(age or 0)) / 86400),
+    return {"path": d, "branch": br, "size": round(size_gb(d), 2) if sized else 0, "days": int((time.time() - int(age or 0)) / 86400),
             "why": why, "safe": not why}
 
 
@@ -809,6 +811,14 @@ def team_of_pane():
     return os.path.realpath(t) if t else ""
 
 
+def team_module():
+    import importlib.machinery, importlib.util
+    l = importlib.machinery.SourceFileLoader("hivemux_team_wt", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(l.name, l))
+    l.exec_module(mod)
+    return mod
+
+
 def lead_of(team):
     """The id of the lead role of the team folder (lead = true), "lead" when none says / 팀의 리드 역할 id"""
     try:
@@ -1066,6 +1076,142 @@ def cmd_noindex(args):
     return 0
 
 
+# ---- tidy: worktrees go by mechanism (merged, idle, saved), per project / 워크트리 정리: 사람의 지시가 아니라 장치로, 프로젝트마다 ----
+TIDY_DEFAULT = {"enabled": False, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
+
+
+def tidy_conf(main):
+    """[tidy] of the project's own .hivemux/team.toml over the defaults (off until enabled = true); a wrong type is ignored / 프로젝트의 [tidy], 꺼진 채 시작"""
+    conf, t = dict(TIDY_DEFAULT), {}
+    try:
+        t = team_module().toml_loads(open(os.path.join(main, ".hivemux", "team.toml"), encoding="utf-8").read()).get("tidy") or {}
+    except Exception:
+        t = {}
+    for k, v in (t.items() if isinstance(t, dict) else []):
+        if k in conf and isinstance(v, bool) == isinstance(conf[k], bool) and isinstance(v, (bool, int)) and (isinstance(v, bool) or v > 0):
+            conf[k] = v
+    return conf
+
+
+def default_refs(main):
+    """The refs that mean "merged" for this project: the remote default and its local branch, else the main checkout's branch / 합쳐졌다의 기준"""
+    refs = []
+    rc, ref = git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    if rc == 0 and ref:
+        refs += [ref, ref.split("/", 1)[-1]]
+    rc, br = git(main, "symbolic-ref", "-q", "--short", "HEAD")
+    if rc == 0 and br:
+        refs.append(br)
+    return [x for x in dict.fromkeys(refs) if git(main, "rev-parse", "--verify", "-q", x + "^{commit}")[0] == 0]
+
+
+def merged_into(d, refs):
+    """HEAD is in a default ref (ancestor), or every commit of it has a patch-equal one there (git cherry: no "+") / HEAD 가 기본 브랜치에 있다"""
+    for ref in refs:
+        if git(d, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
+            return True
+    for ref in refs:
+        rc, out = git(d, "cherry", ref, "HEAD", t=120)
+        if rc == 0 and not any(l.startswith("+") for l in out.splitlines()):
+            return True
+    return False
+
+
+def idle_hours(d, reg):
+    """Hours since the checkout was made or moved: newest of its HEAD, its HEAD reflog and the registry record (not the index: our own git status may touch it)
+    만들어지거나 움직인 뒤의 시간 (인덱스는 안 본다: 우리 git status 가 건드릴 수 있다)"""
+    rc, gd = git(d, "rev-parse", "--absolute-git-dir")
+    ts = [(reg.get(os.path.realpath(d)) or {}).get("at", 0)]
+    for f in ("HEAD", os.path.join("logs", "HEAD")):
+        try:
+            ts.append(os.path.getmtime(os.path.join(gd, f)))
+        except OSError:
+            pass
+    return (time.time() - max(ts)) / 3600 if ts else 0
+
+
+def tidy_plan(main, conf, busy, reg=None, keeps=None):
+    """One row per worktree of THIS repository: {path, branch, role, rule, action: remove|keep, why, gb}. Only a removal is sized (du) / 이 저장소의 워크트리마다 한 줄"""
+    reg = registry() if reg is None else reg
+    keeps = keep_read() if keeps is None else keeps
+    refs, rows = default_refs(main), []
+    for path, br, prunable in worktrees_of(main):
+        row = {"path": path, "branch": br, "role": (reg.get(os.path.realpath(path)) or {}).get("role", ""), "rule": "", "action": "keep", "why": "", "gb": 0}
+        rows.append(row)
+        if not os.path.isdir(path):
+            row["why"] = "folder gone (git worktree prune)"
+        elif "/.hivemux/worktrees/" in path or br.startswith("team/"):
+            row["why"] = "a team role's own"
+        elif kept_now(path, keeps):
+            row["why"] = "kept on purpose by " + kept_now(path, keeps)["role"]
+        elif pooled(path):
+            row["why"] = "clean, pooled for the next worktree"
+        else:
+            st = state(path, busy, sized=False)
+            if not st["safe"]:
+                row["why"] = "; ".join(st["why"])
+            elif not refs or not merged_into(path, refs):
+                row["why"] = "not merged"
+            elif idle_hours(path, reg) < conf["merged_hours"]:
+                row["why"] = f"merged, touched {idle_hours(path, reg):.1f} h ago (< {conf['merged_hours']} h)"
+            else:
+                row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=round(size_gb(path), 2))
+    return rows
+
+
+def notify_owner(main, row, text):
+    """One --fyi line to the role that made it, in this project's team (held when the role rests) / 만든 역할에게 --fyi 한 줄"""
+    if not row.get("role"):
+        return
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", row["role"], text, "--fyi", "-s", project_name(main)],
+                       capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def tidy_run(main, conf, dry=True):
+    """The one path for `tidy --dry-run` and the real run: plan, then (not dry) remove each `remove` row after one more safety look / 한 길"""
+    rows = tidy_plan(main, conf, busy_paths())
+    if dry:
+        return rows
+    for row in rows:
+        if row["action"] != "remove":
+            continue
+        st = state(row["path"], busy_paths(), sized=False)          # looked at again right before: it may have started something / 지우기 직전에 다시
+        if not st["safe"]:
+            row.update(action="keep", why="changed while tidying: " + "; ".join(st["why"]))
+            continue
+        ok, what = remove(row["path"])
+        if not ok:
+            row.update(action="keep", why="could not remove: " + what)
+            continue
+        row["action"] = "removed"
+        log(main, f"tidy {row['rule']}\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G")
+        if conf["notify"]:
+            notify_owner(main, row, f"hivemux tidied your worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): {row['why']}; its commits are in {row['branch']} / main")
+    return rows
+
+
+def cmd_tidy(args, js):
+    dry = "--dry-run" in args
+    args = [a for a in args if a != "--dry-run"]
+    main = main_repo(project_folder(args[0] if args else ""))
+    if not main:
+        print(tr("git 저장소가 아닙니다", "Not a git repository"))
+        return 1
+    conf = tidy_conf(main)
+    rows = tidy_run(main, conf, dry)
+    if js:
+        print(json.dumps({"project": main, "conf": conf, "dry_run": dry, "rows": rows}, ensure_ascii=False))
+        return 0
+    for r in rows:
+        print(f"{r['gb']:5.1f}G {r['action']:8} {r['rule'] or '-':7} {r['branch']:28} {r['path']}  — {r['why']}")
+    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] == 'remove'):.1f} GB" if dry else
+          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] == 'removed'):.1f} GB")
+    return 0
+
+
 def main(argv):
     cmd, args = (argv[0] if argv else ""), argv[1:]
     js = "--json" in args
@@ -1082,6 +1228,8 @@ def main(argv):
         return 0 if all(noindex_work(os.path.realpath(a)) is not None for a in args) else 1
     if cmd == "scratch":
         return cmd_scratch(args, js)
+    if cmd == "tidy":
+        return cmd_tidy(args, js)
     if cmd == "status":
         print_status(collect(), scratch_rows(3, busy_paths()), js)
         return 0
