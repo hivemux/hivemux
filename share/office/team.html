@@ -1644,9 +1644,11 @@ function qPreview(path) {
   }
   // a frame or an image loads by its own URL and cannot show why it failed: ask first, load it only when that is ok, else show the reason
   // 틀이나 그림은 자기 주소로 불러와 실패 이유를 못 보인다: 먼저 한 번 물어 비어 있는 대신 이유를 보인다
-  const why = t => r => r.text().then(x => { if (t) t.textContent = x || tr('파일을 읽지 못했습니다', 'Could not read the file'); });
   if (isFrame || isImg) {
-    hmNet('GET', url).then(r => { if (r.ok) { const e = box.querySelector('iframe') || box.querySelector('img'); if (e) e.src = url; return; } { const d = document.createElement('div'); d.className = 'txt'; (box.querySelector('iframe') || box.querySelector('.img')).replaceWith(d); return why(d)(r); } }).catch(() => {});
+    // this call's own element: a slower earlier preview must not write into the next one (gone from the page = skip)
+    const el = box.querySelector('iframe') || box.querySelector('.img'), gone = () => !el.isConnected;
+    const bad = x => { if (gone()) return; const d = document.createElement('div'); d.className = 'txt'; d.textContent = x || tr('파일을 읽지 못했습니다', 'Could not read the file'); el.replaceWith(d); };
+    hmNet('GET', url).then(r => { if (gone()) return; if (!r.ok) return r.text().then(bad); const e = el.matches('iframe') ? el : el.querySelector('img'); if (e) e.src = url; }).catch(() => bad(''));
     return;
   }
   const t = $('#qprevtxt');

@@ -1419,11 +1419,12 @@ def team_call(fn, *a):
     out, err = io.StringIO(), io.StringIO()
     try:
         so, se = _tl("stdout"), _tl("stderr")
+        prev = so.local.buf if hasattr(so.local, "buf") else None, se.local.buf if hasattr(se.local, "buf") else None
         so.local.buf, se.local.buf = out, err
         try:
             r = fn(*a)
         finally:
-            so.local.buf = se.local.buf = None
+            so.local.buf, se.local.buf = prev
         return True, r if r is not None else out.getvalue().strip()
     except SystemExit:
         return False, (err.getvalue() or out.getvalue()).strip()

@@ -84,7 +84,8 @@ class FileRoots(unittest.TestCase):
     def test_the_page_shows_the_servers_reason_for_every_preview_kind_and_the_seam_has_no_file_read(self):
         h = open(os.path.join(R, "share", "office", "team.html"), encoding="utf-8").read()
         self.assertIn("r.text().then(x => Promise.reject(x))", h)
-        self.assertIn("const why = t => r => r.text()", h)
+        self.assertIn("gone = () => !el.isConnected", h)      # a slower earlier preview never writes into the next one
+        self.assertIn(".catch(() => bad(''))", h)             # a network error shows text, not an empty box
         self.assertIn("if (isFrame || isImg)", h)
         seam = open(os.path.join(BIN, "hivemux_remote_seam.py"), encoding="utf-8").read()
         self.assertNotIn("project_file", seam)
@@ -107,6 +108,17 @@ class TeamCallParallel(unittest.TestCase):
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual(got, {i: (False, "reason %d" % i) for i in range(30)})
+
+    def test_nested_team_call_keeps_the_outer_output(self):
+        lo = importlib.machinery.SourceFileLoader("hmoffice_tn", os.path.join(BIN, "hivemux-office"))
+        O = importlib.util.module_from_spec(importlib.util.spec_from_loader("hmoffice_tn", lo)); lo.exec_module(O)
+        def inner():
+            print("inner")
+        def outer():
+            print("before")
+            O.team_call(inner)
+            print("after")
+        self.assertEqual(O.team_call(outer), (True, "before\nafter"))
 
 
 if __name__ == "__main__":
