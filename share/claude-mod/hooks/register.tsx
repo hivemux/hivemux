@@ -107,7 +107,14 @@ async function inbox($: EngineInterface, w: Where) {
   // Claude is mid-turn or a dialog is open: leave the file where it is (not in Claude Code's queue) and say why
   // Claude 가 일하는 중이거나 대화창이 열려 있으면 파일을 그대로 둔다 (Claude Code 큐에 넣지 않는다), 이유를 남긴다
   const st = w.id ? await tmux($, ['show', '-pqv', '-t', w.id, '@claude_state']) : undefined
-  const state = st && st.exitCode === 0 ? st.stdout.trim() : ''
+  let state = st && st.exitCode === 0 ? st.stdout.trim() : ''
+  if (state === 'run') {
+    // same rule as hivemux_type.turn_state: run + no subagent + only background shells left = the turn is over
+    // hivemux_type.turn_state 와 같은 규칙: run + 서브에이전트 없음 + 배경 셸만 남음 = 턴 끝
+    const bg = await tmux($, ['show', '-pqv', '-t', w.id, '@claude_bg'])
+    const [agents = 0, shells = 0] = (bg && bg.exitCode === 0 ? bg.stdout.trim() : '').split(/\s+/).map(x => (/^\d+$/.test(x) ? Number(x) : 0))
+    if (!agents && shells > 0) state = 'shell'
+  }
   if (state === 'run' || state === 'wait') {
     await $.fs.write(`${w.inbox}.why`, state === 'wait' ? 'dialog' : 'busy').catch(() => undefined)
     return
