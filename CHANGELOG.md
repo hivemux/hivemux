@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Disk tidy, on by default for every team: a clean worktree whose branch is merged goes by itself after 6 hours; one idle for 3 days (not merged) loses only its rebuildable build folders; a merged one left with changes for 7 days is saved into a git ref for 30 days and removed (`hivemux worktree restore <name>` brings it back); one install of `node_modules` per lockfile is shared; scratch folders of ended sessions go. It runs when the branch moves, every few hours and at once when free disk is under 10%. Never touched: uncommitted work (except the saved case), commits only that worktree holds, running processes, kept worktrees, team role branches. See it first with `hivemux worktree tidy --dry-run` and in `.hivemux/cleanup.log`; knobs and the off switch (`enabled = false`) are the `[tidy]` table in `team.toml` or `~/.local/share/hivemux/tidy.toml`.
 - `hivemux team queue submit` and `hivemux team watch add` print the team's open rejects and failing checks, and take `--resends <name>` (a piece sent back) or `--replaces <name>` (a renamed check) to say which one they settle, or `--new` to say they are new work. Naming a link and `--new` together is a usage error; the queue's own internal check prints nothing.
 
 ## 0.1.131 — 2026-12-25
