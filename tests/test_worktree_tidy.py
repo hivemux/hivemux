@@ -34,6 +34,8 @@ class Tidy(unittest.TestCase):
         wt.notify_owner = lambda main, row, text: self.fyi.append((main, row["role"], text))
         wt.project_name = lambda main: os.path.basename(main)
         self.addCleanup(lambda: [setattr(wt, k, v) for k, v in self.saved.items()])
+        os.environ["HIVEMUX_SCRATCH"] = os.path.join(self.t, "no-scratch")      # scratch is on by default: never read the real /tmp of this Mac
+        self.addCleanup(os.environ.pop, "HIVEMUX_SCRATCH", None)
         self.a, self.b = self.repo("a"), self.repo("b")
 
     def repo(self, n):
@@ -363,7 +365,7 @@ class Tidy(unittest.TestCase):
         open(os.path.join(live, "fresh", "g"), "w").write("new")              # modified just now
         for r in (os.path.join(live, "fresh"),):
             os.utime(os.path.join(r, "f"), None)
-        self.assertEqual(self.plan(self.a, dry=True), {})                      # the knob is off by default
+        self.assertEqual(self.plan(self.a, dry=True, scratch=False), {})     # the knob can turn it off
         rows = self.plan(self.a, dry=True, scratch=True)
         self.assertEqual(rows[gone]["action"], "scratch")
         self.assertEqual(rows[os.path.join(live, "stale")]["action"], "scratch")
@@ -664,6 +666,61 @@ class Tidy(unittest.TestCase):
         self.assertEqual(wt.tidy_auto(now=1600), [self.a])
         self.assertEqual(wt.tidy_auto(now=1900), [])                            # same episode: hourly
         self.assertEqual(wt.tidy_auto(now=1600 + 3600), [self.a])
+
+    def test_scratch_is_on_by_default_and_a_project_can_turn_it_off(self):
+        self.assertTrue(wt.tidy_conf(self.a)["scratch"])
+        os.makedirs(os.path.join(self.a, ".hivemux"))
+        open(os.path.join(self.a, ".hivemux", "team.toml"), "w").write("[tidy]\nscratch = false\n")
+        self.assertFalse(wt.tidy_conf(self.a)["scratch"])
+
+    def test_every_row_of_a_plan_says_its_reason(self):
+        self.add(self.a, "w1")
+        self.add(self.a, "w2", commit=True)
+        p = self.add(self.a, "w3")
+        open(os.path.join(p, "dirty"), "w").write("x\n")
+        rows = wt.tidy_plan(self.a, wt.tidy_conf(self.a), {})
+        self.assertGreaterEqual(len(rows), 3)
+        for r in rows:
+            self.assertTrue(r["why"].strip(), r)                       # a kept row names why, in dry run and log alike
+        self.assertTrue(all(r["rule"] or r["action"] == "keep" for r in rows))
+
+    def test_b8e_real_ticks_stop_at_the_box_and_the_next_tick_goes_on_where_it_stopped(self):
+        wt.DATA = os.path.join(self.t, "data")
+        wt.TIDY_STATE = os.path.join(wt.DATA, "tidy-state")
+        self.addCleanup(lambda: [setattr(wt, k, v) for k, v in self.auto0.items()])
+        self.addCleanup(setattr, wt, "TIDY_PROJECT", wt.TIDY_PROJECT)
+        self.addCleanup(setattr, wt, "git", wt.git)
+        self.addCleanup(wt.PLAN_CURSOR.__setitem__, 0, 0)
+        n = 12
+        for i in range(n):
+            self.add(self.a, "e%d" % i, commit=True)                    # not merged: each one costs a (slow) cherry
+        wt.known_repos = lambda: [self.a]
+        wt.free_pct = lambda m: 50
+        wt.tell_lead = lambda *a: None
+        wt.big_outside = lambda: []
+        orig, looked = wt.state, []
+        self.addCleanup(setattr, wt, "state", orig)
+
+        def slow(d, *a, **k):                                           # every tree costs 0.3 s to look at
+            looked.append(os.path.realpath(d))
+            time.sleep(0.3)
+            return orig(d, *a, **k)
+        wt.state = slow
+        wt.TIDY_PROJECT = 1.0
+        ticks, seen = [], set()
+        for i in range(14):
+            looked.clear()
+            t0 = time.time()
+            ran = wt.tidy_auto(now=1000 + i * 10)
+            ticks.append((round(time.time() - t0, 2), len(looked), len(ran)))
+            seen |= set(looked)
+            if not ran:
+                break
+        self.assertLess(ticks[0][0], 1.0 + 2.5, ticks)                 # the box (1 s) plus the tree in flight and the rest of the tick, not 12 x 0.3 s
+        self.assertLess(ticks[0][1], n, ticks)                         # it did not look at them all
+        self.assertGreater(len(ticks), 2, ticks)                       # so there were more ticks
+        self.assertEqual(len(seen), n, (ticks, seen))                  # and between them every tree was looked at
+        self.assertEqual(ticks[-1][2], 0, ticks)                       # then it is quiet
 
     def test_b8d_a_project_run_out_of_time_goes_on_where_it_stopped(self):
         ps = [self.add(self.a, "t%d" % i) for i in range(4)]

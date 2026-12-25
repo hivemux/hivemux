@@ -1175,7 +1175,7 @@ def cmd_noindex(args):
 
 
 # ---- tidy: worktrees go by mechanism (merged, idle, saved), per project / 워크트리 정리: 사람의 지시가 아니라 장치로, 프로젝트마다 ----
-TIDY_DEFAULT = {"enabled": True, "scratch": False, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
+TIDY_DEFAULT = {"enabled": True, "scratch": True, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
 
 
 def tidy_conf(main):
@@ -1570,9 +1570,9 @@ def walk_facts(d, cap=50000):
 
 
 def scratch_plan(main, conf, busy):
-    """Off by default (knob scratch). Scratch of THIS project's sessions, matched by the exact folder name of its main checkout or one of its worktrees: a session no pane holds and
+    """On by default (knob scratch = false turns it off). Scratch of THIS project's sessions, matched by the exact folder name of its main checkout or one of its worktrees: a session no pane holds and
     idle an hour = whole folder; a live session's top-level subfolder idle >= scratch_hours = that subfolder. Never one that holds a git checkout or is too big to judge,
-    and nothing running in it / 꺼져 있는 것이 기본. 이 프로젝트 세션의 임시 폴더"""
+    and nothing running in it / 켜져 있는 것이 기본. 이 프로젝트 세션의 임시 폴더"""
     if not conf.get("scratch"):
         return []
     live = live_sessions()
@@ -1835,11 +1835,12 @@ def tidy_auto(now=None):
             finally:
                 MERGED_DEADLINE[0] = 0.0
             total = len(worktrees_of(main))
-            if PLAN_DONE[0] < total:                                  # out of time: the rest next tick / 나머지는 다음 틱에
-                st["cursor"] = (PLAN_CURSOR[0] + PLAN_DONE[0]) % total
+            covered = (st.get("covered", 0) if PLAN_CURSOR[0] else 0) + PLAN_DONE[0]      # trees looked at since this pass began / 이번 순회에서 본 수
+            if covered < total:                                       # out of time: the rest next tick, until the pass has covered all / 나머지는 다음 틱에
+                st["cursor"], st["covered"] = (PLAN_CURSOR[0] + PLAN_DONE[0]) % total, covered
                 tip = ""
             else:
-                st["cursor"] = 0
+                st["cursor"], st["covered"] = 0, 0
             if low:
                 low_disk(main, conf, free, st)
             st.update(tip=tip, at=now)
