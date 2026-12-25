@@ -12,8 +12,8 @@ loader.exec_module(wt)
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
-def sh(*a, cwd=None):
-    r = subprocess.run(a, cwd=cwd, env=ENV, capture_output=True, text=True)
+def sh(*a, cwd=None, date=None):
+    r = subprocess.run(a, cwd=cwd, env={**ENV, "GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else ENV, capture_output=True, text=True)
     assert r.returncode == 0, (a, r.stderr)
     return r.stdout.strip()
 
@@ -47,7 +47,7 @@ class Tidy(unittest.TestCase):
         if commit:
             open(os.path.join(p, "new"), "w").write("x\n")
             sh("git", "-C", p, "add", "new")
-            sh("git", "-C", p, "commit", "-qm", "work")
+            sh("git", "-C", p, "commit", "-qm", "work", date="2020-01-01T00:00:00" if old else None)
         if old:
             gd = sh("git", "-C", p, "rev-parse", "--absolute-git-dir")
             for f in ("HEAD", "logs/HEAD"):
@@ -110,6 +110,74 @@ class Tidy(unittest.TestCase):
         self.assertFalse(os.path.isdir(pa))
         self.assertFalse(os.path.exists(os.path.join(self.b, ".hivemux", "cleanup.log")))
         self.assertTrue(all(m == self.a for m, _, _ in self.fyi))
+
+    def build_dirs(self, p, tracked=False):
+        for n in ("node_modules", "target", "dist"):
+            os.makedirs(os.path.join(p, n))
+            open(os.path.join(p, n, "x"), "w").write("y" * 2000)
+        open(os.path.join(p, ".gitignore"), "w").write("node_modules/\ntarget/\n" + ("" if tracked else "dist/\n"))
+        sh("git", "-C", p, "add", ".gitignore")
+        sh("git", "-C", p, "commit", "-qm", "ignore", date="2020-01-01T00:00:00")
+        if tracked:
+            sh("git", "-C", p, "add", "-f", "dist/x")
+            sh("git", "-C", p, "commit", "-qm", "dist tracked", date="2020-01-01T00:00:00")
+
+    def old(self, p, days=5):
+        t = time.time() - days * 86400
+        gd = sh("git", "-C", p, "rev-parse", "--absolute-git-dir")
+        for f in ("HEAD", "logs/HEAD"):
+            os.utime(os.path.join(gd, f), (t, t))
+        for dp, _, fs in os.walk(p):
+            if ".git" in dp.split(os.sep):
+                continue
+            for f in fs:
+                os.utime(os.path.join(dp, f), (t, t))
+
+    def test_idle_unmerged_loses_only_its_ignored_build_folders(self):
+        p = self.add(self.a, "wip", commit=True)
+        self.build_dirs(p)
+        self.old(p)
+        before = (sh("git", "-C", p, "status", "--porcelain"), sh("git", "-C", p, "log", "--format=%H"))
+        rows = self.plan(self.a, dry=True)
+        self.assertEqual(rows[p]["action"], "trim")
+        self.assertTrue(os.path.isdir(os.path.join(p, "node_modules")))
+        rows = self.plan(self.a, dry=False)
+        self.assertEqual(rows[p]["action"], "trimmed")
+        self.assertEqual([n for n in ("node_modules", "target", "dist") if os.path.exists(os.path.join(p, n))], [])
+        self.assertEqual(before, (sh("git", "-C", p, "status", "--porcelain"), sh("git", "-C", p, "log", "--format=%H")))
+        self.assertTrue(os.path.isfile(os.path.join(p, "new")))
+        self.assertEqual(self.fyi[-1][1], "")                       # no registered owner here: nobody to tell, no crash
+
+    def test_recent_work_running_tracked_or_linked_build_folders_stay(self):
+        recent = self.add(self.a, "recent", commit=True)
+        self.build_dirs(recent)
+        run = self.add(self.a, "run", commit=True)
+        self.build_dirs(run)
+        self.old(run)
+        self.busy = {run: ["node"]}
+        tracked = self.add(self.a, "trk", commit=True)
+        self.build_dirs(tracked, tracked=True)
+        self.old(tracked)
+        link = self.add(self.a, "lnk", commit=True)
+        os.symlink(recent, os.path.join(link, "node_modules"))
+        self.old(link)
+        rows = self.plan(self.a, dry=False)
+        self.assertEqual(rows[recent]["action"], "keep")
+        self.assertEqual(rows[run]["action"], "keep")
+        self.assertTrue(os.path.isdir(os.path.join(run, "node_modules")))
+        self.assertEqual(rows[tracked]["trim"], ["node_modules", "target"])      # dist holds tracked files: it stays
+        self.assertTrue(os.path.isfile(os.path.join(tracked, "dist", "x")))
+        self.assertEqual(rows[link]["action"], "keep")                           # a link is not a real install
+        self.assertTrue(os.path.isdir(os.path.join(recent, "node_modules")))
+
+    def test_trim_of_a_never_touches_b(self):
+        pa, pb = self.add(self.a, "wip", commit=True), self.add(self.b, "wip", commit=True)
+        for p in (pa, pb):
+            self.build_dirs(p)
+            self.old(p)
+        self.plan(self.a, dry=False)
+        self.assertFalse(os.path.exists(os.path.join(pa, "node_modules")))
+        self.assertTrue(os.path.isdir(os.path.join(pb, "node_modules")))
 
 
 if __name__ == "__main__":

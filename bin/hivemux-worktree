@@ -1130,6 +1130,31 @@ def idle_hours(d, reg):
     return (time.time() - max(ts)) / 3600 if ts else 0
 
 
+BUILD_DIRS = ("node_modules", "target", ".svelte-kit", ".next", "dist", "build", ".turbo")
+
+
+def newest_change(d):
+    """Epoch of the newest file git sees changed or new in the checkout (first 300), else of the last commit / 가장 최근 바뀐 파일의 시각"""
+    rc, out = git(d, "status", "--porcelain", "-uall")
+    best = 0
+    for l in out.splitlines()[:300]:
+        try:
+            best = max(best, os.path.getmtime(os.path.join(d, l[3:].split(" -> ")[-1].strip('"'))))
+        except OSError:
+            pass
+    return max(best, int(git(d, "log", "-1", "--format=%ct")[1] or 0))
+
+
+def trim_candidates(d):
+    """Top-level build folders that git ignores and tracks nothing in, real folders (not links): regenerable, the source stays / 되살릴 수 있는 빌드 폴더"""
+    out = []
+    for n in BUILD_DIRS:
+        p = os.path.join(d, n)
+        if os.path.isdir(p) and not os.path.islink(p) and git(d, "check-ignore", "-q", n + "/")[0] == 0 and not git(d, "ls-files", "--", n)[1]:
+            out.append(n)
+    return out
+
+
 def tidy_plan(main, conf, busy, reg=None, keeps=None):
     """One row per worktree of THIS repository: {path, branch, role, rule, action: remove|keep, why, gb}. Only a removal is sized (du) / 이 저장소의 워크트리마다 한 줄"""
     reg = registry() if reg is None else reg
@@ -1156,6 +1181,12 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 row["why"] = f"merged, touched {idle_hours(path, reg):.1f} h ago (< {conf['merged_hours']} h)"
             else:
                 row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=round(size_gb(path), 2))
+        if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):
+            dirs = [] if inside(path, busy or []) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
+            if dirs and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["idle_days"]:
+                sizes = [(n, round(size_gb(os.path.join(path, n)), 2)) for n in dirs]
+                row.update(rule="idle", action="trim", trim=[n for n, _ in sizes], gb=round(sum(g for _, g in sizes), 2),
+                           why=f"idle >= {conf['idle_days']} d ({row['why']}): drops {', '.join(n for n, _ in sizes)}; source, changes and commits stay")
     return rows
 
 
@@ -1176,6 +1207,17 @@ def tidy_run(main, conf, dry=True):
     if dry:
         return rows
     for row in rows:
+        if row["action"] == "trim":
+            if inside(row["path"], busy_paths()):                      # started something since the plan / 계획 뒤에 무언가 시작함
+                row.update(action="keep", why="changed while tidying: something is running in it")
+                continue
+            for n in row["trim"]:
+                shutil.rmtree(os.path.join(row["path"], n), ignore_errors=True)
+            row["action"] = "trimmed"
+            log(main, f"tidy idle\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{','.join(row['trim'])}")
+            if conf["notify"]:
+                notify_owner(main, row, f"hivemux dropped the build folders ({', '.join(row['trim'])}, {row['gb']:.1f} GB) of your idle worktree {row['path']}; source, changes and commits are untouched: reinstall/rebuild when you come back")
+            continue
         if row["action"] != "remove":
             continue
         st = state(row["path"], busy_paths(), sized=False)          # looked at again right before: it may have started something / 지우기 직전에 다시
@@ -1207,8 +1249,8 @@ def cmd_tidy(args, js):
         return 0
     for r in rows:
         print(f"{r['gb']:5.1f}G {r['action']:8} {r['rule'] or '-':7} {r['branch']:28} {r['path']}  — {r['why']}")
-    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] == 'remove'):.1f} GB" if dry else
-          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] == 'removed'):.1f} GB")
+    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim')):.1f} GB" if dry else
+          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed')):.1f} GB")
     return 0
 
 
