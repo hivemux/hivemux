@@ -4581,7 +4581,7 @@ def keep_answer(pane, folder, role, transcript):
     os.makedirs(team_dir(folder), exist_ok=True)
     with locked(replies_path(folder)):
         d = _replies(folder)
-        if any(x.get("role") == role["id"] and x.get("at", 0) >= int(since or 0) for x in d["items"]):
+        if any(x.get("role") == role["id"] and not x.get("auto") and x.get("at", 0) >= int(since or 0) for x in d["items"]):
             return              # kept by the role itself this turn / 역할이 이 턴에 직접 남겼다
         for x in qs:
             if worth_a_card(x, ans):

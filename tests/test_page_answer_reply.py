@@ -98,6 +98,15 @@ class PageAnswer(unittest.TestCase):
         T.keep_answer("%1", self.d, {"id": "dev", "lead": False}, "/x")
         self.assertEqual(len(T.open_replies(self.d)), 1)
 
+    def test_an_earlier_auto_card_of_the_same_second_does_not_block_the_next_turn(self):
+        T.on_prompt("%1", ANSWER)
+        self.opts["@hivemux-lastq-at"] = "100"
+        T.last_answer = lambda t: "x" * 400
+        os.makedirs(os.path.join(self.d, ".hivemux"), exist_ok=True)
+        json.dump({"items": [{"id": "r1", "role": "dev", "at": 200, "state": "open", "auto": True, "thread": []}]}, open(os.path.join(self.d, ".hivemux", "replies.json"), "w"))
+        T.keep_answer("%1", self.d, {"id": "dev", "lead": False}, "/x")
+        self.assertEqual(len(T.open_replies(self.d)), 2)
+
     def test_teammate_diet_and_wake_pointer_keep_nothing(self):
         for text in ("[m1a2] from dev2: read /x/y.msg", "[m1a3] from lead: please look", "[m1a4] from user: (hivemux team page) The user's answer does not look handled yet. Read it",
                      "(hivemux diet) write your notes"):
