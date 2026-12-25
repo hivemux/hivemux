@@ -56,6 +56,33 @@ class PageAnswer(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("가나다", got[0]["thread"][0]["text"])
 
+    def ride(self, bodies):
+        """Messages held while the role was busy, typed as one turn (the newest, the older ones riding on it)"""
+        ib = hivemux_inbox.Inbox(self.d)
+        for i, b in enumerate(bodies):
+            ib.send("dev", "user", b, at=1000 + i)
+        typed = []
+        ib.deliver("dev", lambda role, txt: typed.append(txt) or True, now=2000)
+        self.assertEqual(len(typed), 1)
+        T.on_prompt("%1", typed[0])
+        return self.stop()
+
+    def test_answers_riding_on_one_turn_are_kept_one_card_each_with_their_full_text(self):
+        H = T.PAGE_ANSWER_HEAD
+        short = H + "[Q1?] the bee icon"
+        long_ = H + "[Q2?] " + " ".join("w%03d" % i for i in range(80))
+        wake = "(hivemux team page) The user's answer does not look handled yet. Read the line in questions.md and carry on."
+        for bodies, texts in (([short, long_], ("bee icon", "w079")), ([short, H + "[Q3?] serif"], ("bee icon", "serif")), ([short, wake], ("bee icon",))):
+            with self.subTest(bodies=[b[:30] for b in bodies]):
+                self.opts.clear()
+                shutil.rmtree(os.path.join(self.d, ".hivemux"), True)
+                got = self.ride(bodies)
+                self.assertEqual(len(got), len(texts))
+                joined = " ".join(g["thread"][0]["text"] for g in got)
+                for t in texts:
+                    self.assertIn(t, joined)
+                self.assertNotIn("also read", joined)
+
     def test_a_file_outside_the_roles_inbox_is_not_read(self):
         other = os.path.join(self.d2, "x.msg")
         open(other, "w").write("from: user\n---\n" + T.PAGE_ANSWER_HEAD + "[Q] secret")

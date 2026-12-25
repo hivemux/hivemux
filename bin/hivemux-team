@@ -4574,7 +4574,8 @@ def keep_answer(pane, folder, role, transcript):
         return
     tmux("set", "-pu", "-t", pane, "@hivemux-lastq")
     ans = last_answer(transcript).strip()
-    if not ans or not worth_a_card(q, ans):
+    qs = [x.strip() for x in q.split(ANSWER_SEP) if x.strip()]
+    if not ans or not any(worth_a_card(x, ans) for x in qs):
         return
     now = int(time.time())
     os.makedirs(team_dir(folder), exist_ok=True)
@@ -4582,8 +4583,10 @@ def keep_answer(pane, folder, role, transcript):
         d = _replies(folder)
         if any(x.get("role") == role["id"] and x.get("at", 0) >= int(since or 0) for x in d["items"]):
             return              # kept by the role itself this turn / 역할이 이 턴에 직접 남겼다
-        d["items"].append({"id": f"r{now}{len(d['items']) % 100:02d}", "role": role["id"], "at": now, "state": "open", "auto": True,
-                           "thread": [{"who": "user", "text": q[:600], "at": int(since or now)}, {"who": "role", "text": ans[:REPLY_TEXT], "at": now}]})
+        for x in qs:
+            if worth_a_card(x, ans):
+                d["items"].append({"id": f"r{now}{len(d['items']) % 100:02d}", "role": role["id"], "at": now, "state": "open", "auto": True,
+                                   "thread": [{"who": "user", "text": x[:600], "at": int(since or now)}, {"who": "role", "text": ans[:REPLY_TEXT], "at": now}]})
         _replies_put(folder, d)
 
 
@@ -5172,27 +5175,40 @@ NOT_USER_RE = re.compile(r"\s*(<[a-z]+([-_][a-z]+)+[\s>]|\[(Cross-session|SYSTEM
 MSG_FROM_RE = re.compile(r"\s*\[m[0-9a-f]+\] from ([^\s:]+): (.*)", re.S)
 
 
+ALSO_READ_RE = re.compile(r"\s*\(also read: ([^)]*)\)\s*$")
+ANSWER_SEP = "\u241f"          # between the user's answers kept from one turn (@hivemux-lastq) / 한 턴에서 남길 답들 사이
+
+
 def page_answer_text(pane, rest):
-    """The question heads and the user's answers of a team-page delivery, read from the message or, when it was long, from the message file it points to
-    (only inside this role's inbox) / 팀 화면 답 전달문에서 질문 제목과 사용자의 답. 길면 가리키는 파일에서 (이 역할의 받은편지함 안만)"""
-    body = rest
-    m = re.match(r"read (\S+\.msg)\s*$", rest.strip())
+    """The user's page answers of one delivered turn: its own message and each older one riding on it ("(also read: <file>, ...)"), every one read from the
+    message or the message file it points to (only inside this role's inbox). A Wake pointer or anything else is no answer; [] when none
+    / 한 턴에 실려 온 팀 화면 답들: 턴의 메시지와 함께 실려 온 이전 것들, 각각 따로. 깨우기 문장 등은 답이 아니다"""
+    rest = rest.strip()
+    also = []
+    m = ALSO_READ_RE.search(rest)
     if m:
-        found = role_of(pane)
+        also = [x.strip() for x in m.group(1).split(",") if x.strip()]
+        rest = rest[:m.start()].strip()
+    found = role_of(pane)
+
+    def body_of(ref):
         if not found:
             return ""
         import hivemux_inbox
-        path = os.path.realpath(m.group(1))
+        path = os.path.realpath(ref)
         if not path.startswith(os.path.realpath(os.path.join(hivemux_inbox.Inbox(found[1]).root, found[3]["id"])) + os.sep):
             return ""
         try:
-            body = open(path, encoding="utf-8").read().split("\n---\n", 1)[-1]
+            return open(path, encoding="utf-8").read().split("\n---\n", 1)[-1]
         except OSError:
             return ""
-    body = body.strip()
-    if not body.startswith(PAGE_ANSWER_HEAD):
-        return ""
-    return " ".join(body[len(PAGE_ANSWER_HEAD):].split())
+    out = []
+    m = re.match(r"read (\S+\.msg)\s*$", rest)
+    for body in [body_of(m.group(1)) if m else rest] + [body_of(f) for f in also]:
+        body = body.strip()
+        if body.startswith(PAGE_ANSWER_HEAD):
+            out.append(" ".join(body[len(PAGE_ANSWER_HEAD):].split()))
+    return out
 
 
 def on_prompt(pane, text=""):
@@ -5211,9 +5227,9 @@ def on_prompt(pane, text=""):
     typed = was_typed(pane, text)               # taken off the mark either way / 표시는 어느 쪽이든 지운다
     mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
     if mine and mine.group(1) == "user" and role_of(pane):
-        said = page_answer_text(pane, mine.group(2))          # the user's page answer: the role's reply to it is kept like any answer to the user / 사용자의 팀 화면 답: 그 답장도 남긴다
+        said = page_answer_text(pane, mine.group(2))          # the user's page answers: the role's reply to them is kept like any answer to the user, one card each / 사용자의 팀 화면 답: 그 답장도 남긴다, 답마다 한 장
         if said:
-            tmux("set", "-p", "-t", pane, "@hivemux-lastq", said[:600])
+            tmux("set", "-p", "-t", pane, "@hivemux-lastq", ANSWER_SEP.join(x[:600] for x in said))
             tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
             return
     teammate = bool(mine) and not mine.group(1).startswith("user/")      # a [m<id>] message that is not a page answer or the phone's: hivemux's or a teammate's / 팀 화면 답이나 폰이 아닌 [m<id>] 메시지
