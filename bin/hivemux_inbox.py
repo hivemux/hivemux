@@ -379,7 +379,7 @@ class Inbox:
                 if sent and sent["tries"] >= self.max_tries:
                     _write(self.path(role, m["id"], "stuck"), json.dumps({"at": int(now), "tries": sent["tries"]}))
                     continue
-                fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"]] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
+                fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"] and not os.path.exists(self.path(role, f["id"], "sent"))] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
                 fyis = [f for f in fyis if f] + older
                 if not typer(role, self.text_for(role, m, fyis)):
                     return "busy"

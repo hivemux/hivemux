@@ -201,6 +201,14 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.ib.state("dev", f), "acked")
 
 
+    def test_a_message_already_typed_as_its_own_turn_is_not_listed_again_as_also_read(self):
+        g = self.ib.send("dev", "user", "first", kind="fyi")
+        hi._write(self.ib.path("dev", g, "sent"), '{"at": 1, "tries": 1, "with": []}')     # typed alone, ack not back yet
+        h = self.ib.send("dev", "user", "second")
+        self.ib.deliver("dev", self.typer)
+        self.assertNotIn("also read", self.typed[0][1])
+        self.assertIn(h, self.typed[0][1])
+
     def test_sweep_stale_copy(self):
         mid = self.ib.send("dev", "lead", "do x")
         box = f"[m{mid}] from lead: do x"
