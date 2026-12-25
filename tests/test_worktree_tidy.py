@@ -360,22 +360,23 @@ class Tidy(unittest.TestCase):
         open(os.path.join(live, "fresh", "g"), "w").write("new")              # modified just now
         for r in (os.path.join(live, "fresh"),):
             os.utime(os.path.join(r, "f"), None)
-        rows = self.plan(self.a, dry=True)
+        self.assertEqual(self.plan(self.a, dry=True), {})                      # the knob is off by default
+        rows = self.plan(self.a, dry=True, scratch=True)
         self.assertEqual(rows[gone]["action"], "scratch")
         self.assertEqual(rows[os.path.join(live, "stale")]["action"], "scratch")
         self.assertNotIn(os.path.join(live, "fresh"), rows)
         self.assertNotIn(other, rows)
         self.assertTrue(os.path.isdir(gone))                                   # a dry run removes nothing
         self.busy = {os.path.join(live, "stale"): ["node"]}
-        self.assertNotIn(os.path.join(live, "stale"), self.plan(self.a, dry=True))   # something runs in it
+        self.assertNotIn(os.path.join(live, "stale"), self.plan(self.a, dry=True, scratch=True))   # something runs in it
         self.busy = {}
-        self.plan(self.a, dry=False)
+        self.plan(self.a, dry=False, scratch=True)
         self.assertFalse(os.path.isdir(gone))
         self.assertFalse(os.path.isdir(os.path.join(live, "stale")))
         self.assertTrue(os.path.isdir(os.path.join(live, "fresh")))
         self.assertTrue(os.path.isdir(other))
         wt.live_sessions = lambda: None                                        # tmux silent: never read as "all gone"
-        self.assertNotIn(os.path.join(live, "fresh"), self.plan(self.a, dry=True))
+        self.assertNotIn(os.path.join(live, "fresh"), self.plan(self.a, dry=True, scratch=True))
 
 
     def test_auto_runs_when_due_skips_disabled_and_low_disk_asks_the_lead_once(self):
@@ -398,17 +399,18 @@ class Tidy(unittest.TestCase):
         self.assertEqual(wt.tidy_auto(now=1200), [self.a])                 # the default branch moved
         self.assertEqual(wt.tidy_auto(now=1200 + 6 * 3600), [self.a])      # merged_hours passed
         free[0] = 5.0
-        self.assertEqual(wt.tidy_auto(now=1300 + 6 * 3600), [self.a])      # low disk: at once
+        self.assertEqual(wt.tidy_auto(now=1200 + 6 * 3600 + 3600), [self.a])  # low disk: tidied (at most hourly)
         self.assertEqual(len(told), 1)
         self.assertIn("Library/Developer", told[0][1])
         self.assertIn("Library/Developer", open(os.path.join(self.a, ".hivemux", "disk-low.md")).read())
-        self.assertEqual(wt.tidy_auto(now=1400 + 6 * 3600), [self.a])      # still low: tidies, but does not ask again
+        self.assertEqual(wt.tidy_auto(now=1200 + 6 * 3600 + 3700), [])      # still low, less than an hour later: not again
+        self.assertEqual(wt.tidy_auto(now=1200 + 6 * 3600 + 7300), [self.a])  # an hour on: tidies, but does not ask again
         self.assertEqual(len(told), 1)
-        free[0] = 12.0
-        wt.tidy_auto(now=1500 + 6 * 3600)
+        free[0] = 20.0                                                      # above the knob plus a margin
+        wt.tidy_auto(now=1200 + 6 * 3600 + 7400)
         self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "disk-low.md")))
         free[0] = 5.0
-        wt.tidy_auto(now=1600 + 6 * 3600)
+        wt.tidy_auto(now=1200 + 6 * 3600 + 20000)
         self.assertEqual(len(told), 2)                                     # a new episode
         self.assertNotIn(self.b, calls)
 
@@ -430,6 +432,180 @@ class Tidy(unittest.TestCase):
         self.assertEqual(len(self.fyi), 1)
         os.remove(os.path.join(p, ".env.local"))
         self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "remove")
+
+
+    # ---- review 9ec54e5 ----
+    def scratch_env(self, live=()):
+        base = os.path.join(self.t, "scratch")
+        os.environ["HIVEMUX_SCRATCH"] = base
+        self.addCleanup(os.environ.pop, "HIVEMUX_SCRATCH", None)
+        self.addCleanup(setattr, wt, "live_sessions", wt.live_sessions)
+        wt.live_sessions = lambda: set(live)
+        return base
+
+    def mk_scratch(self, base, main, sid, files, days=3):
+        d = os.path.join(base, wt.encode_cwd(main), sid)
+        old = time.time() - days * 86400
+        for f in files:
+            fp = os.path.join(d, f)
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            open(fp, "w").write("x")
+            os.utime(fp, (old, old))
+        for dp, dns, _ in os.walk(d):
+            for x in dns + [""]:
+                os.utime(os.path.join(dp, x), (old, old))
+        return os.path.realpath(d)
+
+    def test_b1_scratch_holding_a_git_checkout_is_kept(self):
+        base = self.scratch_env()
+        d = self.mk_scratch(base, self.a, "gone1", ["scratchpad/c/wip.txt"])
+        sh("git", "init", "-q", os.path.join(d, "scratchpad", "c"))
+        for x in (d, os.path.join(d, "scratchpad"), os.path.join(d, "scratchpad", "c")):
+            os.utime(x, (time.time() - 3 * 86400,) * 2)
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isfile(os.path.join(d, "scratchpad", "c", "wip.txt")))
+
+    def test_b2_scratch_too_big_to_judge_is_kept(self):
+        base = self.scratch_env(live=["live1"])
+        d = self.mk_scratch(base, self.a, "live1", ["scratchpad/clone/%d" % i for i in range(60)])
+        orig = wt.walk_facts
+        self.addCleanup(setattr, wt, "walk_facts", orig)
+        wt.walk_facts = lambda x: orig(x, cap=20)
+        self.assertEqual(self.plan(self.a, dry=True, scratch=True), {})
+        wt.walk_facts = orig
+        self.assertIn(os.path.join(d, "scratchpad"), self.plan(self.a, dry=True, scratch=True))     # judged when small enough
+
+    def test_b3_scratch_of_a_project_with_the_same_name_prefix_is_not_touched(self):
+        base = self.scratch_env()
+        proj, other = self.repo("proj"), self.repo("proj-autopilot")
+        d = self.mk_scratch(base, other, "gone9", ["scratchpad/f"])
+        self.assertEqual(wt.scratch_plan(proj, dict(wt.tidy_conf(proj), scratch=True), {}), [])
+        self.assertEqual([os.path.realpath(r["path"]) for r in wt.scratch_plan(other, dict(wt.tidy_conf(other), scratch=True), {})], [d])
+        self.assertEqual(wt.encode_cwd("/a_b/c.d"), "-a-b-c-d")
+
+    def test_b4_same_folder_name_in_two_places_never_shares_or_loses_an_install(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        x, y = self.repo("x/app") if False else None, None
+        xr, yr = os.path.join(self.t, "x", "app"), os.path.join(self.t, "y", "app")
+        for r in (xr, yr):
+            os.makedirs(r)
+            sh("git", "init", "-q", "-b", "main", r)
+            open(os.path.join(r, ".gitignore"), "w").write("node_modules/\n")
+            open(os.path.join(r, "f"), "w").write("1\n")
+            sh("git", "-C", r, "add", "-A")
+            sh("git", "-C", r, "commit", "-qm", "one")
+        wy = self.lockwt(yr, "wb")
+        wx = self.lockwt(xr, "wa")
+        self.plan(yr, dry=False)
+        link = os.path.join(wy, "node_modules")
+        pool = os.path.dirname(os.path.realpath(link))
+        os.utime(pool, (time.time() - 2 * 86400,) * 2)
+        self.plan(xr, dry=False)
+        self.assertTrue(os.path.isfile(os.path.join(link, "pkg", "i.js")))     # x's run never reaches y's pool
+        self.assertNotEqual(os.path.realpath(os.path.join(wx, "node_modules")), os.path.realpath(link))
+
+    def test_b5_save_refuses_nested_repo_and_staged_only_content_and_keeps_the_tree(self):
+        p = self.dirty(self.a, "n1")
+        sh("git", "init", "-q", os.path.join(p, "vendor"))
+        open(os.path.join(p, "vendor", "x"), "w").write("1")
+        sh("git", "-C", os.path.join(p, "vendor"), "add", "x")
+        sh("git", "-C", os.path.join(p, "vendor"), "commit", "-qm", "v")
+        self.old(p, days=10)
+        os.utime(os.path.join(p, "vendor"), (time.time() - 10 * 86400,) * 2)
+        row = self.plan(self.a, dry=False)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertIn("nested repository", row["why"])
+        self.assertTrue(os.path.isfile(os.path.join(p, "vendor", "x")))
+        self.assertEqual(wt.saved_refs(self.a), [])
+        q = self.dirty(self.a, "n2")                                           # staged version differs from the disk
+        open(os.path.join(q, "f"), "w").write("staged version\n")
+        sh("git", "-C", q, "add", "f")
+        open(os.path.join(q, "f"), "w").write("on disk\n")
+        self.old(q, days=10)
+        row = self.plan(self.a, dry=False)[q]
+        self.assertEqual(row["action"], "keep")
+        self.assertIn("staged content", row["why"])
+        self.assertTrue(os.path.isdir(q))
+
+    def test_b6_edit_among_many_changes_or_with_a_non_ascii_name_keeps_the_tree_in_use(self):
+        p = self.dirty(self.a, "k1")
+        for i in range(301):
+            open(os.path.join(p, "a%03d.txt" % i), "w").write("x")
+        self.old(p, days=10)
+        open(os.path.join(p, "zz-now.txt"), "w").write("now")
+        self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "keep")
+        q = self.dirty(self.a, "k2")
+        open(os.path.join(q, "\uba54\ubaa8.md"), "w").write("now")           # edited a minute ago, Korean name
+        self.assertEqual(self.plan(self.a, dry=True)[q]["action"], "keep")
+        self.assertGreater(wt.newest_change(q), time.time() - 60)
+
+    def test_b7_skip_worktree_edit_is_a_change_and_the_tree_stays(self):
+        p = self.add(self.a, "h1")
+        sh("git", "-C", p, "update-index", "--skip-worktree", "f")
+        open(os.path.join(p, "f"), "w").write("local config edit\n")
+        self.assertEqual(sh("git", "-C", p, "status", "--porcelain"), "")
+        row = self.plan(self.a, dry=False)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertEqual(open(os.path.join(p, "f")).read(), "local config edit\n")
+
+    def test_b8_a_tick_has_a_time_budget_and_low_disk_runs_at_most_hourly(self):
+        wt.DATA = os.path.join(self.t, "data")
+        wt.TIDY_STATE = os.path.join(wt.DATA, "tidy-state")
+        self.addCleanup(lambda: [setattr(wt, k, v) for k, v in self.auto0.items()])
+        self.addCleanup(setattr, wt, "TIDY_BUDGET", wt.TIDY_BUDGET)
+        wt.known_repos = lambda: [self.a, self.b]
+        calls = []
+        wt.tidy_run = lambda main, conf, dry=True: calls.append(main) or []
+        wt.TIDY_BUDGET = -1
+        self.assertEqual(wt.tidy_auto(now=1000), [])                           # budget spent: waits for the next tick
+        wt.TIDY_BUDGET = 60
+        self.assertEqual(sorted(wt.tidy_auto(now=1000)), sorted([self.a, self.b]))
+
+    def test_m1_unknown_busy_means_held(self):
+        p = self.add(self.a, "u1", commit=True)
+        self.busy = None
+        self.assertTrue(wt.inside(p, None))
+        self.assertEqual(self.plan(self.a, dry=False)[p]["action"], "keep")
+
+    def test_m2_ignored_files_unlistable_means_keep(self):
+        p = self.add(self.a, "i1")
+        self.addCleanup(setattr, wt, "nonregenerable", wt.nonregenerable)
+        wt.nonregenerable = lambda d: None
+        row = self.plan(self.a, dry=False)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertTrue(os.path.isdir(p))
+
+    def test_m7_workspace_links_are_not_pooled(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        open(os.path.join(self.a, ".gitignore"), "w").write("node_modules/\n")
+        sh("git", "-C", self.a, "add", ".gitignore")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore")
+        w = self.lockwt(self.a, "ws")
+        os.makedirs(os.path.join(w, "shell"))
+        os.symlink("../../shell", os.path.join(w, "node_modules", "pkg", "shell")) if False else os.makedirs(os.path.join(w, "node_modules", "@x"), exist_ok=True)
+        os.symlink("../../shell", os.path.join(w, "node_modules", "@x", "shell"))
+        self.assertNotEqual(self.plan(self.a, dry=True)[w]["action"], "pool")
+        self.plan(self.a, dry=False)
+        self.assertFalse(os.path.islink(os.path.join(w, "node_modules")))
+
+    def test_m8_enabled_that_is_not_a_bool_or_a_broken_file_means_off(self):
+        os.makedirs(os.path.join(self.a, ".hivemux"))
+        f = os.path.join(self.a, ".hivemux", "team.toml")
+        for body in ('[tidy]\nenabled = "false"\n', '[tidy]\nenabled = 0\n', '[tidy\n'):
+            open(f, "w").write(body)
+            self.assertFalse(wt.tidy_conf(self.a)["enabled"], body)
+
+    def test_m9_locked_and_paused_rebase_trees_stay(self):
+        p = self.add(self.a, "lk")
+        sh("git", "-C", self.a, "worktree", "lock", p)
+        self.assertEqual(self.plan(self.a, dry=False)[p]["action"], "keep")
+        sh("git", "-C", self.a, "worktree", "unlock", p)
+        os.makedirs(os.path.join(sh("git", "-C", p, "rev-parse", "--absolute-git-dir"), "rebase-merge"))
+        row = self.plan(self.a, dry=False)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertTrue(os.path.isdir(p))
 
 
 if __name__ == "__main__":

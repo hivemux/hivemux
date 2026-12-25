@@ -209,6 +209,8 @@ def cpu_of(pids):
 
 
 def inside(path, busy):
+    if busy is None:                                  # could not look (no lsof): held, never "free" / 볼 수 없으면 쓰는 중으로
+        return True
     p = os.path.realpath(path) + os.sep
     return any((os.path.realpath(b) + os.sep).startswith(p) for b in busy)
 
@@ -351,6 +353,9 @@ def state(d, busy=None, sized=True):
     if br == "HEAD" and not git(d, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags")[1]:
         _, n = git(d, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags")
         why.append(tr(f"어느 브랜치에도 없는 커밋 {n or '?'}개 (분리된 HEAD)", f"{n or '?'} commits on no branch (detached HEAD)"))
+    rc, flags = git(d, "ls-files", "-v", t=120)
+    if rc != 0 or any(l[:1] == "S" or l[:1].islower() for l in flags.splitlines()):
+        why.append(tr("git 이 숨긴 로컬 변경이 있음 (skip-worktree / assume-unchanged)", "has local changes git hides (skip-worktree / assume-unchanged)"))
     if busy is None:
         why.append(tr("안에서 무언가 도는지 확인할 수 없음 (lsof 를 쓸 수 없음)", "cannot tell whether something is running in it (lsof is not usable)"))
     elif inside(d, busy):
@@ -733,16 +738,42 @@ LOCKS = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lo
 def lock_of(d):
     """(lockfile name, short hash of its content) of the checkout, or ("", "") / 잠금 파일 이름과 내용 해시"""
     import hashlib
-    lock = next((l for l in LOCKS if os.path.isfile(os.path.join(d, l))), "")
+    have = [l for l in LOCKS if os.path.isfile(os.path.join(d, l))]
     try:
-        return (lock, hashlib.sha1(open(os.path.join(d, lock), "rb").read()).hexdigest()[:16]) if lock else ("", "")
+        if not have:
+            return "", ""
+        h = hashlib.sha1()
+        for f in have + ["package.json", ".npmrc"]:         # every lockfile, the manifest and the registry config: one key / 모든 잠금 파일, package.json, .npmrc
+            if os.path.isfile(os.path.join(d, f)):
+                h.update(f.encode() + b"\0" + open(os.path.join(d, f), "rb").read())
+        return have[0], h.hexdigest()[:16]
     except OSError:
         return "", ""
 
 
+def is_workspace(d):
+    """A workspace repo (package.json "workspaces" or pnpm-workspace.yaml): its node_modules links are relative, so it is not pooled / 워크스페이스"""
+    try:
+        return os.path.isfile(os.path.join(d, "pnpm-workspace.yaml")) or '"workspaces"' in open(os.path.join(d, "package.json"), errors="replace").read()
+    except OSError:
+        return False
+
+
+def has_outward_links(nm):
+    """node_modules holds a link that leaves it (workspace packages: ../../shell): moving it would break the link / 밖을 가리키는 링크 (워크스페이스)"""
+    try:
+        for e in os.scandir(nm):
+            for x in (os.scandir(e.path) if e.name.startswith("@") and e.is_dir(follow_symlinks=False) else [e]):
+                if x.is_symlink() and not os.path.isabs(os.readlink(x.path)) and os.readlink(x.path).startswith(".."):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def install_pool(main, h):
     """The one real install for (this project, lockfile hash): under the place, never inside a worktree (`done` there would delete it) / 한 설치"""
-    return os.path.join(ROOT, project_name(main), ".installs", h, "node_modules")
+    return os.path.join(ROOT, ".installs", hashlib_name(main), h, "node_modules")
 
 
 def hide_link(main):
@@ -775,6 +806,8 @@ def share_node_modules(main, dest):
     else:
         return ""
     os.symlink(src, os.path.join(dest, "node_modules"))
+    if src == pooled_nm:
+        os.utime(os.path.dirname(src))                 # in use again: the age restarts / 다시 쓰는 중
     hide_link(main)
     return os.path.dirname(src) if src == pooled_nm else main
 
@@ -787,6 +820,10 @@ def pool_installs(main, d, busy):
     if not h or not os.path.isdir(nm) or os.path.islink(nm) or inside(d, busy) or git(d, "ls-files", "--", "node_modules")[1]:
         return ""
     if git(d, "check-ignore", "-q", "node_modules/")[0] != 0:
+        return ""
+    if is_workspace(d):
+        return ""                                          # a workspace repo: its links are relative / 워크스페이스는 링크가 상대 경로
+    if has_outward_links(nm):
         return ""
     target = install_pool(main, h)
     if os.path.isdir(target):
@@ -802,17 +839,19 @@ def pool_installs(main, d, busy):
     if os.path.lexists(nm):
         return ""
     os.symlink(target, nm)
+    os.utime(os.path.dirname(target))
     hide_link(main)
     return what
 
 
 def gc_installs(main):
     """Drop pooled installs no worktree of this project links to any more, once a day old / 아무도 잇지 않는 풀 설치를 지운다"""
-    root = os.path.join(ROOT, project_name(main), ".installs")
-    if not os.path.isdir(root):
+    root = os.path.join(ROOT, ".installs", hashlib_name(main))      # this repository's own key: never another's / 이 저장소의 것만
+    wts = worktrees_of(main)
+    if not os.path.isdir(root) or not wts:                          # git could not list: nobody "links" is not known / git 이 못 읽으면 아무도 안 잇는다고 단정 못한다
         return []
     used = set()
-    for path, _, _ in worktrees_of(main):
+    for path, _, _ in wts:
         nm = os.path.join(path, "node_modules")
         if os.path.islink(nm):
             used.add(os.path.realpath(nm))
@@ -1136,7 +1175,7 @@ def cmd_noindex(args):
 
 
 # ---- tidy: worktrees go by mechanism (merged, idle, saved), per project / 워크트리 정리: 사람의 지시가 아니라 장치로, 프로젝트마다 ----
-TIDY_DEFAULT = {"enabled": True, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
+TIDY_DEFAULT = {"enabled": True, "scratch": False, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
 
 
 def tidy_conf(main):
@@ -1146,22 +1185,25 @@ def tidy_conf(main):
         try:
             t = team_module().toml_loads(open(path, encoding="utf-8").read()).get("tidy") or {}
         except Exception:
-            t = {}
+            t = {"enabled": False} if os.path.exists(path) else {}      # a file we cannot read: off, not on / 읽을 수 없으면 끈다
         for k, v in (t.items() if isinstance(t, dict) else []):
-            if k in conf and isinstance(v, bool) == isinstance(conf[k], bool) and isinstance(v, (bool, int)) and (isinstance(v, bool) or v > 0):
+            if k == "enabled" and not isinstance(v, bool):
+                conf["enabled"] = False
+            elif k in conf and isinstance(v, bool) == isinstance(conf[k], bool) and isinstance(v, (bool, int)) and (isinstance(v, bool) or v > 0):
                 conf[k] = v
     return conf
 
 
 def default_refs(main):
-    """The refs that mean "merged" for this project: the remote default and its local branch, else the main checkout's branch / 합쳐졌다의 기준"""
+    """The refs that mean "merged" for this project: the remote default and its local branch; only without a remote default, the main checkout's branch / 合쳐졌다의 기준"""
     refs = []
     rc, ref = git(main, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
     if rc == 0 and ref:
         refs += [ref, ref.split("/", 1)[-1]]
-    rc, br = git(main, "symbolic-ref", "-q", "--short", "HEAD")
-    if rc == 0 and br:
-        refs.append(br)
+    else:
+        rc, br = git(main, "symbolic-ref", "-q", "--short", "HEAD")
+        if rc == 0 and br:
+            refs.append(br)
     return [x for x in dict.fromkeys(refs) if git(main, "rev-parse", "--verify", "-q", x + "^{commit}")[0] == 0]
 
 
@@ -1194,12 +1236,21 @@ BUILD_DIRS = ("node_modules", "target", ".svelte-kit", ".next", "dist", "build",
 
 
 def newest_change(d):
-    """Epoch of the newest file git sees changed or new in the checkout (first 300), else of the last commit / 가장 최근 바뀐 파일의 시각"""
-    out = subprocess.run(["git", "-C", d, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout   # not git(): it strips the first line's leading space
-    best = 0
-    for l in out.splitlines()[:300]:
+    """Epoch of the newest file git sees changed or new in the checkout, else of the last commit. Every entry is read (NUL separated, no quoting);
+    more than 5000 of them counts as "now" (a tree that busy is in use) / 가장 최근 바뀐 파일의 시각. 5000개가 넘으면 지금으로 본다"""
+    out = subprocess.run(["git", "-C", d, "status", "--porcelain", "-z", "-uall"], capture_output=True, text=True, errors="replace", timeout=120, stdin=subprocess.DEVNULL).stdout
+    toks, best, i = out.split("\0"), 0, 0
+    if len(toks) > 5000:
+        return time.time()
+    while i < len(toks):
+        t = toks[i]
+        i += 1
+        if len(t) < 4:
+            continue
+        if t[0] in "RC" or t[1] in "RC":
+            i += 1                                        # the old name follows / 옛 이름이 뒤따른다
         try:
-            best = max(best, os.path.getmtime(os.path.join(d, l[3:].split(" -> ")[-1].strip('"'))))
+            best = max(best, os.path.getmtime(os.path.join(d, t[3:])))
         except OSError:
             pass
     return max(best, int(git(d, "log", "-1", "--format=%ct")[1] or 0))
@@ -1211,8 +1262,10 @@ REGENERABLE = set(BUILD_DIRS) | {"__pycache__", ".pytest_cache", ".mypy_cache", 
 def nonregenerable(d):
     """Ignored files/folders that are not build output: .env*, local config, data. A tree holding one is never removed (its content would be lost, and secrets must not go into git objects) / 되살릴 수 없는 무시된 파일"""
     rc, out = git(d, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", t=120)
+    if rc != 0:
+        return None                                   # cannot tell: the caller keeps the tree / 알 수 없으면 둔다
     bad = []
-    for l in out.splitlines() if rc == 0 else []:
+    for l in out.splitlines():
         name = l.rstrip("/").rsplit("/", 1)[-1]
         if name not in REGENERABLE and not name.endswith((".pyc", ".pyo")):
             bad.append(l)
@@ -1265,6 +1318,18 @@ def save_changes(d, name):
         rc, tree = g("write-tree")
         if rc or not tree:
             return "", "could not write the changes"
+        _, dt = g("diff-tree", "-r", "HEAD", tree)
+        if any("160000" in l.split(" ")[0:2] or l.startswith((":160000", ": 160000")) for l in dt.splitlines()):
+            return "", "holds a nested repository or submodule change (its files and commits are not in a saved tree)"
+        r2 = subprocess.run(["git", "-C", d, "write-tree"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        if r2.returncode or not r2.stdout.strip():
+            return "", "the index cannot be written (unmerged paths?)"
+        itree = r2.stdout.strip()
+        def names(a, b):
+            return set(subprocess.run(["git", "-C", d, "diff-tree", "-r", "--name-only", "-z", a, b], capture_output=True, text=True, errors="replace", timeout=120,
+                                      stdin=subprocess.DEVNULL).stdout.split("\0")) - {""}
+        if names("HEAD", itree) & names(itree, tree):
+            return "", "staged content differs from the file on disk (it would be lost)"
         # what is saved must be what git sees now: the same tree again, and nothing new or changed meanwhile / 저장한 것 = 지금 git 이 보는 것
         g("add", "-A")
         if g("write-tree")[1] != tree:
@@ -1348,8 +1413,11 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
         rows.append(row)
         if not os.path.isdir(path):
             row["why"] = "folder gone (git worktree prune)"
-        elif "/.hivemux/worktrees/" in path or br.startswith("team/"):
+        elif "/.hivemux/" in path or br.startswith("team/") or os.path.basename(path).startswith("team-"):
             row["why"] = "a team role's own"
+        elif os.path.exists(os.path.join(git(path, "rev-parse", "--absolute-git-dir")[1] or "/nonexistent", "locked")) or any(
+                os.path.exists(os.path.join(git(path, "rev-parse", "--absolute-git-dir")[1] or "/nonexistent", f)) for f in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "BISECT_LOG", "CHERRY_PICK_HEAD")):
+            row["why"] = "locked, or in the middle of a rebase / merge / bisect"
         elif kept_now(path, keeps):
             row["why"] = "kept on purpose by " + kept_now(path, keeps)["role"]
         elif pooled(path):
@@ -1361,6 +1429,8 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             if not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
                 keep_ignored = nonregenerable(path)
+                if keep_ignored is None:
+                    keep_ignored = ["(git could not list the ignored files)"]
             if keep_ignored:
                 row.update(rule="dirty", ignored=True, why="ignored files not regenerable: " + ", ".join(keep_ignored[:3]))
             elif not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
@@ -1372,12 +1442,12 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 row["why"] = "not merged"
             elif idle_hours(path, reg) < conf["merged_hours"]:
                 row["why"] = f"merged, touched {idle_hours(path, reg):.1f} h ago (< {conf['merged_hours']} h)"
-            elif nonregenerable(path):
-                row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join(nonregenerable(path)[:3]))
+            elif nonregenerable(path) is None or nonregenerable(path):
+                row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join((nonregenerable(path) or ["(git could not list them)"])[:3]))
             else:
                 row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=round(size_gb(path), 2))
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):
-            dirs = [] if inside(path, busy or []) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
+            dirs = [] if inside(path, busy) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
             if dirs and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["idle_days"]:
                 sizes = [(n, round(size_gb(os.path.join(path, n)), 2)) for n in dirs]
                 row.update(rule="idle", action="trim", trim=[n for n, _ in sizes], gb=round(sum(g for _, g in sizes), 2),
@@ -1385,8 +1455,8 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled") \
                 and os.path.realpath(path) != os.path.realpath(main):
             nm = os.path.join(path, "node_modules")
-            if os.path.isdir(nm) and not os.path.islink(nm) and lock_of(path)[1] and not inside(path, busy or []) and git(path, "check-ignore", "-q", "node_modules/")[0] == 0 \
-                    and not git(path, "ls-files", "--", "node_modules")[1]:
+            if os.path.isdir(nm) and not os.path.islink(nm) and lock_of(path)[1] and not inside(path, busy) and git(path, "check-ignore", "-q", "node_modules/")[0] == 0 \
+                    and not git(path, "ls-files", "--", "node_modules")[1] and not is_workspace(path) and not has_outward_links(nm):
                 row.update(rule="pool", action="pool", gb=round(size_gb(nm), 2), why="one install per lockfile: node_modules becomes a link to the project's shared install" + (f" ({row['why']})" if row["why"] else ""))
     return rows
 
@@ -1409,40 +1479,68 @@ def live_sessions():
 
 
 def encode_cwd(path):
-    """How Claude Code names a working folder under /tmp/claude-<uid>/ / 작업 폴더 이름 짓기"""
-    return "".join("-" if c in "/." else c for c in os.path.realpath(path))
+    """How Claude Code names a working folder under /tmp/claude-<uid>/: every character that is not a letter or digit becomes "-" / 작업 폴더 이름 짓기"""
+    import re
+    return re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(path))
+
+
+def walk_facts(d, cap=50000):
+    """(newest mtime, holds a git checkout) of a folder, skipping node_modules; (None, True) when the walk hits the cap (unknown = keep) / 가장 최근 변경과 git 체크아웃이 있는지"""
+    t, n, git_in = os.lstat(d).st_mtime, 0, False
+    for root, dirs, files in os.walk(d):
+        if ".git" in dirs or ".git" in files:
+            git_in = True
+        dirs[:] = [x for x in dirs if x not in ("node_modules", ".git")]
+        for f in files + dirs:
+            try:
+                t = max(t, os.lstat(os.path.join(root, f)).st_mtime)
+            except OSError:
+                pass
+            n += 1
+            if n > cap:
+                return None, True
+    return t, git_in
 
 
 def scratch_plan(main, conf, busy):
-    """Scratch of THIS project's sessions (folders under it or its worktrees): a session no pane holds and idle an hour = whole folder; a live session's top-level
-    subfolder idle >= scratch_hours = that subfolder. Nothing running in it, ever. / 이 프로젝트 세션의 임시 폴더"""
+    """Off by default (knob scratch). Scratch of THIS project's sessions, matched by the exact folder name of its main checkout or one of its worktrees: a session no pane holds and
+    idle an hour = whole folder; a live session's top-level subfolder idle >= scratch_hours = that subfolder. Never one that holds a git checkout or is too big to judge,
+    and nothing running in it / 꺼져 있는 것이 기본. 이 프로젝트 세션의 임시 폴더"""
+    if not conf.get("scratch"):
+        return []
     live = live_sessions()
     if live is None or busy is None:
         return []
-    mine = [encode_cwd(main)] + [encode_cwd(os.path.join(r, project_name(main))) for r in ROOTS]
+    mine = {encode_cwd(main)} | {encode_cwd(w) for w, _, _ in worktrees_of(main)}
     rows = []
 
-    def row(d, why, gb):
-        return {"path": d, "branch": "", "role": "", "rule": "scratch", "action": "scratch", "why": why, "gb": round(gb, 2)}
+    def row(d, why):
+        t, git_in = walk_facts(d)
+        if t is None or git_in:
+            return None
+        return t, {"path": d, "branch": "", "role": "", "rule": "scratch", "action": "scratch", "why": why, "gb": round(size_gb(d), 2)}
 
     for proj, sid, d in scratch_dirs():
-        if not any(proj == m or proj.startswith(m + "-") for m in mine):
+        if proj not in mine:
             continue
         if sid not in live:
             ti = transcript_idle(sid)
-            if (ti is None or ti >= 3600) and time.time() - newest(d) >= 3600 and not inside(d, busy):
-                rows.append(row(d, "session is gone (pane closed, diet or clear) and nothing runs in it", size_gb(d)))
+            r = row(d, "session is gone (pane closed, diet or clear) and nothing runs in it") if (ti is None or ti >= 3600) and not inside(d, busy) else None
+            if r and time.time() - r[0] >= 3600:
+                rows.append(r[1])
             continue
         for n in sorted(os.listdir(d)):
             sub = os.path.join(d, n)
-            if os.path.isdir(sub) and not os.path.islink(sub) and time.time() - newest(sub) >= conf["scratch_hours"] * 3600 and not inside(sub, busy):
-                rows.append(row(sub, f"live session's folder idle >= {conf['scratch_hours']} h, nothing runs in it", size_gb(sub)))
+            if os.path.isdir(sub) and not os.path.islink(sub) and not inside(sub, busy):
+                r = row(sub, f"live session's folder idle >= {conf['scratch_hours']} h, nothing runs in it")
+                if r and time.time() - r[0] >= conf["scratch_hours"] * 3600:
+                    rows.append(r[1])
     return rows
 
 
 def tidy_run(main, conf, dry=True):
     """The one path for `tidy --dry-run` and the real run: plan, then (not dry) remove each `remove` row after one more safety look / 한 길"""
-    rows = tidy_plan(main, conf, busy_paths()) + scratch_plan(main, conf, busy_paths())
+    rows = tidy_plan(main, conf, busy_paths()) + scratch_plan(main, conf, busy_paths())      # scratch only when the knob is on
     if dry:
         return rows
     expire_saved(main, conf)
@@ -1462,7 +1560,7 @@ def tidy_run(main, conf, dry=True):
                 notify_owner(main, row, f"hivemux dropped the build folders ({', '.join(row['trim'])}, {row['gb']:.1f} GB) of your idle worktree {row['path']}; source, changes and commits are untouched: reinstall/rebuild when you come back")
             continue
         if row["action"] == "scratch":
-            if inside(row["path"], busy_paths() or {"/": 1}):           # started something since the plan / 계획 뒤에 시작함
+            if inside(row["path"], busy_paths()):           # started something since the plan / 계획 뒤에 시작함
                 row.update(action="keep", why="changed while tidying: something is running in it")
                 continue
             shutil.rmtree(row["path"], ignore_errors=True)
@@ -1478,6 +1576,10 @@ def tidy_run(main, conf, dry=True):
             st = state(row["path"], busy_paths(), sized=False)
             if [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]:
                 row.update(action="keep", why="changed while tidying: " + "; ".join(st["why"]))
+                continue
+            nr = nonregenerable(row["path"])
+            if nr or nr is None:
+                row.update(action="keep", why="changed while tidying: ignored files not regenerable")
                 continue
             name = os.path.basename(os.path.realpath(row["path"]))
             ref, c = save_changes(row["path"], name)
@@ -1498,6 +1600,10 @@ def tidy_run(main, conf, dry=True):
         st = state(row["path"], busy_paths(), sized=False)          # looked at again right before: it may have started something / 지우기 직전에 다시
         if not st["safe"]:
             row.update(action="keep", why="changed while tidying: " + "; ".join(st["why"]))
+            continue
+        nr = nonregenerable(row["path"])
+        if nr or nr is None:
+            row.update(action="keep", why="changed while tidying: ignored files not regenerable")
             continue
         ok, what = remove(row["path"])
         if not ok:
@@ -1543,7 +1649,14 @@ def tidy_state_write(main, st):
 
 
 def big_outside(limit=4):
-    """The biggest folders hivemux does not own that usually hold the disk (sizes only, nothing is deleted) / hivemux 것이 아닌 큰 폴더 (지우지 않는다)"""
+    """The biggest folders hivemux does not own that usually hold the disk (sizes only, nothing is deleted); measured once per 6 h for the whole Mac, cached in DATA / 6시간에 한 번만"""
+    cache = os.path.join(DATA, "disk-outside.json")
+    try:
+        c = json.load(open(cache))
+        if time.time() - c["at"] < 6 * 3600:
+            return [tuple(x) for x in c["rows"]][:limit]
+    except (OSError, ValueError, KeyError):
+        pass
     out = []
     for rel in ("Library/Developer", "Library/Caches", ".cache", ".npm", ".cargo", "Downloads"):
         p = os.path.join(HOME, rel)
@@ -1553,7 +1666,13 @@ def big_outside(limit=4):
                 out.append((int(r.stdout.split()[0]) / 1048576, "~/" + rel))
             except (AttributeError, ValueError, IndexError):
                 pass
-    return sorted(out, reverse=True)[:limit]
+    out = sorted(out, reverse=True)[:limit]
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        json.dump({"at": time.time(), "rows": out}, open(cache, "w"))
+    except OSError:
+        pass
+    return out
 
 
 def tell_lead(main, text):
@@ -1582,9 +1701,13 @@ def low_disk(main, conf, free, st):
     st["low"] = True
 
 
+TIDY_BUDGET = 60        # seconds a tick may spend before the rest waits for the next one / 한 번에 쓸 수 있는 초
+LOW_EVERY = 3600        # while the disk stays low a project is tidied at most this often / 디스크가 모자라도 프로젝트마다 이만큼 간격
+
+
 def tidy_auto(now=None):
-    """What the five-minute save runs: per known project, tidy when the default branch moved since the last run, every merged_hours, or at once when free disk is
-    below free_pct; a project with enabled = false is skipped. A second run at the same time is refused / 5분마다: 프로젝트마다 필요할 때만"""
+    """What the five-minute save starts (detached, its own lock): per known project, tidy when the default branch moved since the last run, every merged_hours, or when free disk is
+    below free_pct (then at most hourly); the most overdue first, within TIDY_BUDGET seconds per tick. enabled = false is skipped. A failed run is not recorded as done"""
     import fcntl
     os.makedirs(DATA, exist_ok=True)
     lock = open(os.path.join(DATA, "tidy-auto.lock"), "w")
@@ -1592,33 +1715,45 @@ def tidy_auto(now=None):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return []
-    now, ran = now or time.time(), []
-    for main in known_repos():
-        conf = tidy_conf(main)
-        if not conf["enabled"]:
-            continue
-        st, free = tidy_state(main), free_pct(main)
-        refs = default_refs(main)
-        tip = git(main, "rev-parse", refs[0] + "^{commit}")[1] if refs else ""
-        low = free < conf["free_pct"]
-        if st.get("low") and free > conf["free_pct"]:
-            st["low"] = False
-            try:
-                os.remove(os.path.join(main, ".hivemux", "disk-low.md"))
-            except OSError:
-                pass
-        if not (low or not st or tip != st.get("tip") or now - st.get("at", 0) >= conf["merged_hours"] * 3600):
-            tidy_state_write(main, st)
-            continue
+    now, ran, t0 = now or time.time(), [], time.time()
+    try:
+        mains = sorted(known_repos(), key=lambda m: tidy_state(m).get("at", 0))
+    except Exception as e:
+        log(DATA, f"tidy auto: could not list projects {e!r}")
+        return []
+    for main in mains:
+        if time.time() - t0 > TIDY_BUDGET:
+            break
         try:
+            conf = tidy_conf(main)
+            if not conf["enabled"]:
+                continue
+            st, free = tidy_state(main), free_pct(main)
+            refs = default_refs(main)
+            tip = git(main, "rev-parse", refs[0] + "^{commit}")[1] if refs else ""
+            low = free < conf["free_pct"]
+            if st.get("low") and free > conf["free_pct"] + 5:         # a margin: tidying itself frees space / 여유를 둔다
+                st["low"] = False
+                try:
+                    os.remove(os.path.join(main, ".hivemux", "disk-low.md"))
+                except OSError:
+                    pass
+            due = not st or tip != st.get("tip") or now - st.get("at", 0) >= conf["merged_hours"] * 3600
+            if low and now - st.get("at", 0) >= LOW_EVERY:
+                due = True
+            elif low and not due:
+                continue
+            if not due:
+                tidy_state_write(main, st)
+                continue
             tidy_run(main, conf, dry=False)
+            if low:
+                low_disk(main, conf, free, st)
+            st.update(tip=tip, at=now)
+            tidy_state_write(main, st)
+            ran.append(main)
         except Exception as e:
             log(main, f"tidy failed\t{e!r}")
-        if low:
-            low_disk(main, conf, free, st)
-        st.update(tip=tip, at=now)
-        tidy_state_write(main, st)
-        ran.append(main)
     return ran
 
 
