@@ -130,9 +130,12 @@ def open_watch_fails(team_dir, skip=()):
 
 def watch_added(team_dir, name, replaces="", new=False):
     """Call after a watch is added: records how it was added and returns the lines to print (it still went through).
-    --replaces <old> or the same name = linked; --new = new; else the open fails shown are recorded as shown-not-linked / 추가한 방식을 적고 안내 줄을 돌려준다"""
-    shown = [] if replaces or new else open_watch_fails(team_dir, skip=(name,))
-    mode = "linked" if replaces else "new" if new else "shown-not-linked" if shown else "none"
+    --replaces <old>, or a re-add of the same name that still carries an open fail = linked; --new = new; else the open fails shown are recorded as shown-not-linked / 추가한 방식을 적고 안내 줄을 돌려준다
+    A re-add keeps fail_since but resets last, so a same-name not-yet alone is no longer visible here."""
+    opened = open_watch_fails(team_dir)
+    same = any(n == name for n, _, _ in opened)
+    shown = [] if replaces or new or same else [o for o in opened if o[0] != name]
+    mode = "linked" if replaces or same else "new" if new else "shown-not-linked" if shown else "none"
     _append_at(os.path.join(team_dir, "watch-adds.log"), [int(time.time()), name, mode, replaces, ",".join(n for n, _, _ in shown)])
     if not shown:
         return []

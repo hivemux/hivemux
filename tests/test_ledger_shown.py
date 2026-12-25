@@ -49,7 +49,20 @@ class WatchShownTest(unittest.TestCase):
         self.watch(d, "same", "fail")
         self.watch(d, "gone", "replaced")
         self.assertEqual(hl.watch_added(d, "same"), [])
+        self.assertEqual(self.log(d)[-1][2], "linked")
+
+    def test_replaced_ones_are_not_shown(self):
+        d = self.team("a")
+        self.watch(d, "gone", "replaced")
+        self.assertEqual(hl.watch_added(d, "n"), [])
         self.assertEqual(self.log(d)[-1][2], "none")
+
+    def test_same_name_readd_hides_other_fails_too(self):
+        d = self.team("a")
+        self.watch(d, "same", "fail")
+        self.watch(d, "other", "fail")
+        self.assertEqual(hl.watch_added(d, "same"), [])
+        self.assertEqual(self.log(d)[-1][1:], ["same", "linked", "", ""])
 
     def test_two_teams(self):
         a, b = self.team("a"), self.team("b")
