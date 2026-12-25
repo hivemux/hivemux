@@ -1387,12 +1387,15 @@ def take_nav():
 REPORTS = {}     # (project, date) -> (when, body): past days' reports / 지난 날의 리포트
 
 
+TEAM_CALL_LOCK = threading.RLock()    # redirect_stdout/stderr are process-wide: one call at a time / 한 번에 하나만
+
+
 def team_call(fn, *a):
     """Call bin/hivemux-team; (ok, result or what it printed) / bin/hivemux-team 호출. (성공, 결과 또는 찍은 글)"""
     import contextlib, io
     out, err = io.StringIO(), io.StringIO()
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with TEAM_CALL_LOCK, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             r = fn(*a)
         return True, r if r is not None else out.getvalue().strip()
     except SystemExit:

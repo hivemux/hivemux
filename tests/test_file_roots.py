@@ -1,7 +1,7 @@
 """A link in a question may point outside the project folder only into a folder the team lists as [files] roots (read-only):
 refused at ask time and at read time otherwise, and the page shows the server's reason."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import contextlib, importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
+import contextlib, time, importlib.machinery, importlib.util, io, os, shutil, sys, tempfile, unittest
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(R, "bin")
 sys.path.insert(0, BIN)
@@ -89,6 +89,24 @@ class FileRoots(unittest.TestCase):
         seam = open(os.path.join(BIN, "hivemux_remote_seam.py"), encoding="utf-8").read()
         self.assertNotIn("project_file", seam)
         self.assertNotIn("roots", seam)
+
+
+class TeamCallParallel(unittest.TestCase):
+    def test_parallel_calls_each_keep_their_own_die_text(self):
+        import threading
+        lo = importlib.machinery.SourceFileLoader("hmoffice_tc", os.path.join(BIN, "hivemux-office"))
+        O = importlib.util.module_from_spec(importlib.util.spec_from_loader("hmoffice_tc", lo)); lo.exec_module(O)
+        def fn(i):
+            time.sleep(0.02)          # all threads are inside before any prints
+            print("reason %d" % i, file=sys.stderr)
+            sys.exit(1)
+        got = {}
+        def run(i):
+            got[i] = O.team_call(fn, i)
+        ts = [threading.Thread(target=run, args=(i,)) for i in range(30)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(got, {i: (False, "reason %d" % i) for i in range(30)})
 
 
 if __name__ == "__main__":
