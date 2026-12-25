@@ -1622,8 +1622,8 @@ function qPreview(path) {
   // in the app shell nothing loads by URL (CSP): the bytes come by hmNet and are shown from memory (data: / srcdoc)
   // 앱 셸에서는 URL 로 불러오지 않는다 (CSP): 바이트를 hmNet 으로 받아 메모리에서 보인다
   const isFrame = ['html', 'htm', 'pdf'].includes(ext), isImg = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext);
-  const body = isFrame ? (HM_SHELL ? `<div class="txt" id="qprevfr"></div>` : `<iframe sandbox="allow-scripts" src="${esc(url)}" title="${esc(name)}"></iframe>`)
-    : isImg ? (HM_SHELL ? `<div class="img" id="qprevimg"></div>` : `<div class="img"><img src="${esc(url)}" alt="${esc(name)}"></div>`)
+  const body = isFrame ? (HM_SHELL ? `<div class="txt" id="qprevfr"></div>` : `<iframe sandbox="allow-scripts" title="${esc(name)}"></iframe>`)
+    : isImg ? (HM_SHELL ? `<div class="img" id="qprevimg"></div>` : `<div class="img"><img alt="${esc(name)}"></div>`)
     : '<div class="txt md" id="qprevtxt"></div>';
   box.hidden = false;
   box.innerHTML = `<div class="qp" role="dialog" aria-label="${esc(name)}"><div class="qpg" role="separator" aria-orientation="vertical" aria-label="${tr('너비 조절', 'Resize')}" title="${tr('끌어서 너비 조절 · 두 번 누르면 넓게', 'Drag to resize · double-click for wide')}"></div><div class="qph"><b>${esc(name)}</b><span class="muted small">${esc(path)}</span>
@@ -1642,11 +1642,11 @@ function qPreview(path) {
     }).catch(fail);
     return;
   }
-  // a frame or an image loads by its own URL and cannot show why it failed: ask once first, and show the reason instead of a blank frame
+  // a frame or an image loads by its own URL and cannot show why it failed: ask first, load it only when that is ok, else show the reason
   // 틀이나 그림은 자기 주소로 불러와 실패 이유를 못 보인다: 먼저 한 번 물어 비어 있는 대신 이유를 보인다
   const why = t => r => r.text().then(x => { if (t) t.textContent = x || tr('파일을 읽지 못했습니다', 'Could not read the file'); });
   if (isFrame || isImg) {
-    hmNet('GET', url).then(r => { if (!r.ok) { const d = document.createElement('div'); d.className = 'txt'; (box.querySelector('iframe') || box.querySelector('.img')).replaceWith(d); return why(d)(r); } }).catch(() => {});
+    hmNet('GET', url).then(r => { if (r.ok) { const e = box.querySelector('iframe') || box.querySelector('img'); if (e) e.src = url; return; } { const d = document.createElement('div'); d.className = 'txt'; (box.querySelector('iframe') || box.querySelector('.img')).replaceWith(d); return why(d)(r); } }).catch(() => {});
     return;
   }
   const t = $('#qprevtxt');

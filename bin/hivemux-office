@@ -1387,16 +1387,43 @@ def take_nav():
 REPORTS = {}     # (project, date) -> (when, body): past days' reports / 지난 날의 리포트
 
 
-TEAM_CALL_LOCK = threading.RLock()    # redirect_stdout/stderr are process-wide: one call at a time / 한 번에 하나만
+class _TLStream:
+    """A stdout/stderr that writes to the calling thread's buffer while a team_call runs there, else to the real stream
+    team_call 이 도는 스레드에서는 그 스레드의 버퍼에, 아니면 원래 스트림에 쓴다"""
+    def __init__(self, real):
+        self.real, self.local = real, threading.local()
+
+    def write(self, s):
+        return (getattr(self.local, "buf", None) or self.real).write(s)
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+_TL_LOCK = threading.Lock()
+
+
+def _tl(name):
+    """Put a _TLStream over sys.<name> once (again if something replaced it) / sys.<name> 위에 한 번 씌운다"""
+    with _TL_LOCK:
+        cur = getattr(sys, name)
+        if not isinstance(cur, _TLStream):
+            cur = _TLStream(cur)
+            setattr(sys, name, cur)
+        return cur
 
 
 def team_call(fn, *a):
     """Call bin/hivemux-team; (ok, result or what it printed) / bin/hivemux-team 호출. (성공, 결과 또는 찍은 글)"""
-    import contextlib, io
+    import io
     out, err = io.StringIO(), io.StringIO()
     try:
-        with TEAM_CALL_LOCK, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        so, se = _tl("stdout"), _tl("stderr")
+        so.local.buf, se.local.buf = out, err
+        try:
             r = fn(*a)
+        finally:
+            so.local.buf = se.local.buf = None
         return True, r if r is not None else out.getvalue().strip()
     except SystemExit:
         return False, (err.getvalue() or out.getvalue()).strip()
