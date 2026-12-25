@@ -17,6 +17,7 @@
                                     ones of sessions that have been idle N days (default 3) and have nothing running in them
   hivemux worktree tidy [--dry-run] [--json] [folder]   by mechanism, per project ([tidy] in its team.toml, off until enabled): a clean worktree whose HEAD is in the default branch goes after merged_hours;
                                     --dry-run lists what would go and why, by the same code
+  hivemux worktree restore <name> [folder]   bring back a worktree tidy saved (its uncommitted changes were kept in a ref for saved_days)
   hivemux worktree noindex [folder] move idle worktrees of the old place (~/.local/share/hivemux/worktrees) into the Spotlight-free one (git worktree move,
                                     a link left at the old path), and each project's .hivemux/work to work.noindex (link left)
 The place: $HIVEMUX_WORKTREES, else ~/.local/share/hivemux/worktrees.noindex/<project>/<name> (a .noindex name keeps Spotlight out; older ones stay in worktrees/).
@@ -360,12 +361,12 @@ def state(d, busy=None, sized=True):
             "why": why, "safe": not why}
 
 
-def remove(d):
-    """Remove the checkout, then its branch if that is merged / 체크아웃을 지우고, 합쳐졌으면 브랜치도"""
+def remove(d, force=False):
+    """Remove the checkout, then its branch if that is merged; force only for a tree whose changes are saved in a ref / 체크아웃을 지우고, 합쳐졌으면 브랜치도"""
     _, common = git(d, "rev-parse", "--path-format=absolute", "--git-common-dir")
     main = os.path.dirname(common) if common.endswith(".git") else common
     _, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
-    r = subprocess.run(["git", "-C", main, "worktree", "remove", d], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", main, "worktree", "remove"] + (["--force"] if force else []) + [d], capture_output=True, text=True)
     if r.returncode and os.path.isdir(d) and os.path.isfile(os.path.join(d, ".git")):
         return False, (r.stderr.strip() or "git worktree remove failed")[:200]
     if os.path.isdir(d):
@@ -1155,6 +1156,100 @@ def trim_candidates(d):
     return out
 
 
+SAVED = "refs/hivemux/saved/"
+
+
+def save_changes(d, name):
+    """Every change of the checkout, untracked (not ignored) files too, as one commit on top of HEAD under refs/hivemux/saved/<name>; verified before the caller removes anything.
+    Returns (ref, commit) or ("", why) / 변경 전부 (추적 안 된 것도, 무시된 것은 빼고) 를 HEAD 위의 커밋 하나로 ref 에 저장하고 검증한다"""
+    import tempfile
+    _, head = git(d, "rev-parse", "HEAD")
+    _, gd = git(d, "rev-parse", "--absolute-git-dir")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index"), "GIT_AUTHOR_NAME": "hivemux", "GIT_AUTHOR_EMAIL": "hivemux@localhost",
+               "GIT_COMMITTER_NAME": "hivemux", "GIT_COMMITTER_EMAIL": "hivemux@localhost"}
+
+        def g(*a):
+            r = subprocess.run(["git", "-C", d, *a], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout.strip()
+        if g("read-tree", "HEAD")[0] or g("add", "-A")[0]:
+            return "", "could not stage the changes"
+        rc, tree = g("write-tree")
+        if rc or not tree:
+            return "", "could not write the changes"
+        # what is saved must be what git sees now: the same tree again, and nothing new or changed meanwhile / 저장한 것 = 지금 git 이 보는 것
+        g("add", "-A")
+        if g("write-tree")[1] != tree:
+            return "", "the tree changed while saving"
+        ref = SAVED + name
+        n = 1
+        while git(d, "rev-parse", "--verify", "-q", ref)[0] == 0:
+            n += 1
+            ref = SAVED + f"{name}-{n}"
+        msg = f"hivemux saved {name}\n\npath {d}\nbranch {git(d, 'rev-parse', '--abbrev-ref', 'HEAD')[1]}\nhead {head}\n"
+        rc, c = g("commit-tree", tree, "-p", head, "-m", msg)
+        if rc or not c or git(d, "update-ref", ref, c)[0]:
+            return "", "could not write the saved commit"
+        if git(d, "cat-file", "-e", c + "^{commit}")[0] or git(d, "rev-parse", ref)[1] != c:
+            return "", "the saved commit is not readable"
+        return ref, c
+
+
+def saved_refs(main):
+    """[(ref, commit, epoch)] of the changes tidy saved in this repository / 저장된 변경"""
+    rc, out = git(main, "for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", SAVED)
+    return [(f[0], f[1], int(f[2])) for f in (l.split() for l in out.splitlines()) if len(f) == 3] if rc == 0 else []
+
+
+def expire_saved(main, conf):
+    gone = []
+    for ref, c, at in saved_refs(main):
+        if time.time() - at > conf["saved_days"] * 86400:
+            git(main, "update-ref", "-d", ref)
+            gone.append(ref)
+            log(main, f"tidy saved-expired\t{ref}")
+    return gone
+
+
+def cmd_restore(args):
+    folder = ""
+    names = [a for a in args if not a.startswith("-")]
+    if not names:
+        print(tr("hivemux worktree restore <이름> [폴더]", "hivemux worktree restore <name> [folder]"))
+        return 2
+    if len(names) > 1:
+        folder = names[1]
+    main = main_repo(project_folder(folder))
+    refs = {ref[len(SAVED):]: (c, at) for ref, c, at in saved_refs(main)} if main else {}
+    if names[0] not in refs:
+        print(tr("그런 저장본이 없습니다. 있는 것: ", "No such saved worktree. There is: ") + (", ".join(sorted(refs)) or tr("없음", "none")))
+        return 1
+    c = refs[names[0]][0]
+    _, body = git(main, "log", "-1", "--format=%B", c)
+    meta = dict(l.split(" ", 1) for l in body.splitlines() if l.startswith(("branch ", "head ")))
+    head, br = meta.get("head", ""), meta.get("branch", "")
+    dest = os.path.join(ROOT, project_name(main), names[0])
+    if os.path.exists(dest):
+        print(tr(f"이미 있습니다: {dest}", f"Already there: {dest}"))
+        return 1
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tip = git(main, "rev-parse", "--verify", "-q", "refs/heads/" + br)[1] if br and br != "HEAD" else ""
+    busy_branch = br and br != "HEAD" and any(b == br for _, b, _ in worktrees_of(main))
+    use_branch = bool(tip) and tip == head and not busy_branch
+    rc = subprocess.run(["git", "-C", main, "worktree", "add", "-q"] + ([dest, br] if use_branch else ["--detach", dest, head]), capture_output=True, text=True)
+    if rc.returncode:
+        print(tr("만들지 못했습니다: ", "Could not create it: ") + rc.stderr.strip()[:200])
+        return 1
+    # the working tree becomes the saved one; the index goes back to HEAD, so status shows the same changes (new files untracked) / 작업 트리는 저장본, 인덱스는 HEAD
+    if git(dest, "read-tree", "-u", "--reset", c)[0] or git(dest, "reset", "-q")[0]:
+        print(tr("변경을 되살리지 못했습니다 (저장본은 그대로 있습니다)", "Could not put the changes back (the saved copy is still there)"))
+        return 1
+    git(main, "update-ref", "-d", SAVED + names[0])
+    log(main, f"tidy restored\t{dest}\t{names[0]}")
+    print(tr("되살렸습니다: ", "Restored: ") + dest)
+    return 0
+
+
 def tidy_plan(main, conf, busy, reg=None, keeps=None):
     """One row per worktree of THIS repository: {path, branch, role, rule, action: remove|keep, why, gb}. Only a removal is sized (du) / 이 저장소의 워크트리마다 한 줄"""
     reg = registry() if reg is None else reg
@@ -1173,7 +1268,11 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             row["why"] = "clean, pooled for the next worktree"
         else:
             st = state(path, busy, sized=False)
-            if not st["safe"]:
+            others = [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]
+            if not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
+                    and idle_hours(path, reg) >= conf["dirty_days"] * 24:
+                row.update(rule="dirty", action="save", why=f"merged into {refs[0]}, uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=round(size_gb(path), 2))
+            elif not st["safe"]:
                 row["why"] = "; ".join(st["why"])
             elif not refs or not merged_into(path, refs):
                 row["why"] = "not merged"
@@ -1206,6 +1305,7 @@ def tidy_run(main, conf, dry=True):
     rows = tidy_plan(main, conf, busy_paths())
     if dry:
         return rows
+    expire_saved(main, conf)
     for row in rows:
         if row["action"] == "trim":
             if inside(row["path"], busy_paths()):                      # started something since the plan / 계획 뒤에 무언가 시작함
@@ -1217,6 +1317,25 @@ def tidy_run(main, conf, dry=True):
             log(main, f"tidy idle\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{','.join(row['trim'])}")
             if conf["notify"]:
                 notify_owner(main, row, f"hivemux dropped the build folders ({', '.join(row['trim'])}, {row['gb']:.1f} GB) of your idle worktree {row['path']}; source, changes and commits are untouched: reinstall/rebuild when you come back")
+            continue
+        if row["action"] == "save":
+            st = state(row["path"], busy_paths(), sized=False)
+            if [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]:
+                row.update(action="keep", why="changed while tidying: " + "; ".join(st["why"]))
+                continue
+            name = os.path.basename(os.path.realpath(row["path"]))
+            ref, c = save_changes(row["path"], name)
+            if not ref:
+                row.update(action="keep", why="not saved, so not removed: " + c)
+                continue
+            ok, what = remove(row["path"], force=True)
+            if not ok:
+                row.update(action="keep", why="saved but could not remove: " + what)
+                continue
+            row.update(action="saved", ref=ref)
+            log(main, f"tidy dirty\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{ref}")
+            if conf["notify"]:
+                notify_owner(main, row, f"hivemux tidied your idle worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): its uncommitted changes are saved for {conf['saved_days']} days; bring it back with `hivemux worktree restore {ref[len(SAVED):]}`")
             continue
         if row["action"] != "remove":
             continue
@@ -1249,8 +1368,8 @@ def cmd_tidy(args, js):
         return 0
     for r in rows:
         print(f"{r['gb']:5.1f}G {r['action']:8} {r['rule'] or '-':7} {r['branch']:28} {r['path']}  — {r['why']}")
-    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim')):.1f} GB" if dry else
-          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed')):.1f} GB")
+    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim', 'save')):.1f} GB" if dry else
+          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed', 'saved')):.1f} GB")
     return 0
 
 
@@ -1270,6 +1389,8 @@ def main(argv):
         return 0 if all(noindex_work(os.path.realpath(a)) is not None for a in args) else 1
     if cmd == "scratch":
         return cmd_scratch(args, js)
+    if cmd == "restore":
+        return cmd_restore(args)
     if cmd == "tidy":
         return cmd_tidy(args, js)
     if cmd == "status":

@@ -179,6 +179,68 @@ class Tidy(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(pa, "node_modules")))
         self.assertTrue(os.path.isdir(os.path.join(pb, "node_modules")))
 
+    def dirty(self, main, name, old=True):
+        """a merged worktree with a changed tracked file, a deleted one and a new untracked one"""
+        p = self.add(main, name)
+        open(os.path.join(p, "f"), "w").write("changed\n")
+        open(os.path.join(p, "g-" + name), "w").write("will go\n")
+        sh("git", "-C", p, "add", "g-" + name)
+        sh("git", "-C", p, "commit", "-qm", "g", date="2020-01-01T00:00:00")
+        sh("git", "-C", main, "merge", "-q", "--no-edit", name, date="2020-01-01T00:00:00")
+        os.remove(os.path.join(p, "g-" + name))
+        open(os.path.join(p, "untracked.txt"), "w").write("new\n")
+        if old:
+            self.old(p, days=10)
+        return p
+
+    def test_merged_dirty_idle_is_saved_removed_and_restored_the_same(self):
+        p = self.dirty(self.a, "dirty1")
+        self.reg[p] = {"pane": "%1", "role": "dev", "at": int(time.time()) - 86400 * 10}
+        want = sh("git", "-C", p, "status", "--porcelain")
+        rows = self.plan(self.a, dry=True)
+        self.assertEqual(rows[p]["action"], "save")
+        self.assertTrue(os.path.isdir(p))
+        rows = self.plan(self.a, dry=False)
+        self.assertEqual(rows[p]["action"], "saved")
+        self.assertFalse(os.path.exists(p))
+        self.assertIn("worktree restore dirty1", self.fyi[-1][2])
+        self.assertEqual([x[0] for x in wt.saved_refs(self.a)], [wt.SAVED + "dirty1"])
+        wt.ROOT = os.path.join(self.t, "place")
+        self.assertEqual(wt.cmd_restore(["dirty1", self.a]), 0)
+        back = os.path.join(wt.ROOT, wt.project_name(self.a), "dirty1")
+        self.assertEqual(sh("git", "-C", back, "status", "--porcelain"), want)
+        self.assertEqual(open(os.path.join(back, "f")).read(), "changed\n")
+        self.assertEqual(open(os.path.join(back, "untracked.txt")).read(), "new\n")
+        self.assertFalse(os.path.exists(os.path.join(back, "g-dirty1")))
+        self.assertEqual(wt.saved_refs(self.a), [])
+        self.assertEqual(wt.cmd_restore(["dirty1", self.a]), 1)
+
+    def test_dirty_that_was_touched_lately_or_runs_or_is_not_merged_stays(self):
+        recent = self.dirty(self.a, "recent", old=False)
+        run = self.dirty(self.a, "run")
+        self.busy = {run: ["node"]}
+        un = self.add(self.a, "un", commit=True)
+        open(os.path.join(un, "f"), "w").write("edit\n")
+        self.old(un, days=10)
+        rows = self.plan(self.a, dry=False)
+        for p in (recent, run, un):
+            self.assertEqual(rows[p]["action"] in ("keep", "trim"), True, p)
+            self.assertTrue(os.path.isdir(p), p)
+        self.assertEqual(wt.saved_refs(self.a), [])
+
+    def test_saved_ones_expire_and_a_never_touches_b(self):
+        pa, pb = self.dirty(self.a, "d1"), self.dirty(self.b, "d1")
+        self.plan(self.a, dry=False)
+        self.assertTrue(os.path.isdir(pb))
+        self.assertEqual(wt.saved_refs(self.b), [])
+        self.assertEqual(len(wt.saved_refs(self.a)), 1)
+        ref = wt.saved_refs(self.a)[0][0]
+        c = dict(wt.tidy_conf(self.a), saved_days=0.0001) if False else wt.tidy_conf(self.a)
+        c["saved_days"] = 1
+        self.assertEqual(wt.expire_saved(self.a, c), [])                     # still within its days
+        sh("git", "-C", self.a, "update-ref", ref, sh("git", "-C", self.a, "commit-tree", sh("git", "-C", self.a, "rev-parse", "HEAD^{tree}"), "-m", "old", date="2020-01-01T00:00:00"))
+        self.assertEqual(wt.expire_saved(self.a, c), [ref])
+
 
 if __name__ == "__main__":
     unittest.main()
