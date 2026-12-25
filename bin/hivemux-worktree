@@ -1198,7 +1198,7 @@ def cmd_noindex(args):
 
 
 # ---- tidy: worktrees go by mechanism (merged, idle, saved), per project / 워크트리 정리: 사람의 지시가 아니라 장치로, 프로젝트마다 ----
-TIDY_DEFAULT = {"enabled": True, "scratch": True, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
+TIDY_DEFAULT = {"enabled": True, "scratch": True, "merged_hours": 6, "idle_days": 3, "pool_idle_days": 1, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
 
 
 def tidy_conf(main):
@@ -1553,7 +1553,8 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 and os.path.realpath(path) != os.path.realpath(main):
             nm = os.path.join(path, "node_modules")
             if os.path.isdir(nm) and not os.path.islink(nm) and lock_of(path)[1] and not inside(path, busy) and git(path, "check-ignore", "-q", "node_modules/")[0] == 0 \
-                    and not git(path, "ls-files", "--", "node_modules")[1] and not is_workspace(path) and not has_outward_links(nm):
+                    and not git(path, "ls-files", "--", "node_modules")[1] and not is_workspace(path) and not has_outward_links(nm) \
+                    and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["pool_idle_days"]:      # idle gate like trim's but shorter (trim would drop node_modules at idle_days anyway): a tree in use is not moved / 쓰는 중인 것은 옮기지 않는다
                 row.update(rule="pool", action="pool", gb=plan_size(nm), why="one install per lockfile: node_modules becomes a link to the project's shared install" + (f" ({row['why']})" if row["why"] else ""))
     return rows
 
@@ -1637,15 +1638,19 @@ def scratch_plan(main, conf, busy):
             if not cwd or os.path.realpath(main_repo(cwd)) != os.path.realpath(main):
                 continue
             r = row(d, "session is gone (pane closed, diet or clear) and nothing runs in it")
-            if r and time.time() - r[0] >= 3600:
-                r[1]["sid"] = sid
+            if r and time.time() - r[0] >= 3600 and r[0] <= time.time() - ti:      # written after its conversation's last write = something unknown still uses it / 대화 기록보다 늦게 쓰였으면 누군가 쓰는 중
+                r[1]["sid"], r[1]["seen"] = sid, r[0]
                 rows.append(r[1])
+            continue
+        cwd = session_cwd(sid)                                          # a live session is judged by where it ran too / 살아 있는 세션도 돈 곳으로
+        if not cwd or os.path.realpath(main_repo(cwd)) != os.path.realpath(main):
             continue
         for n in sorted(os.listdir(d)):
             sub = os.path.join(d, n)
             if os.path.isdir(sub) and not os.path.islink(sub) and not inside(sub, busy):
                 r = row(sub, f"live session's folder idle >= {conf['scratch_hours']} h, nothing runs in it")
                 if r and time.time() - r[0] >= conf["scratch_hours"] * 3600:
+                    r[1]["seen"] = r[0]
                     rows.append(r[1])
     return rows
 
@@ -1692,7 +1697,11 @@ def tidy_run(main, conf, dry=True):
             if row.get("sid") and (lv is None or row["sid"] in lv or (transcript_idle(row["sid"]) or 0) < 3600):
                 row.update(action="keep", why="changed while tidying: the session is live or was just used")      # idle is read again right before the removal / 지우기 직전에 한 번 더
                 continue
-            if walk_facts(row["path"])[1]:                  # a checkout appeared since the plan (or too big to judge) / 계획 뒤에 체크아웃이 생겼다
+            t_now, git_now = walk_facts(row["path"])
+            if t_now is None or t_now > row.get("seen", 0) + 1:      # written since the plan (any scratch row) / 계획 뒤에 쓰였다
+                row.update(action="keep", why="changed while tidying: something wrote in it")
+                continue
+            if git_now:                  # a checkout appeared since the plan (or too big to judge) / 계획 뒤에 체크아웃이 생겼다
                 row.update(action="keep", why="changed while tidying: it holds a git checkout now")
                 continue
             shutil.rmtree(row["path"], ignore_errors=True)

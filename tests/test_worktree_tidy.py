@@ -285,9 +285,10 @@ class Tidy(unittest.TestCase):
         p = self.add(main, name)
         open(os.path.join(p, "package-lock.json"), "w").write(lock)
         sh("git", "-C", p, "add", "package-lock.json")
-        sh("git", "-C", p, "commit", "-qm", "lock " + name)
+        sh("git", "-C", p, "commit", "-qm", "lock " + name, date="2020-01-01T00:00:00")
         os.makedirs(os.path.join(p, "node_modules", "pkg"))
         open(os.path.join(p, "node_modules", "pkg", "i.js"), "w").write(name)
+        self.old(p, 2)                                                        # pooled only once idle >= pool_idle_days (1), before trim's 3
         return p
 
     def test_same_lockfile_shares_one_install_and_removing_one_keeps_the_other(self):
@@ -782,6 +783,52 @@ class Tidy(unittest.TestCase):
         self.transcript("nopane", self.a, days=3)
         self.plan(self.a, dry=False, scratch=True)
         self.assertFalse(os.path.isdir(d))
+
+    def test_r5_a_live_sessions_subfolder_is_judged_by_where_it_ran(self):
+        base = self.scratch_env(live=("live5",))
+        c = self.repo("a-auto")
+        os.makedirs(os.path.join(self.a, "auto"))
+        d = os.path.join(base, wt.encode_cwd(c), "live5")
+        sub = os.path.join(d, "sub")
+        os.makedirs(sub)
+        open(os.path.join(sub, "f"), "w").write("x")
+        for x in (os.path.join(sub, "f"), sub):
+            os.utime(x, (time.time() - 3 * 86400,) * 2)
+        self.transcript("live5", os.path.join(self.a, "auto"))                    # a live session of repo a
+        conf = dict(wt.tidy_conf(c), scratch=True)
+        self.assertEqual(wt.scratch_plan(c, conf, {}), [])
+        self.transcript("live5", c)
+        self.assertEqual([os.path.realpath(r["path"]) for r in wt.scratch_plan(c, conf, {})], [os.path.realpath(sub)])
+
+    def test_r6_a_folder_written_after_its_conversation_last_changed_is_kept(self):
+        base = self.scratch_env()
+        d = self.mk_scratch(base, self.a, "bgout", ["scratchpad/f"], days=3)
+        self.transcript("bgout", self.a, days=5)                                  # conversation quiet 5 d, folder written 3 d ago: used by something else
+        conf = dict(wt.tidy_conf(self.a), scratch=True)
+        self.assertEqual(wt.scratch_plan(self.a, conf, {}), [])
+        self.transcript("bgout", self.a, days=2)                                  # folder older than the conversation: gone
+        self.assertEqual([os.path.realpath(r["path"]) for r in wt.scratch_plan(self.a, conf, {})], [d])
+        orig = wt.scratch_plan
+        self.addCleanup(setattr, wt, "scratch_plan", orig)
+
+        def written_after_the_plan(*a, **k):
+            r = orig(*a, **k)
+            open(os.path.join(d, "scratchpad", "late"), "w").write("y")
+            return r
+        wt.scratch_plan = written_after_the_plan
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(d))                                         # written between plan and removal: stays
+
+    def test_r7_a_worktree_in_use_is_not_pooled(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        open(os.path.join(self.a, ".gitignore"), "w").write("node_modules/\n")
+        sh("git", "-C", self.a, "add", ".gitignore")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore")
+        w = self.lockwt(self.a, "w1")
+        self.assertEqual(self.plan(self.a, dry=True)[w]["action"], "pool")
+        open(os.path.join(w, "edit.txt"), "w").write("now")                       # worked on just now
+        self.assertNotEqual(self.plan(self.a, dry=True)[w]["action"], "pool")
 
     def test_r4_acting_and_the_scratch_walk_are_boxed_in_a_tick_and_the_rest_waits(self):
         base = self.scratch_env()
