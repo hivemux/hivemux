@@ -6133,7 +6133,10 @@ def queue_cmd(session, args):
         o, rest, i = {"check": []}, [], 1
         names = {"-m": "message", "--message": "message", "--check": "check", "--dir": "dir", "--role": "role", "--resends": "resends"}
         while i < len(args):
-            if args[i] in names and i + 1 < len(args):
+            if args[i] == "--new":
+                o["new"] = True
+                i += 1
+            elif args[i] in names and i + 1 < len(args):
                 if names[args[i]] == "check":
                     o["check"].append(args[i + 1])
                 else:
@@ -6144,7 +6147,7 @@ def queue_cmd(session, args):
                 i += 1
         msg = o.get("message")
         if len(rest) != 1 or not msg:
-            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>]")
+            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>] [--new]")
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
@@ -6152,10 +6155,12 @@ def queue_cmd(session, args):
         if not role:
             die(tr("역할 이름이 필요합니다 (--role)", "Name the role (--role)"))
         try:
-            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"], o.get("resends", ""))
+            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"], o.get("resends", ""), bool(o.get("new")))
         except ValueError as e:
             die(str(e))
         print(tr("줄에 넣었습니다: ", "Queued: ") + os.path.basename(stem))
+        for line in q.shown_hint(role, q.shown):
+            print(line)
     elif sub == "drop":
         o, rest, i = {}, [], 1
         while i < len(args):

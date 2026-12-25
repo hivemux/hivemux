@@ -180,6 +180,7 @@ class Queue:
         self.say = say or (lambda role, text: None)          # tell a role / 역할에게 알림
         self.deploy = deploy or (lambda *a, **k: None)       # record a stage / 단계 기록
         self.run_id = ""
+        self.shown = []                                      # open rejects shown by the last submit / 마지막 제출이 보여 준 열린 반려
         self.logf = log or (lambda s: print(s, flush=True))
         for d in ("rejected", "done", "results"):
             os.makedirs(os.path.join(self.q, d), exist_ok=True)
@@ -352,7 +353,35 @@ class Queue:
             raise ValueError(f"no rejected piece of {role} named {task}")
 
     # ── submit (a role) ──
-    def submit(self, role, task, work_dir, message, checks=(), resends=""):
+    def open_reject_titles(self):
+        """[(role, task, title)] of this queue's open rejects; title = the piece's first message line / 열린 반려와 제목"""
+        out = []
+        for role, task in self.open_rejects():
+            try:
+                with open(os.path.join(self.q, "rejected", f"{role}__{task}.msg")) as f:
+                    title = f.readline().strip()
+            except OSError:
+                title = ""
+            out.append((role, task, title))
+        return out
+
+    def shown_hint(self, role, shown):
+        """The lines a role is shown on submit when this team has open rejects; own pieces carry the exact --resends command / 제출 때 보여 줄 글"""
+        if not shown:
+            return []
+        lines = ["Open rejected pieces in this team (submit still went through):"]
+        lines += [f"  {r}/{t} — {title}" + (f"   → --resends {t}" if r == role else "") for r, t, title in shown]
+        lines.append("If this re-sends one of yours, submit with --resends <name>; if it is new work, with --new.")
+        return lines
+
+    def record_submit(self, role, task, mode, resends=(), shown=()):
+        """One line per submit in queue/submits.log: mode linked | new | shown-not-linked | none, so a replay tells shown-and-declined from never-shown"""
+        row = [int(time.time()), role, task, mode, ",".join(resends), ",".join(f"{r}/{t}" for r, t, _ in shown)]
+        with open(os.path.join(self.q, "submits.log"), "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in row) + "\n")
+
+    def submit(self, role, task, work_dir, message, checks=(), resends="", new=False):
         """Write the role's finished commits as a diff, then the msg (last: it marks the piece ready) / 역할이 끝낸 커밋을 diff 로"""
         if not re.fullmatch(r"[A-Za-z0-9._-]+", task) or not re.fullmatch(r"[A-Za-z0-9._-]+", role):
             raise ValueError("task and role: letters, digits, . _ -")
@@ -370,6 +399,8 @@ class Queue:
             if not heads:
                 raise ValueError(f"no rejected piece of {role} named {name}")      # loud: a wrong name closes nothing
             parents += [h for h in heads if h not in parents]
+        same = os.path.exists(os.path.join(self.q, "rejected", f"{role}__{task}.patch"))
+        shown = [] if parents or same or new else self.open_reject_titles()
         stem = os.path.join(self.q, f"{role}__{task}")
         open(stem + ".patch", "wb").write(d)
         text = message.strip() + "".join(f"\nCheck: {c}" for c in checks) + "\n"
@@ -377,6 +408,8 @@ class Queue:
         for name in parents:
             self.close_reject(role, name, "resent", task)
         self.close_reject(role, task, "resent", task)          # the same name again / 같은 이름으로 다시
+        self.shown = shown
+        self.record_submit(role, task, "linked" if parents or same else "new" if new else "shown-not-linked" if shown else "none", parents, shown)
         return stem
 
     def tip_base(self):
