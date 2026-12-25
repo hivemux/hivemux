@@ -1003,6 +1003,15 @@ def main(a):
             subprocess.run([sys.executable, os.path.join(HERE, "hivemux_native.py"), "check"], capture_output=True, timeout=300)
         except (OSError, subprocess.SubprocessError):
             pass
+        # disk tidy (bin/hivemux-worktree tidy --auto): it decides itself per project (default branch moved, merged_hours, free disk below the knob)
+        # 디스크 정리: 프로젝트마다 스스로 정한다 (기본 브랜치가 움직임, merged_hours, 빈 디스크가 기준 아래)
+        if not os.environ.get("HIVEMUX_REAP_FAKE"):
+            try:
+                out = subprocess.run([os.path.join(HERE, "hivemux-worktree"), "tidy", "--auto"], capture_output=True, text=True, timeout=900).stdout.strip()
+                if out and not out.endswith(" 0 project(s)") and not out.endswith("0개"):
+                    log(f"tidy auto: {out[-160:]}")
+            except (OSError, subprocess.SubprocessError) as e:
+                log(f"tidy auto failed: {e!r}")
         if due_worktrees():
             try:
                 os.makedirs(DATA, exist_ok=True)

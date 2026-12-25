@@ -1509,7 +1509,122 @@ def tidy_run(main, conf, dry=True):
     return rows
 
 
+TIDY_STATE = os.path.join(DATA, "tidy-state")      # one small file per project: the tip last tidied, when, whether the disk was low / 프로젝트마다 마지막 정리
+
+
+def free_pct(path):
+    """Percent of the disk under path that is free / 디스크의 빈 비율"""
+    try:
+        v = os.statvfs(path)
+        return 100.0 * v.f_bavail / v.f_blocks if v.f_blocks else 100.0
+    except OSError:
+        return 100.0
+
+
+def tidy_state(main):
+    try:
+        return json.load(open(os.path.join(TIDY_STATE, hashlib_name(main) + ".json")))
+    except (OSError, ValueError):
+        return {}
+
+
+def hashlib_name(main):
+    import hashlib
+    return hashlib.sha1(os.path.realpath(main).encode()).hexdigest()[:16]
+
+
+def tidy_state_write(main, st):
+    os.makedirs(TIDY_STATE, exist_ok=True)
+    path = os.path.join(TIDY_STATE, hashlib_name(main) + ".json")
+    json.dump(st, open(path + ".tmp", "w"))
+    os.replace(path + ".tmp", path)
+
+
+def big_outside(limit=4):
+    """The biggest folders hivemux does not own that usually hold the disk (sizes only, nothing is deleted) / hivemux 것이 아닌 큰 폴더 (지우지 않는다)"""
+    out = []
+    for rel in ("Library/Developer", "Library/Caches", ".cache", ".npm", ".cargo", "Downloads"):
+        p = os.path.join(HOME, rel)
+        if os.path.isdir(p):
+            r = run(["du", "-sk", p], timeout=60)
+            try:
+                out.append((int(r.stdout.split()[0]) / 1048576, "~/" + rel))
+            except (AttributeError, ValueError, IndexError):
+                pass
+    return sorted(out, reverse=True)[:limit]
+
+
+def tell_lead(main, text):
+    """One action message to the lead of this project's team / 이 프로젝트 리드에게 한 줄"""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", lead_of(os.path.join(main, ".hivemux")), text, "-s", project_name(main)],
+                       capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def low_disk(main, conf, free, st):
+    """Free disk under the knob: <project>/.hivemux/disk-low.md, and ONE message to the lead per episode (again only after free is above the knob) / 디스크가 모자라면"""
+    if st.get("low"):
+        return
+    big = big_outside()
+    body = f"# Disk low\n\nFree {free:.0f}% < {conf['free_pct']}% (knob tidy.free_pct). hivemux tidied this project's worktrees, installs and scratch at once.\n\n" \
+           + "".join(f"- {gb:.1f} GB {name} (outside hivemux, nothing is deleted)\n" for gb, name in big)
+    try:
+        os.makedirs(os.path.join(main, ".hivemux"), exist_ok=True)
+        open(os.path.join(main, ".hivemux", "disk-low.md"), "w", encoding="utf-8").write(body)
+    except OSError:
+        pass
+    tell_lead(main, f"Disk is {free:.0f}% free (below {conf['free_pct']}%): hivemux tidied this project's worktrees now; details in {os.path.join(main, '.hivemux', 'disk-low.md')}"
+              + (f". Big folders outside hivemux: {', '.join(f'{n} {g:.0f} GB' for g, n in big)} (no delete)" if big else ""))
+    st["low"] = True
+
+
+def tidy_auto(now=None):
+    """What the five-minute save runs: per known project, tidy when the default branch moved since the last run, every merged_hours, or at once when free disk is
+    below free_pct; a project with enabled = false is skipped. A second run at the same time is refused / 5분마다: 프로젝트마다 필요할 때만"""
+    import fcntl
+    os.makedirs(DATA, exist_ok=True)
+    lock = open(os.path.join(DATA, "tidy-auto.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return []
+    now, ran = now or time.time(), []
+    for main in known_repos():
+        conf = tidy_conf(main)
+        if not conf["enabled"]:
+            continue
+        st, free = tidy_state(main), free_pct(main)
+        refs = default_refs(main)
+        tip = git(main, "rev-parse", refs[0] + "^{commit}")[1] if refs else ""
+        low = free < conf["free_pct"]
+        if st.get("low") and free > conf["free_pct"]:
+            st["low"] = False
+            try:
+                os.remove(os.path.join(main, ".hivemux", "disk-low.md"))
+            except OSError:
+                pass
+        if not (low or not st or tip != st.get("tip") or now - st.get("at", 0) >= conf["merged_hours"] * 3600):
+            tidy_state_write(main, st)
+            continue
+        try:
+            tidy_run(main, conf, dry=False)
+        except Exception as e:
+            log(main, f"tidy failed\t{e!r}")
+        if low:
+            low_disk(main, conf, free, st)
+        st.update(tip=tip, at=now)
+        tidy_state_write(main, st)
+        ran.append(main)
+    return ran
+
+
 def cmd_tidy(args, js):
+    if "--auto" in args:
+        ran = tidy_auto()
+        print(json.dumps({"ran": ran}) if js else tr(f"정리한 프로젝트 {len(ran)}개", f"Tidied {len(ran)} project(s)"))
+        return 0
     dry = "--dry-run" in args
     args = [a for a in args if a != "--dry-run"]
     main = main_repo(project_folder(args[0] if args else ""))

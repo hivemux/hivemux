@@ -23,6 +23,7 @@ class Tidy(unittest.TestCase):
         self.t = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.t, True)
         self.root0 = wt.ROOT
+        self.auto0 = {k: getattr(wt, k) for k in ("DATA", "TIDY_STATE", "known_repos", "tidy_run", "free_pct", "tell_lead", "big_outside")}
         self.saved = {k: getattr(wt, k) for k in ("busy_paths", "registry", "keep_read", "notify_owner", "project_name")}
         self.busy, self.reg, self.keeps, self.fyi = {}, {}, {}, []
         wt.busy_paths = lambda: self.busy
@@ -375,6 +376,41 @@ class Tidy(unittest.TestCase):
         self.assertTrue(os.path.isdir(other))
         wt.live_sessions = lambda: None                                        # tmux silent: never read as "all gone"
         self.assertNotIn(os.path.join(live, "fresh"), self.plan(self.a, dry=True))
+
+
+    def test_auto_runs_when_due_skips_disabled_and_low_disk_asks_the_lead_once(self):
+        wt.DATA = os.path.join(self.t, "data")
+        wt.TIDY_STATE = os.path.join(wt.DATA, "tidy-state")
+        self.addCleanup(lambda: [setattr(wt, k, v) for k, v in self.auto0.items()])
+        os.makedirs(os.path.join(self.b, ".hivemux"))
+        open(os.path.join(self.b, ".hivemux", "team.toml"), "w").write("[tidy]\nenabled = false\n")
+        wt.known_repos = lambda: [self.a, self.b]
+        calls, told, free = [], [], [50.0]
+        wt.tidy_run = lambda main, conf, dry=True: calls.append(main) or []
+        wt.free_pct = lambda path: free[0]
+        wt.tell_lead = lambda main, text: told.append((main, text))
+        wt.big_outside = lambda limit=4: [(59.0, "~/Library/Developer")]
+        self.assertEqual(wt.tidy_auto(now=1000), [self.a])                 # first run; b is off
+        self.assertEqual(wt.tidy_auto(now=1100), [])                       # nothing moved, not yet merged_hours
+        open(os.path.join(self.a, "g"), "w").write("2\n")
+        sh("git", "-C", self.a, "add", "g")
+        sh("git", "-C", self.a, "commit", "-qm", "two")
+        self.assertEqual(wt.tidy_auto(now=1200), [self.a])                 # the default branch moved
+        self.assertEqual(wt.tidy_auto(now=1200 + 6 * 3600), [self.a])      # merged_hours passed
+        free[0] = 5.0
+        self.assertEqual(wt.tidy_auto(now=1300 + 6 * 3600), [self.a])      # low disk: at once
+        self.assertEqual(len(told), 1)
+        self.assertIn("Library/Developer", told[0][1])
+        self.assertIn("Library/Developer", open(os.path.join(self.a, ".hivemux", "disk-low.md")).read())
+        self.assertEqual(wt.tidy_auto(now=1400 + 6 * 3600), [self.a])      # still low: tidies, but does not ask again
+        self.assertEqual(len(told), 1)
+        free[0] = 12.0
+        wt.tidy_auto(now=1500 + 6 * 3600)
+        self.assertFalse(os.path.exists(os.path.join(self.a, ".hivemux", "disk-low.md")))
+        free[0] = 5.0
+        wt.tidy_auto(now=1600 + 6 * 3600)
+        self.assertEqual(len(told), 2)                                     # a new episode
+        self.assertNotIn(self.b, calls)
 
 
 if __name__ == "__main__":
