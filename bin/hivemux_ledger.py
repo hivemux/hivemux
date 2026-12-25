@@ -2,6 +2,7 @@
 
 DATA/keep.tsv         pid, start, why, at     kept on purpose (`hivemux keep`); pid + start is one process, a reused pid is not kept
 DATA/agent-procs.tsv  pid, start, pgid, agent_id, parent transcript, CLAUDE_PID, at     what a subagent's Bash started in the background
+TEAM/watch-adds.log   at, name, mode, replaces, shown     one line per `watch add`: linked | new | shown-not-linked | none (see watch_added)
 """
 import fcntl, json, os, time
 
@@ -104,3 +105,43 @@ def agent_ended(agent, transcript):
 
 
 _KILLED = {}
+
+
+def open_watch_fails(team_dir, skip=()):
+    """[(name, how, line)] of this team's watches with an open fail / not-yet (team_dir = the team's .hivemux folder; nothing of another team) / 열린 실패"""
+    d, out = os.path.join(team_dir, "watches"), []
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return out
+    for f in names:
+        if not f.endswith(".json") or f[:-5] in skip:
+            continue
+        try:
+            with open(os.path.join(d, f), encoding="utf-8") as fh:
+                w = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        how = (w.get("last") or {}).get("how", "") if isinstance(w, dict) else ""
+        if isinstance(w, dict) and (w.get("fail_since") or how in ("fail", "not-yet")) and how != "replaced":
+            out.append((f[:-5], how if how in ("fail", "not-yet") else "fail", " ".join(str((w.get("last") or {}).get("line") or w.get("fail_line") or "").split())[:100]))
+    return out
+
+
+def watch_added(team_dir, name, replaces="", new=False):
+    """Call after a watch is added: records how it was added and returns the lines to print (it still went through).
+    --replaces <old> or the same name = linked; --new = new; else the open fails shown are recorded as shown-not-linked / 추가한 방식을 적고 안내 줄을 돌려준다"""
+    shown = [] if replaces or new else open_watch_fails(team_dir, skip=(name,))
+    mode = "linked" if replaces else "new" if new else "shown-not-linked" if shown else "none"
+    _append_at(os.path.join(team_dir, "watch-adds.log"), [int(time.time()), name, mode, replaces, ",".join(n for n, _, _ in shown)])
+    if not shown:
+        return []
+    return ["Open failing checks in this team (the watch was added anyway):"] + [f"  {n} — {how}: {line}   → --replaces {n}" for n, how, line in shown] + [
+        "If this check replaces one of them, add it with --replaces <name>; if it is a new check, with --new."]
+
+
+def _append_at(path, row):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in row) + "\n")

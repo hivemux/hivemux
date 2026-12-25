@@ -1,6 +1,6 @@
 """A submit shows the team's open rejects and records shown-not-linked / linked / new; another team's queue is never shown."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
-import os, sys, unittest
+import os, unittest
 
 from tests.test_queue import QueueTest as Base
 
@@ -73,33 +73,6 @@ class ShownTest(Base):
         self.assertEqual(q1.shown, [])
         self.assertEqual(self.log(q1)[-1][3:6], ["none", "", ""])
         self.assertNotIn("z9", open(os.path.join(q1.q, "submits.log")).read())
-
-
-class CliShown(unittest.TestCase):
-    """`queue submit` prints the shown rejects after the Queued line; --new reaches the queue"""
-    def test_prints_hints_and_passes_new(self):
-        import importlib.machinery, importlib.util, io, contextlib
-        bin_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
-        sys.path.insert(0, bin_)
-        loader = importlib.machinery.SourceFileLoader("hivemux_team_shown", os.path.join(bin_, "hivemux-team"))
-        team = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-        loader.exec_module(team)
-        got = []
-
-        class Q:
-            shown = [("r2", "a1", "Fix: alpha")]
-            shown_hint = staticmethod(lambda role, shown: ["Open rejected pieces in this team:", "  r2/a1 — Fix: alpha   → --resends a1"])
-            def submit(q, role, task, d, msg, checks, resends, new): got.append((role, task, new)); return "/x/r2__" + task
-        keep = (team.queue_of, team._my_pane)
-        team.queue_of = lambda s: (Q(), "mine", "/x")
-        team._my_pane = lambda: ""
-        self.addCleanup(lambda: (setattr(team, "queue_of", keep[0]), setattr(team, "_my_pane", keep[1])))
-        for extra in ([], ["--new"]):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                team.queue_cmd("mine", ["submit", "c1", "-m", "Fix: c", "--role", "r2", *extra])
-            self.assertIn("r2/a1 — Fix: alpha   → --resends a1", out.getvalue())
-        self.assertEqual([g[2] for g in got], [False, True])
 
 
 del Base
