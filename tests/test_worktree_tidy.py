@@ -338,5 +338,44 @@ class Tidy(unittest.TestCase):
         self.assertFalse(os.path.islink(os.path.join(w1, "node_modules")))        # an install may be running in it
 
 
+    def test_scratch_of_a_gone_session_goes_a_live_ones_fresh_folder_stays_and_b_is_untouched(self):
+        base = os.path.join(self.t, "scratch")
+        os.environ["HIVEMUX_SCRATCH"] = base
+        self.addCleanup(os.environ.pop, "HIVEMUX_SCRATCH", None)
+        self.addCleanup(setattr, wt, "live_sessions", wt.live_sessions)
+        wt.live_sessions = lambda: {"live1"}
+        old = time.time() - 3 * 86400
+
+        def mk(main, sid, *subs):
+            d = os.path.join(base, wt.encode_cwd(main), sid)
+            for n in subs or ("x",):
+                os.makedirs(os.path.join(d, n))
+                open(os.path.join(d, n, "f"), "w").write("1")
+                os.utime(os.path.join(d, n, "f"), (old, old))
+                os.utime(os.path.join(d, n), (old, old))
+            os.utime(d, (old, old))
+            return os.path.realpath(d)
+        gone, live, other = mk(self.a, "gone1"), mk(self.a, "live1", "stale", "fresh"), mk(self.b, "gone2")
+        open(os.path.join(live, "fresh", "g"), "w").write("new")              # modified just now
+        for r in (os.path.join(live, "fresh"),):
+            os.utime(os.path.join(r, "f"), None)
+        rows = self.plan(self.a, dry=True)
+        self.assertEqual(rows[gone]["action"], "scratch")
+        self.assertEqual(rows[os.path.join(live, "stale")]["action"], "scratch")
+        self.assertNotIn(os.path.join(live, "fresh"), rows)
+        self.assertNotIn(other, rows)
+        self.assertTrue(os.path.isdir(gone))                                   # a dry run removes nothing
+        self.busy = {os.path.join(live, "stale"): ["node"]}
+        self.assertNotIn(os.path.join(live, "stale"), self.plan(self.a, dry=True))   # something runs in it
+        self.busy = {}
+        self.plan(self.a, dry=False)
+        self.assertFalse(os.path.isdir(gone))
+        self.assertFalse(os.path.isdir(os.path.join(live, "stale")))
+        self.assertTrue(os.path.isdir(os.path.join(live, "fresh")))
+        self.assertTrue(os.path.isdir(other))
+        wt.live_sessions = lambda: None                                        # tmux silent: never read as "all gone"
+        self.assertNotIn(os.path.join(live, "fresh"), self.plan(self.a, dry=True))
+
+
 if __name__ == "__main__":
     unittest.main()

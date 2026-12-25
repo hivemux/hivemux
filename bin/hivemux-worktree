@@ -1400,9 +1400,47 @@ def notify_owner(main, row, text):
         pass
 
 
+def live_sessions():
+    """Session ids the tmux panes hold now (@claude_session), or None when tmux does not answer (never read as "all gone") / 지금 칸들이 쥔 세션 번호"""
+    r = run(["tmux", "list-panes", "-a", "-F", "#{@claude_session}"])
+    return {x for x in r.stdout.split() if x} if r and r.returncode == 0 else None
+
+
+def encode_cwd(path):
+    """How Claude Code names a working folder under /tmp/claude-<uid>/ / 작업 폴더 이름 짓기"""
+    return "".join("-" if c in "/." else c for c in os.path.realpath(path))
+
+
+def scratch_plan(main, conf, busy):
+    """Scratch of THIS project's sessions (folders under it or its worktrees): a session no pane holds and idle an hour = whole folder; a live session's top-level
+    subfolder idle >= scratch_hours = that subfolder. Nothing running in it, ever. / 이 프로젝트 세션의 임시 폴더"""
+    live = live_sessions()
+    if live is None or busy is None:
+        return []
+    mine = [encode_cwd(main)] + [encode_cwd(os.path.join(r, project_name(main))) for r in ROOTS]
+    rows = []
+
+    def row(d, why, gb):
+        return {"path": d, "branch": "", "role": "", "rule": "scratch", "action": "scratch", "why": why, "gb": round(gb, 2)}
+
+    for proj, sid, d in scratch_dirs():
+        if not any(proj == m or proj.startswith(m + "-") for m in mine):
+            continue
+        if sid not in live:
+            ti = transcript_idle(sid)
+            if (ti is None or ti >= 3600) and time.time() - newest(d) >= 3600 and not inside(d, busy):
+                rows.append(row(d, "session is gone (pane closed, diet or clear) and nothing runs in it", size_gb(d)))
+            continue
+        for n in sorted(os.listdir(d)):
+            sub = os.path.join(d, n)
+            if os.path.isdir(sub) and not os.path.islink(sub) and time.time() - newest(sub) >= conf["scratch_hours"] * 3600 and not inside(sub, busy):
+                rows.append(row(sub, f"live session's folder idle >= {conf['scratch_hours']} h, nothing runs in it", size_gb(sub)))
+    return rows
+
+
 def tidy_run(main, conf, dry=True):
     """The one path for `tidy --dry-run` and the real run: plan, then (not dry) remove each `remove` row after one more safety look / 한 길"""
-    rows = tidy_plan(main, conf, busy_paths())
+    rows = tidy_plan(main, conf, busy_paths()) + scratch_plan(main, conf, busy_paths())
     if dry:
         return rows
     expire_saved(main, conf)
@@ -1420,6 +1458,14 @@ def tidy_run(main, conf, dry=True):
             log(main, f"tidy idle\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{','.join(row['trim'])}")
             if conf["notify"]:
                 notify_owner(main, row, f"hivemux dropped the build folders ({', '.join(row['trim'])}, {row['gb']:.1f} GB) of your idle worktree {row['path']}; source, changes and commits are untouched: reinstall/rebuild when you come back")
+            continue
+        if row["action"] == "scratch":
+            if inside(row["path"], busy_paths() or {"/": 1}):           # started something since the plan / 계획 뒤에 시작함
+                row.update(action="keep", why="changed while tidying: something is running in it")
+                continue
+            shutil.rmtree(row["path"], ignore_errors=True)
+            row["action"] = "scratched"
+            log(main, f"tidy scratch\t{row['path']}\t\t{row['gb']:.1f}G")
             continue
         if row["action"] == "pool":
             row["action"] = pool_installs(main, row["path"], busy_paths()) or "keep"
@@ -1477,8 +1523,8 @@ def cmd_tidy(args, js):
         return 0
     for r in rows:
         print(f"{r['gb']:5.1f}G {r['action']:8} {r['rule'] or '-':7} {r['branch']:28} {r['path']}  — {r['why']}")
-    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim', 'save', 'pool')):.1f} GB" if dry else
-          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed', 'saved', 'moved', 'linked')):.1f} GB")
+    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim', 'save', 'pool', 'scratch')):.1f} GB" if dry else
+          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed', 'saved', 'moved', 'linked', 'scratched')):.1f} GB")
     return 0
 
 
