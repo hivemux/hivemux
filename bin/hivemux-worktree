@@ -15,7 +15,7 @@
   hivemux worktree adopt [folder]   move a project's stray worktrees into the place (git worktree move; nothing is lost)
   hivemux worktree scratch [list|sweep] [--days N]   Claude Code's per-session work folders in /tmp: list, or remove the
                                     ones of sessions that have been idle N days (default 3) and have nothing running in them
-  hivemux worktree tidy [--dry-run] [--json] [folder]   by mechanism, per project ([tidy] in its team.toml, off until enabled): a clean worktree whose HEAD is in the default branch goes after merged_hours;
+  hivemux worktree tidy [--dry-run] [--json] [folder]   by mechanism, per project ([tidy] in its team.toml or ~/.local/share/hivemux/tidy.toml; on unless enabled = false): a clean worktree whose HEAD is in the default branch goes after merged_hours;
                                     --dry-run lists what would go and why, by the same code
   hivemux worktree restore <name> [folder]   bring back a worktree tidy saved (its uncommitted changes were kept in a ref for saved_days)
   hivemux worktree noindex [folder] move idle worktrees of the old place (~/.local/share/hivemux/worktrees) into the Spotlight-free one (git worktree move,
@@ -1078,19 +1078,20 @@ def cmd_noindex(args):
 
 
 # ---- tidy: worktrees go by mechanism (merged, idle, saved), per project / 워크트리 정리: 사람의 지시가 아니라 장치로, 프로젝트마다 ----
-TIDY_DEFAULT = {"enabled": False, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
+TIDY_DEFAULT = {"enabled": True, "merged_hours": 6, "idle_days": 3, "dirty_days": 7, "saved_days": 30, "scratch_hours": 24, "free_pct": 10, "notify": True}
 
 
 def tidy_conf(main):
-    """[tidy] of the project's own .hivemux/team.toml over the defaults (off until enabled = true); a wrong type is ignored / 프로젝트의 [tidy], 꺼진 채 시작"""
-    conf, t = dict(TIDY_DEFAULT), {}
-    try:
-        t = team_module().toml_loads(open(os.path.join(main, ".hivemux", "team.toml"), encoding="utf-8").read()).get("tidy") or {}
-    except Exception:
-        t = {}
-    for k, v in (t.items() if isinstance(t, dict) else []):
-        if k in conf and isinstance(v, bool) == isinstance(conf[k], bool) and isinstance(v, (bool, int)) and (isinstance(v, bool) or v > 0):
-            conf[k] = v
+    """[tidy] of the project's own .hivemux/team.toml over this Mac's tidy.toml over the defaults (on; enabled = false turns it off); a wrong type is ignored / 프로젝트의 [tidy]"""
+    conf = dict(TIDY_DEFAULT)
+    for path in (os.path.join(DATA, "tidy.toml"), os.path.join(main, ".hivemux", "team.toml")):      # this Mac's default, then the project's own over it / 이 Mac 기본, 그 위에 프로젝트
+        try:
+            t = team_module().toml_loads(open(path, encoding="utf-8").read()).get("tidy") or {}
+        except Exception:
+            t = {}
+        for k, v in (t.items() if isinstance(t, dict) else []):
+            if k in conf and isinstance(v, bool) == isinstance(conf[k], bool) and isinstance(v, (bool, int)) and (isinstance(v, bool) or v > 0):
+                conf[k] = v
     return conf
 
 

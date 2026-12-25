@@ -59,12 +59,20 @@ class Tidy(unittest.TestCase):
         c.update(conf)
         return {os.path.realpath(r["path"]): r for r in wt.tidy_run(main, c, dry)}
 
-    def test_conf_is_off_by_default_and_reads_the_table(self):
-        self.assertFalse(wt.tidy_conf(self.a)["enabled"])
+    def test_conf_is_on_by_default_mac_file_then_project_override(self):
+        saved = wt.DATA
+        wt.DATA = os.path.join(self.t, "data")
+        self.addCleanup(setattr, wt, "DATA", saved)
+        self.assertTrue(wt.tidy_conf(self.a)["enabled"])
+        os.makedirs(wt.DATA)
+        open(os.path.join(wt.DATA, "tidy.toml"), "w").write("[tidy]\nenabled = false\nmerged_hours = 9\n")
+        c = wt.tidy_conf(self.a)
+        self.assertEqual((c["enabled"], c["merged_hours"]), (False, 9))
         os.makedirs(os.path.join(self.a, ".hivemux"))
         open(os.path.join(self.a, ".hivemux", "team.toml"), "w").write('[tidy]\nenabled = true\nmerged_hours = 2\nidle_days = "x"\n')
         c = wt.tidy_conf(self.a)
         self.assertEqual((c["enabled"], c["merged_hours"], c["idle_days"]), (True, 2, 3))
+        self.assertFalse(wt.tidy_conf(self.b)["enabled"])                 # B has no team.toml: it follows the Mac file
 
     def test_merged_clean_idle_goes_and_the_owner_hears(self):
         p = self.add(self.a, "done1")
