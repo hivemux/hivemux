@@ -1207,16 +1207,53 @@ def default_refs(main):
     return [x for x in dict.fromkeys(refs) if git(main, "rev-parse", "--verify", "-q", x + "^{commit}")[0] == 0]
 
 
+MERGED_DEADLINE = [0.0]     # epoch after which a judgment not yet known is "not merged" for now (kept, asked again next run); 0 = no limit / 이 시각이 지나면 아직 모르는 것은 일단 남긴다
+
+
+def _merged_cache():
+    try:
+        with open(os.path.join(DATA, "merged-cache.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 def merged_into(d, refs):
-    """HEAD is in a default ref (ancestor), or every commit of it has a patch-equal one there (git cherry: no "+") / HEAD 가 기본 브랜치에 있다"""
+    """HEAD is in a default ref (ancestor), or every commit of it has a patch-equal one there (git cherry: no "+"). The answer depends only on HEAD and the ref tips, so it is
+    remembered by them (a run after a quiet day costs nothing); past MERGED_DEADLINE an unknown one counts as not merged, unremembered / HEAD 가 기본 브랜치에 있다. HEAD 와 기준 끝 커밋으로 기억한다"""
+    heads = [git(d, "rev-parse", "--verify", "-q", x + "^{commit}")[1] for x in ["HEAD"] + list(refs)]
+    key = ",".join(heads)
+    cache = _merged_cache() if all(heads) else {}
+    if key in cache:
+        return bool(cache[key])
+    ans = None
     for ref in refs:
         if git(d, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
-            return True
-    for ref in refs:
-        rc, out = git(d, "cherry", ref, "HEAD", t=120)
-        if rc == 0 and not any(l.startswith("+") for l in out.splitlines()):
-            return True
-    return False
+            ans = True
+            break
+    if ans is None:
+        if MERGED_DEADLINE[0] and time.time() > MERGED_DEADLINE[0]:
+            return False
+        ans = False
+        for ref in refs:
+            rc, out = git(d, "cherry", ref, "HEAD", t=120)
+            if rc == 0 and not any(l.startswith("+") for l in out.splitlines()):
+                ans = True
+                break
+            if rc != 0:
+                return False                                        # unknown: not remembered / 모르면 기억하지 않는다
+    if all(heads):
+        cache[key] = ans
+        if len(cache) > 4000:
+            cache = dict(list(cache.items())[-2000:])
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(os.path.join(DATA, "merged-cache.json.tmp"), "w") as f:
+                json.dump(cache, f)
+            os.replace(os.path.join(DATA, "merged-cache.json.tmp"), os.path.join(DATA, "merged-cache.json"))
+        except OSError:
+            pass
+    return ans
 
 
 def idle_hours(d, reg):
@@ -1249,8 +1286,15 @@ def newest_change(d):
             continue
         if t[0] in "RC" or t[1] in "RC":
             i += 1                                        # the old name follows / 옛 이름이 뒤따른다
+        fp = os.path.join(d, t[3:])
         try:
-            best = max(best, os.path.getmtime(os.path.join(d, t[3:])))
+            sx = os.lstat(fp)
+            best = max(best, sx.st_mtime)
+        except OSError:
+            pass
+        # a delete or move changes the folder it was in, and a file that is gone has no time of its own / 지우거나 옮기면 있던 폴더의 시각이 바뀐다
+        try:
+            best = max(best, os.lstat(os.path.dirname(fp)).st_mtime)
         except OSError:
             pass
     return max(best, int(git(d, "log", "-1", "--format=%ct")[1] or 0))
@@ -1318,7 +1362,11 @@ def save_changes(d, name):
         rc, tree = g("write-tree")
         if rc or not tree:
             return "", "could not write the changes"
-        _, dt = g("diff-tree", "-r", "HEAD", tree)
+        if os.path.exists(os.path.join(d, ".gitmodules")) or os.path.isdir(os.path.join(gd, "modules")) or "160000" in git(d, "ls-files", "-s")[1]:
+            return "", "holds a submodule (its edits, files and commits are not in a saved tree)"
+        rcd, dt = g("diff-tree", "-r", "HEAD", tree)
+        if rcd:
+            return "", "could not compare the changes"
         if any("160000" in l.split(" ")[0:2] or l.startswith((":160000", ": 160000")) for l in dt.splitlines()):
             return "", "holds a nested repository or submodule change (its files and commits are not in a saved tree)"
         r2 = subprocess.run(["git", "-C", d, "write-tree"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
@@ -1326,9 +1374,13 @@ def save_changes(d, name):
             return "", "the index cannot be written (unmerged paths?)"
         itree = r2.stdout.strip()
         def names(a, b):
-            return set(subprocess.run(["git", "-C", d, "diff-tree", "-r", "--name-only", "-z", a, b], capture_output=True, text=True, errors="replace", timeout=120,
-                                      stdin=subprocess.DEVNULL).stdout.split("\0")) - {""}
-        if names("HEAD", itree) & names(itree, tree):
+            q = subprocess.run(["git", "-C", d, "diff-tree", "-r", "--name-only", "-z", a, b], capture_output=True, text=True, errors="replace", timeout=120,
+                               stdin=subprocess.DEVNULL)
+            return None if q.returncode else set(q.stdout.split("\0")) - {""}
+        n1, n2 = names("HEAD", itree), names(itree, tree)
+        if n1 is None or n2 is None:
+            return "", "could not compare the changes"
+        if n1 & n2:
             return "", "staged content differs from the file on disk (it would be lost)"
         # what is saved must be what git sees now: the same tree again, and nothing new or changed meanwhile / 저장한 것 = 지금 git 이 보는 것
         g("add", "-A")
@@ -1488,7 +1540,7 @@ def walk_facts(d, cap=50000):
     """(newest mtime, holds a git checkout) of a folder, skipping node_modules; (None, True) when the walk hits the cap (unknown = keep) / 가장 최근 변경과 git 체크아웃이 있는지"""
     t, n, git_in = os.lstat(d).st_mtime, 0, False
     for root, dirs, files in os.walk(d):
-        if ".git" in dirs or ".git" in files:
+        if ".git" in dirs or ".git" in files or ("HEAD" in files and "objects" in dirs and "refs" in dirs):     # a bare repo too / 베어 저장소도
             git_in = True
         dirs[:] = [x for x in dirs if x not in ("node_modules", ".git")]
         for f in files + dirs:
@@ -1512,6 +1564,10 @@ def scratch_plan(main, conf, busy):
     if live is None or busy is None:
         return []
     mine = {encode_cwd(main)} | {encode_cwd(w) for w, _, _ in worktrees_of(main)}
+    # the encoded name is not unique (a/b-c and a-b/c are one): a name any other known repo can make too is not judged / 다른 저장소도 만들 수 있는 이름은 판단하지 않는다
+    for other in known_repos():
+        if os.path.realpath(other) != os.path.realpath(main):
+            mine -= {encode_cwd(other)} | {encode_cwd(w) for w, _, _ in worktrees_of(other)}
     rows = []
 
     def row(d, why):
@@ -1562,6 +1618,9 @@ def tidy_run(main, conf, dry=True):
         if row["action"] == "scratch":
             if inside(row["path"], busy_paths()):           # started something since the plan / 계획 뒤에 시작함
                 row.update(action="keep", why="changed while tidying: something is running in it")
+                continue
+            if walk_facts(row["path"])[1]:                  # a checkout appeared since the plan (or too big to judge) / 계획 뒤에 체크아웃이 생겼다
+                row.update(action="keep", why="changed while tidying: it holds a git checkout now")
                 continue
             shutil.rmtree(row["path"], ignore_errors=True)
             row["action"] = "scratched"
@@ -1702,6 +1761,7 @@ def low_disk(main, conf, free, st):
 
 
 TIDY_BUDGET = 60        # seconds a tick may spend before the rest waits for the next one / 한 번에 쓸 수 있는 초
+TIDY_PROJECT = 20       # seconds one project may spend judging merged-ness in a tick / 프로젝트 하나가 판단에 쓸 수 있는 초
 LOW_EVERY = 3600        # while the disk stays low a project is tidied at most this often / 디스크가 모자라도 프로젝트마다 이만큼 간격
 
 
@@ -1739,14 +1799,18 @@ def tidy_auto(now=None):
                 except OSError:
                     pass
             due = not st or tip != st.get("tip") or now - st.get("at", 0) >= conf["merged_hours"] * 3600
-            if low and now - st.get("at", 0) >= LOW_EVERY:
+            if low and (not st.get("low") or now - st.get("at", 0) >= LOW_EVERY):       # a new episode runs at once, then hourly / 새로 모자라면 바로, 그 뒤엔 시간당
                 due = True
             elif low and not due:
                 continue
             if not due:
                 tidy_state_write(main, st)
                 continue
-            tidy_run(main, conf, dry=False)
+            MERGED_DEADLINE[0] = time.time() + TIDY_PROJECT       # what is not judged in time is judged by the next run / 못 한 판단은 다음 번에
+            try:
+                tidy_run(main, conf, dry=False)
+            finally:
+                MERGED_DEADLINE[0] = 0.0
             if low:
                 low_disk(main, conf, free, st)
             st.update(tip=tip, at=now)

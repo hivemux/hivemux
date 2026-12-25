@@ -26,6 +26,8 @@ class Tidy(unittest.TestCase):
         self.auto0 = {k: getattr(wt, k) for k in ("DATA", "TIDY_STATE", "known_repos", "tidy_run", "free_pct", "tell_lead", "big_outside")}
         self.saved = {k: getattr(wt, k) for k in ("busy_paths", "registry", "keep_read", "notify_owner", "project_name")}
         self.busy, self.reg, self.keeps, self.fyi = {}, {}, {}, []
+        self.data0, wt.DATA = wt.DATA, os.path.join(self.t, "data0")           # never the real merged-cache / 진짜 데이터 폴더는 건드리지 않는다
+        self.addCleanup(setattr, wt, "DATA", self.data0)
         wt.busy_paths = lambda: self.busy
         wt.registry = lambda: self.reg
         wt.keep_read = lambda: self.keeps
@@ -137,10 +139,11 @@ class Tidy(unittest.TestCase):
         gd = sh("git", "-C", p, "rev-parse", "--absolute-git-dir")
         for f in ("HEAD", "logs/HEAD"):
             os.utime(os.path.join(gd, f), (t, t))
-        for dp, _, fs in os.walk(p):
+        for dp, dns, fs in os.walk(p, topdown=True):
             if ".git" in dp.split(os.sep):
                 continue
-            for f in fs:
+            dns[:] = [x for x in dns if x != ".git"]
+            for f in fs + dns + [""]:                                 # folders too: a delete or move shows in the folder's time / 폴더도
                 os.utime(os.path.join(dp, f), (t, t))
 
     def test_idle_unmerged_loses_only_its_ignored_build_folders(self):
@@ -561,6 +564,106 @@ class Tidy(unittest.TestCase):
         self.assertEqual(wt.tidy_auto(now=1000), [])                           # budget spent: waits for the next tick
         wt.TIDY_BUDGET = 60
         self.assertEqual(sorted(wt.tidy_auto(now=1000)), sorted([self.a, self.b]))
+
+    def test_b1b_scratch_with_a_bare_repo_is_kept_and_a_checkout_made_after_the_plan_too(self):
+        base = self.scratch_env()
+        d = self.mk_scratch(base, self.a, "gone2", ["scratchpad/notes.txt"])
+        sh("git", "init", "-q", "--bare", os.path.join(d, "scratchpad", "remote.git"))
+        for x in (d, os.path.join(d, "scratchpad"), os.path.join(d, "scratchpad", "remote.git")):
+            os.utime(x, (time.time() - 3 * 86400,) * 2)
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(os.path.join(d, "scratchpad", "remote.git", "objects")))
+        e = self.mk_scratch(base, self.a, "gone3", ["scratchpad/n.txt"])             # planned, then a checkout appears before the removal
+        orig = wt.scratch_plan
+        self.addCleanup(setattr, wt, "scratch_plan", orig)
+        def late(main, conf, busy):
+            rows = orig(main, conf, busy)
+            sh("git", "init", "-q", os.path.join(e, "scratchpad", "late"))
+            return rows
+        wt.scratch_plan = late
+        self.plan(self.a, dry=False, scratch=True)
+        self.assertTrue(os.path.isdir(os.path.join(e, "scratchpad", "late", ".git")))
+
+    def test_b3b_two_repos_whose_paths_encode_alike_are_never_judged(self):
+        base = self.scratch_env()
+        h1, h2 = os.path.join(self.t, "hm", "auto-x"), os.path.join(self.t, "hm-auto", "x")
+        for r in (h1, h2):
+            os.makedirs(r)
+            sh("git", "init", "-q", "-b", "main", r)
+            open(os.path.join(r, "f"), "w").write("1")
+            sh("git", "-C", r, "add", "f")
+            sh("git", "-C", r, "commit", "-qm", "one")
+        self.assertEqual(wt.encode_cwd(h1), wt.encode_cwd(h2))
+        d = self.mk_scratch(base, h2, "gone4", ["scratchpad/notes.md"])
+        self.addCleanup(setattr, wt, "known_repos", wt.known_repos)
+        wt.known_repos = lambda: [h1, h2]
+        for m in (h1, h2):
+            self.assertEqual(wt.scratch_plan(m, dict(wt.tidy_conf(m), scratch=True), {}), [])
+        self.assertTrue(os.path.isfile(os.path.join(d, "scratchpad", "notes.md")))
+
+    def test_b5b_submodule_work_is_never_force_removed(self):
+        sub = self.repo("subsrc")
+        p = self.add(self.a, "s1")
+        sh("git", "-C", p, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+        sh("git", "-C", p, "commit", "-qm", "sub")
+        sh("git", "-C", self.a, "merge", "-q", "--no-edit", "s1")
+        open(os.path.join(p, "sub", "notes.txt"), "w").write("only here\n")              # untracked file inside the submodule
+        open(os.path.join(p, "f"), "w").write("top edit\n")
+        ref, why = wt.save_changes(p, "s1")                                    # the save itself refuses: --force would delete the submodule's own files and refs
+        self.assertEqual(ref, "")
+        self.assertIn("submodule", why)
+        self.old(p, days=10)
+        row = self.plan(self.a, dry=False)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertTrue(os.path.isfile(os.path.join(p, "sub", "notes.txt")))
+        self.assertEqual(wt.saved_refs(self.a), [])
+
+    def test_b6b_a_delete_or_move_just_now_keeps_the_tree_in_use(self):
+        p = self.dirty(self.a, "d1")
+        self.old(p, days=10)
+        self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "save")      # control: nothing recent
+        os.remove(os.path.join(p, "f"))                                         # deleted a minute ago, the only recent change
+        self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "keep")
+        q = self.dirty(self.a, "d2")
+        self.old(q, days=10)
+        os.makedirs(os.path.join(q, "newdir"))
+        os.rename(os.path.join(q, "untracked.txt"), os.path.join(q, "newdir", "untracked.txt"))
+        self.assertEqual(self.plan(self.a, dry=True)[q]["action"], "keep")
+
+    def test_b8b_merged_judgment_is_remembered_and_a_slow_one_waits_for_the_next_run(self):
+        wt.DATA = os.path.join(self.t, "data")
+        self.addCleanup(lambda: setattr(wt, "DATA", self.auto0["DATA"]))
+        p = self.add(self.a, "m1", commit=True)
+        calls = []
+        orig = wt.git
+        self.addCleanup(setattr, wt, "git", orig)
+        wt.git = lambda d, *a, **k: (calls.append(a[0]), orig(d, *a, **k))[1]
+        wt.MERGED_DEADLINE[0] = time.time() - 1                                  # out of time: unknown = not merged, nothing remembered
+        self.addCleanup(wt.MERGED_DEADLINE.__setitem__, 0, 0.0)
+        self.assertFalse(wt.merged_into(p, ["main"]))
+        self.assertNotIn("cherry", calls)
+        wt.MERGED_DEADLINE[0] = 0.0
+        self.assertFalse(wt.merged_into(p, ["main"]))
+        self.assertIn("cherry", calls)
+        calls.clear()
+        self.assertFalse(wt.merged_into(p, ["main"]))
+        self.assertNotIn("cherry", calls)                                        # remembered by HEAD and the ref tip
+
+    def test_b8c_a_new_low_disk_episode_runs_at_once_even_after_a_recent_run(self):
+        wt.DATA = os.path.join(self.t, "data")
+        wt.TIDY_STATE = os.path.join(wt.DATA, "tidy-state")
+        self.addCleanup(lambda: [setattr(wt, k, v) for k, v in self.auto0.items()])
+        wt.known_repos = lambda: [self.a]
+        calls = []
+        wt.tidy_run = lambda main, conf, dry=True: calls.append(main) or []
+        wt.free_pct = lambda m: 50
+        wt.tell_lead = lambda *a: None
+        wt.big_outside = lambda: []
+        self.assertEqual(wt.tidy_auto(now=1000), [self.a])
+        wt.free_pct = lambda m: 3                                               # the disk fills 10 minutes later
+        self.assertEqual(wt.tidy_auto(now=1600), [self.a])
+        self.assertEqual(wt.tidy_auto(now=1900), [])                            # same episode: hourly
+        self.assertEqual(wt.tidy_auto(now=1600 + 3600), [self.a])
 
     def test_m1_unknown_busy_means_held(self):
         p = self.add(self.a, "u1", commit=True)
