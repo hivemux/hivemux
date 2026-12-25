@@ -312,8 +312,8 @@ class Queue:
             p = os.path.join(d, stem + ext)
             if os.path.exists(p):
                 shutil.move(p, os.path.join(done, f"{stem}.{stamp}{ext}"))
-        with open(os.path.join(done, "closed.log"), "a") as f:
-            f.write(f"{stamp}\t{role}\t{task}\t{how}\t{' '.join(str(reason).split())}\n")
+        import hivemux_logs
+        hivemux_logs.log(os.path.join(done, "closed.log"), f"{stamp}\t{role}\t{task}\t{how}\t{' '.join(str(reason).split())}")
         import hivemux_inbox
         hivemux_inbox.Inbox(self.folder).close_queue_notices(role, task)       # the role's reject notice is settled with it / 알림도 같이 끝
         return True
