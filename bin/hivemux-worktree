@@ -1136,7 +1136,7 @@ BUILD_DIRS = ("node_modules", "target", ".svelte-kit", ".next", "dist", "build",
 
 def newest_change(d):
     """Epoch of the newest file git sees changed or new in the checkout (first 300), else of the last commit / 가장 최근 바뀐 파일의 시각"""
-    rc, out = git(d, "status", "--porcelain", "-uall")
+    out = subprocess.run(["git", "-C", d, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout   # not git(): it strips the first line's leading space
     best = 0
     for l in out.splitlines()[:300]:
         try:
