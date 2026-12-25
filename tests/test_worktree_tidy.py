@@ -665,6 +665,19 @@ class Tidy(unittest.TestCase):
         self.assertEqual(wt.tidy_auto(now=1900), [])                            # same episode: hourly
         self.assertEqual(wt.tidy_auto(now=1600 + 3600), [self.a])
 
+    def test_b8d_a_project_run_out_of_time_goes_on_where_it_stopped(self):
+        ps = [self.add(self.a, "t%d" % i) for i in range(4)]
+        wt.MERGED_DEADLINE[0] = time.time() - 1                                 # no time at all: still one tree is looked at (progress)
+        self.addCleanup(wt.MERGED_DEADLINE.__setitem__, 0, 0.0)
+        rows = wt.tidy_plan(self.a, wt.tidy_conf(self.a), {})
+        self.assertEqual((len(rows), wt.PLAN_DONE[0]), (1, 1))
+        wt.PLAN_CURSOR[0] = 1
+        self.addCleanup(wt.PLAN_CURSOR.__setitem__, 0, 0)
+        nxt = wt.tidy_plan(self.a, wt.tidy_conf(self.a), {})
+        self.assertNotEqual(rows[0]["path"], nxt[0]["path"])
+        wt.MERGED_DEADLINE[0] = 0.0
+        self.assertEqual(len(wt.tidy_plan(self.a, wt.tidy_conf(self.a), {})), 4)   # all looked at
+
     def test_m1_unknown_busy_means_held(self):
         p = self.add(self.a, "u1", commit=True)
         self.busy = None

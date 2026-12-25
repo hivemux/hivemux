@@ -1455,12 +1455,27 @@ def cmd_restore(args):
     return 0
 
 
+PLAN_CURSOR, PLAN_DONE = [0], [0]     # where the plan starts in the worktree list, and how many it looked at / 계획이 시작할 곳, 본 개수
+PLAN_SIZED = [True]     # False in a real run: only what is acted on is measured (du of every node_modules was most of a run) / 실제 실행에서는 손댈 것만 잰다
+
+
+def plan_size(path):
+    return round(size_gb(path), 2) if PLAN_SIZED[0] else 0
+
+
 def tidy_plan(main, conf, busy, reg=None, keeps=None):
     """One row per worktree of THIS repository: {path, branch, role, rule, action: remove|keep, why, gb}. Only a removal is sized (du) / 이 저장소의 워크트리마다 한 줄"""
     reg = registry() if reg is None else reg
     keeps = keep_read() if keeps is None else keeps
     refs, rows = default_refs(main), []
-    for path, br, prunable in worktrees_of(main):
+    wts = worktrees_of(main)
+    cur = PLAN_CURSOR[0] % len(wts) if wts else 0
+    wts = wts[cur:] + wts[:cur]                                                  # a run that ran out of time goes on where it stopped / 시간이 모자랐으면 멈춘 곳부터
+    PLAN_DONE[0] = len(wts)
+    for i, (path, br, prunable) in enumerate(wts):
+        if MERGED_DEADLINE[0] and i and time.time() > MERGED_DEADLINE[0]:
+            PLAN_DONE[0] = i
+            break
         row = {"path": path, "branch": br, "role": (reg.get(os.path.realpath(path)) or {}).get("role", ""), "rule": "", "action": "keep", "why": "", "gb": 0}
         rows.append(row)
         if not os.path.isdir(path):
@@ -1487,7 +1502,7 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 row.update(rule="dirty", ignored=True, why="ignored files not regenerable: " + ", ".join(keep_ignored[:3]))
             elif not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
-                row.update(rule="dirty", action="save", why=f"merged into {refs[0]}, uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=round(size_gb(path), 2))
+                row.update(rule="dirty", action="save", why=f"merged into {refs[0]}, uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=plan_size(path))
             elif not st["safe"]:
                 row["why"] = "; ".join(st["why"])
             elif not refs or not merged_into(path, refs):
@@ -1497,11 +1512,11 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             elif nonregenerable(path) is None or nonregenerable(path):
                 row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join((nonregenerable(path) or ["(git could not list them)"])[:3]))
             else:
-                row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=round(size_gb(path), 2))
+                row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=plan_size(path))
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):
             dirs = [] if inside(path, busy) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
             if dirs and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["idle_days"]:
-                sizes = [(n, round(size_gb(os.path.join(path, n)), 2)) for n in dirs]
+                sizes = [(n, plan_size(os.path.join(path, n))) for n in dirs]
                 row.update(rule="idle", action="trim", trim=[n for n, _ in sizes], gb=round(sum(g for _, g in sizes), 2),
                            why=f"idle >= {conf['idle_days']} d ({row['why']}): drops {', '.join(n for n, _ in sizes)}; source, changes and commits stay")
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled") \
@@ -1509,7 +1524,7 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             nm = os.path.join(path, "node_modules")
             if os.path.isdir(nm) and not os.path.islink(nm) and lock_of(path)[1] and not inside(path, busy) and git(path, "check-ignore", "-q", "node_modules/")[0] == 0 \
                     and not git(path, "ls-files", "--", "node_modules")[1] and not is_workspace(path) and not has_outward_links(nm):
-                row.update(rule="pool", action="pool", gb=round(size_gb(nm), 2), why="one install per lockfile: node_modules becomes a link to the project's shared install" + (f" ({row['why']})" if row["why"] else ""))
+                row.update(rule="pool", action="pool", gb=plan_size(nm), why="one install per lockfile: node_modules becomes a link to the project's shared install" + (f" ({row['why']})" if row["why"] else ""))
     return rows
 
 
@@ -1596,7 +1611,11 @@ def scratch_plan(main, conf, busy):
 
 def tidy_run(main, conf, dry=True):
     """The one path for `tidy --dry-run` and the real run: plan, then (not dry) remove each `remove` row after one more safety look / 한 길"""
-    rows = tidy_plan(main, conf, busy_paths()) + scratch_plan(main, conf, busy_paths())      # scratch only when the knob is on
+    PLAN_SIZED[0] = bool(dry)
+    try:
+        rows = tidy_plan(main, conf, busy_paths()) + scratch_plan(main, conf, busy_paths())      # scratch only when the knob is on
+    finally:
+        PLAN_SIZED[0] = True
     if dry:
         return rows
     expire_saved(main, conf)
@@ -1604,6 +1623,9 @@ def tidy_run(main, conf, dry=True):
         if row.get("ignored"):
             notify_once(main, row, f"hivemux would tidy your idle merged worktree {row['path']} but keeps it: {row['why']}. Move or delete those files, or the worktree, yourself", conf)
     for row in rows:
+        if row["action"] in ("trim", "save", "remove", "pool") and not row["gb"]:      # measured now, just before it is acted on / 손대기 직전에 잰다
+            row["gb"] = round(sum(size_gb(os.path.join(row["path"], n)) for n in row["trim"]) if row["action"] == "trim" else
+                              size_gb(os.path.join(row["path"], "node_modules") if row["action"] == "pool" else row["path"]), 2)
         if row["action"] == "trim":
             if inside(row["path"], busy_paths()):                      # started something since the plan / 계획 뒤에 무언가 시작함
                 row.update(action="keep", why="changed while tidying: something is running in it")
@@ -1807,10 +1829,17 @@ def tidy_auto(now=None):
                 tidy_state_write(main, st)
                 continue
             MERGED_DEADLINE[0] = time.time() + TIDY_PROJECT       # what is not judged in time is judged by the next run / 못 한 판단은 다음 번에
+            PLAN_CURSOR[0] = st.get("cursor", 0)
             try:
                 tidy_run(main, conf, dry=False)
             finally:
                 MERGED_DEADLINE[0] = 0.0
+            total = len(worktrees_of(main))
+            if PLAN_DONE[0] < total:                                  # out of time: the rest next tick / 나머지는 다음 틱에
+                st["cursor"] = (PLAN_CURSOR[0] + PLAN_DONE[0]) % total
+                tip = ""
+            else:
+                st["cursor"] = 0
             if low:
                 low_disk(main, conf, free, st)
             st.update(tip=tip, at=now)
