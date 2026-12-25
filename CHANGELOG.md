@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.131 — 2026-12-25
+
+- `hivemux team watch add <name> … --replaces <old-name>` is for a renamed check: when it passes, it closes the old one's open fail or not-yet (exact names, same team; an unknown old name is an error and nothing is added). `hivemux team queue submit --resends a,b` takes several parents, and naming any link of a re-send chain closes the open reject it leads to.
+- `hivemux team send --replaces m<id>` settles exactly the messages it names (the receiver is told which ids); finding older ones by hash is only a printed hint.
+- Messages from one sender that queue behind a busy role reach it in one turn: the newest carries the text, older ones ride along as "also read" and are acknowledged with it. A message the sender withdrew or replaced no longer gets a "closed, no reply" notice, and a turn that ends an action without a message back tells its sender.
+- Typing into a pane takes one lock per pane, so `/rename n1` and an inbox message can no longer come out as one line. A role whose turn is over with only background shells left counts as resting, so its inbox text is typed.
+- A rejected queue piece closes its notice when it is sent again, `Done:` leaves it open while the piece is still rejected, and a rejected piece is not a submission. A dropped piece closes the owner's notice without a second wake-up, and work left open is followed even when its acknowledgement came first.
+- A waiting answer says "text in its prompt box" only when text is really there; a resting role with an empty box is typed now. Waits answered by a message to the waiter are not told again, and only `kind: action` replies close a wait.
+- `hivemux team ask`: `--help` prints usage and an unknown option is refused (each used to post a question card with that text); usage lists `--update`, `--changed`, `--withdraw` and `--checked`. `hivemux worktree add --help` prints usage instead of making a worktree named `--help`, and `hivemux ps` refuses unknown options and a pane that does not exist.
+- A timed-out watch or check gets SIGTERM and a short grace before SIGKILL, so its traps can clean up. `worktree done` finds the owner of a `cd X && cmd &` subshell. Revive no longer mistakes another tmux server's resume for work on its pane.
+- Team page: question link pills wrap and stay inside their card at 390 px wide, send holds (busy, dialog, draft, unseen) are said the same on the page and from the server, and report timeline bars stay at least 3 px with their own hit area while diet circles of one lane never overlap.
+- Team page: the escape audit covers every expression in text nodes, with tests that fail on a planted unescaped one.
+
 ## 0.1.130 — 2026-12-23
 
 - The office window is now called HQ (본부): the sidebar button, the menu's first item and `hivemux hq`. `hivemux office` still works, and the bee scene is still the bee office.
