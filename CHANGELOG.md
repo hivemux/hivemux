@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `hivemux team queue submit` and `hivemux team watch add` print the team's open rejects and failing checks, and take `--resends <name>` (a piece sent back) or `--replaces <name>` (a renamed check) to say which one they settle, or `--new` to say they are new work. Naming a link and `--new` together is a usage error; the queue's own internal check prints nothing.
+
 ## 0.1.131 — 2026-12-25
 
 - `hivemux team watch add <name> … --replaces <old-name>` is for a renamed check: when it passes, it closes the old one's open fail or not-yet (exact names, same team; an unknown old name is an error and nothing is added). `hivemux team queue submit --resends a,b` takes several parents, and naming any link of a re-send chain closes the open reject it leads to.
