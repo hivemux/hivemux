@@ -1372,6 +1372,8 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 row["why"] = "not merged"
             elif idle_hours(path, reg) < conf["merged_hours"]:
                 row["why"] = f"merged, touched {idle_hours(path, reg):.1f} h ago (< {conf['merged_hours']} h)"
+            elif nonregenerable(path):
+                row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join(nonregenerable(path)[:3]))
             else:
                 row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=round(size_gb(path), 2))
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):

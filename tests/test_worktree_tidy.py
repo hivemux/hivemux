@@ -413,5 +413,24 @@ class Tidy(unittest.TestCase):
         self.assertNotIn(self.b, calls)
 
 
+    def test_clean_merged_with_env_local_is_kept_and_the_owner_hears_once(self):
+        open(os.path.join(self.a, ".gitignore"), "w").write(".env.local\n")
+        sh("git", "-C", self.a, "add", ".gitignore")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore", date="2020-01-01T00:00:00")
+        p = self.add(self.a, "clean1")
+        self.reg[p] = {"role": "dev", "at": 0}
+        open(os.path.join(p, ".env.local"), "w").write("SECRET=1\n")
+        row = self.plan(self.a, dry=True)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertIn("ignored files not regenerable: .env.local", row["why"])
+        self.assertEqual(self.fyi, [])
+        self.plan(self.a, dry=False)
+        self.plan(self.a, dry=False)
+        self.assertTrue(os.path.isfile(os.path.join(p, ".env.local")))
+        self.assertEqual(len(self.fyi), 1)
+        os.remove(os.path.join(p, ".env.local"))
+        self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "remove")
+
+
 if __name__ == "__main__":
     unittest.main()
