@@ -33,6 +33,18 @@ class AskHelp(unittest.TestCase):
                 team.ask_cmd("s", ["--halp"])
         self.assertEqual(self.calls, [])
 
+    def test_usage_shows_update_takes_the_question_and_empty_update_says_so(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            team.ask_cmd("s", ["--help"])
+        self.assertTrue(any("--update <id>" in l and "<question>" in l for l in out.getvalue().splitlines()))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                team.ask_cmd("s", ["--update", "x", "--changed", "y"])
+        self.assertIn("new question text", err.getvalue())
+        self.assertEqual(self.calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

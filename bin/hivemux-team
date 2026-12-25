@@ -4971,11 +4971,11 @@ def ask_cmd(session, args):
     파일과 링크. 역할이 직접 적었더니 모양이 제각각이라 화면이 놓치는 것이 있었다."""
     opts, links, rec, role_id, text, mark, again = [], [], "", None, [], {}, False
     usage = tr("hivemux team ask <질문> [--option 글]... [--recommend A] [--link '이름|경로']... [--role R]\n"
-               "hivemux team ask --update <id> [--changed <한 줄>]    올린 질문을 고침\n"
+               "hivemux team ask <질문> [--option 글]... --update <id> [--changed <한 줄>]    올린 질문을 고침 (새 질문 글을 다시 적어야 함)\n"
                "hivemux team ask --withdraw <id> <이유>              질문을 거둠\n"
                "hivemux team ask --checked <id>                      확인했다고 표시",
                "hivemux team ask <question> [--option T]... [--recommend A] [--link 'name|path']... [--role R]\n"
-               "hivemux team ask --update <id> [--changed <line>]    update a posted question\n"
+               "hivemux team ask <question> [--option T]... --update <id> [--changed <line>]    update a posted question (give the new question text again)\n"
                "hivemux team ask --withdraw <id> <reason>            withdraw a question\n"
                "hivemux team ask --checked <id>                      mark it checked")
     if any(a in ("-h", "--help") for a in args):
@@ -5014,6 +5014,8 @@ def ask_cmd(session, args):
         print(question_mark(session, what, mark.get("--checked") or mark.get("--withdraw"), reason=question))
         return
     if not question:
+        if "--update" in mark:
+            die(tr("질문이 비었습니다: --update 는 새 질문 글(과 선택지)을 다시 적어야 합니다. 이전 글은 남지 않습니다", "The question is empty: --update needs the new question text (and choices) again; the old text is not kept") + "\n" + usage)
         die(tr("질문이 비었습니다", "The question is empty"))
     if opts and not 2 <= len(opts) <= 6:
         die(tr("선택지는 2~6개입니다 (고를 것이 없으면 --option 없이 질문만)", "Give 2 to 6 choices (none for an open question)"))
