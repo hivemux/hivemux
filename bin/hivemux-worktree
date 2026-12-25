@@ -1147,6 +1147,35 @@ def newest_change(d):
     return max(best, int(git(d, "log", "-1", "--format=%ct")[1] or 0))
 
 
+REGENERABLE = set(BUILD_DIRS) | {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store", ".parcel-cache", ".turbo", ".gradle"}
+
+
+def nonregenerable(d):
+    """Ignored files/folders that are not build output: .env*, local config, data. A tree holding one is never removed (its content would be lost, and secrets must not go into git objects) / 되살릴 수 없는 무시된 파일"""
+    rc, out = git(d, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", t=120)
+    bad = []
+    for l in out.splitlines() if rc == 0 else []:
+        name = l.rstrip("/").rsplit("/", 1)[-1]
+        if name not in REGENERABLE and not name.endswith((".pyc", ".pyo")):
+            bad.append(l)
+    return bad
+
+
+def notify_once(main, row, text, conf):
+    """One --fyi per worktree and reason, remembered in the project's .hivemux/tidy-told.txt / 같은 일로 한 번만"""
+    path = os.path.join(main, ".hivemux", "tidy-told.txt")
+    key = row["path"] + "\t" + row["why"][:40]
+    try:
+        told = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        told = []
+    if key in told or not conf["notify"]:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "a", encoding="utf-8").write(key + "\n")
+    notify_owner(main, row, text)
+
+
 def trim_candidates(d):
     """Top-level build folders that git ignores and tracks nothing in, real folders (not links): regenerable, the source stays / 되살릴 수 있는 빌드 폴더"""
     out = []
@@ -1270,7 +1299,13 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
         else:
             st = state(path, busy, sized=False)
             others = [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]
+            keep_ignored = []
             if not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
+                    and idle_hours(path, reg) >= conf["dirty_days"] * 24:
+                keep_ignored = nonregenerable(path)
+            if keep_ignored:
+                row.update(rule="dirty", ignored=True, why="ignored files not regenerable: " + ", ".join(keep_ignored[:3]))
+            elif not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
                 row.update(rule="dirty", action="save", why=f"merged into {refs[0]}, uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=round(size_gb(path), 2))
             elif not st["safe"]:
@@ -1308,6 +1343,9 @@ def tidy_run(main, conf, dry=True):
         return rows
     expire_saved(main, conf)
     for row in rows:
+        if row.get("ignored"):
+            notify_once(main, row, f"hivemux would tidy your idle merged worktree {row['path']} but keeps it: {row['why']}. Move or delete those files, or the worktree, yourself", conf)
+    for row in rows:
         if row["action"] == "trim":
             if inside(row["path"], busy_paths()):                      # started something since the plan / 계획 뒤에 무언가 시작함
                 row.update(action="keep", why="changed while tidying: something is running in it")
@@ -1336,7 +1374,7 @@ def tidy_run(main, conf, dry=True):
             row.update(action="saved", ref=ref)
             log(main, f"tidy dirty\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{ref}")
             if conf["notify"]:
-                notify_owner(main, row, f"hivemux tidied your idle worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): its uncommitted changes are saved for {conf['saved_days']} days; bring it back with `hivemux worktree restore {ref[len(SAVED):]}`")
+                notify_owner(main, row, f"hivemux tidied your idle worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): its uncommitted changes are saved for {conf['saved_days']} days; bring it back with `hivemux worktree restore {ref[len(SAVED):]}` (all changes come back unstaged; ignored build output is not saved)")
             continue
         if row["action"] != "remove":
             continue

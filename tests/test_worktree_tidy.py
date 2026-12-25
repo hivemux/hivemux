@@ -249,6 +249,30 @@ class Tidy(unittest.TestCase):
         sh("git", "-C", self.a, "update-ref", ref, sh("git", "-C", self.a, "commit-tree", sh("git", "-C", self.a, "rev-parse", "HEAD^{tree}"), "-m", "old", date="2020-01-01T00:00:00"))
         self.assertEqual(wt.expire_saved(self.a, c), [ref])
 
+    def test_dirty_with_env_local_is_kept_and_the_owner_hears_once(self):
+        p = self.dirty(self.a, "envy")
+        self.reg[p] = {"pane": "%1", "role": "dev", "at": int(time.time()) - 86400 * 10}
+        open(os.path.join(self.a, ".gitignore"), "a").write(".env.local\n__pycache__/\n")
+        sh("git", "-C", self.a, "add", ".gitignore")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore", date="2020-01-01T00:00:00")
+        sh("git", "-C", p, "merge", "-q", "main")
+        open(os.path.join(p, ".env.local"), "w").write("SECRET=1\n")
+        os.makedirs(os.path.join(p, "__pycache__"))
+        open(os.path.join(p, "__pycache__", "x.pyc"), "w").write("x")
+        self.old(p, days=10)
+        row = self.plan(self.a, dry=True)[p]
+        self.assertEqual(row["action"], "keep")
+        self.assertIn("ignored files not regenerable: .env.local", row["why"])
+        self.assertEqual(self.fyi, [])                                     # a dry run tells nobody
+        self.plan(self.a, dry=False)
+        self.plan(self.a, dry=False)
+        self.assertTrue(os.path.isfile(os.path.join(p, ".env.local")))
+        self.assertEqual(wt.saved_refs(self.a), [])
+        self.assertEqual(len(self.fyi), 1)                                 # once, not every run
+        os.remove(os.path.join(p, ".env.local"))
+        self.old(p, days=10)
+        self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "save")  # __pycache__ alone is regenerable
+
 
 if __name__ == "__main__":
     unittest.main()
