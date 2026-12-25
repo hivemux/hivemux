@@ -84,6 +84,8 @@ class FileRoots(unittest.TestCase):
     def test_the_page_shows_the_servers_reason_for_every_preview_kind_and_the_seam_has_no_file_read(self):
         h = open(os.path.join(R, "share", "office", "team.html"), encoding="utf-8").read()
         self.assertIn("r.text().then(x => Promise.reject(x))", h)
+        self.assertIn("const own = $('#qprevfr')", h)                  # the app shell too
+        self.assertIn("if (!own.isConnected) return;", h)
         self.assertIn("gone = () => !el.isConnected", h)      # a slower earlier preview never writes into the next one
         self.assertIn(".catch(() => bad(''))", h)             # a network error shows text, not an empty box
         self.assertIn("if (isFrame || isImg)", h)

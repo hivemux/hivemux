@@ -1630,11 +1630,14 @@ function qPreview(path) {
     <button class="btn" type="button" data-act="qopen" data-p="${esc(path)}">${tr('브라우저에서 열기', 'Open in the browser')}</button><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
   qpwBind(box);
   if (HM_SHELL) {
-    const fail = why => { const t = $('#qprevfr') || $('#qprevimg') || $('#qprevtxt'); if (t) t.textContent = (typeof why === 'string' && why) || tr('파일을 읽지 못했습니다', 'Could not read the file'); };
+    // this call's own element: a slower earlier preview must not write into the next one (same ids every time)
+    const own = $('#qprevfr') || $('#qprevimg') || $('#qprevtxt');
+    const fail = why => { const t = own.isConnected ? own : null; if (t) t.textContent = (typeof why === 'string' && why) || tr('파일을 읽지 못했습니다', 'Could not read the file'); };
     hmNet('GET', url).then(r => r.ok ? r.json() : r.text().then(x => Promise.reject(x))).then(f => {
+      if (!own.isConnected) return;
       if (!f || typeof f.b64 !== 'string') return fail();
       const bytes = Uint8Array.from(atob(f.b64), c => c.charCodeAt(0)), text = () => new TextDecoder().decode(bytes);
-      const img = $('#qprevimg'), fr = $('#qprevfr'), t = $('#qprevtxt');
+      const img = own.id === 'qprevimg' ? own : null, fr = own.id === 'qprevfr' ? own : null, t = own.id === 'qprevtxt' ? own : null;
       if (img) { const i = document.createElement('img'); i.alt = name; i.src = 'data:' + f.ctype + ';base64,' + f.b64; img.append(i); }
       else if (fr && f.ctype === 'text/html') { const i = document.createElement('iframe'); i.setAttribute('sandbox', 'allow-scripts'); i.title = name; i.srcdoc = text(); fr.replaceWith(i); }
       else if (fr) fr.textContent = tr('이 파일은 여기서 미리 볼 수 없습니다. 브라우저에서 여십시오', 'This file cannot be previewed here. Open it in the browser');
