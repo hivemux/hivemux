@@ -5169,6 +5169,32 @@ def answer_question(folder, index, head="", qid=""):
 NOT_USER_RE = re.compile(r"\s*(<[a-z]+([-_][a-z]+)+[\s>]|\[(Cross-session|SYSTEM)|Another Claude session|\(hivemux|/)", re.I)
 
 
+MSG_FROM_RE = re.compile(r"\s*\[m[0-9a-f]+\] from ([^\s:]+): (.*)", re.S)
+
+
+def page_answer_text(pane, rest):
+    """The question heads and the user's answers of a team-page delivery, read from the message or, when it was long, from the message file it points to
+    (only inside this role's inbox) / 팀 화면 답 전달문에서 질문 제목과 사용자의 답. 길면 가리키는 파일에서 (이 역할의 받은편지함 안만)"""
+    body = rest
+    m = re.match(r"read (\S+\.msg)\s*$", rest.strip())
+    if m:
+        found = role_of(pane)
+        if not found:
+            return ""
+        import hivemux_inbox
+        path = os.path.realpath(m.group(1))
+        if not path.startswith(os.path.realpath(os.path.join(hivemux_inbox.Inbox(found[1]).root, found[3]["id"])) + os.sep):
+            return ""
+        try:
+            body = open(path, encoding="utf-8").read().split("\n---\n", 1)[-1]
+        except OSError:
+            return ""
+    body = body.strip()
+    if not body.startswith(PAGE_ANSWER_HEAD):
+        return ""
+    return " ".join(body[len(PAGE_ANSWER_HEAD):].split())
+
+
 def on_prompt(pane, text=""):
     """bin/hivemux-hook, UserPromptSubmit in a role's window: the user is talking with that role, so its diet
     waits for the conversation (@hivemux-asked). Its questions stay as they are: the role closes one when the
@@ -5182,7 +5208,16 @@ def on_prompt(pane, text=""):
         if found:
             import hivemux_inbox
             hivemux_inbox.Inbox(found[1]).ack(found[3]["id"], text)      # its turn began: the message is delivered / 턴이 시작됐다: 전달됨
-    if was_typed(pane, text) or NOT_USER_RE.match(PASTED_RE.sub("", text)):
+    typed = was_typed(pane, text)               # taken off the mark either way / 표시는 어느 쪽이든 지운다
+    mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
+    if mine and mine.group(1) == "user" and role_of(pane):
+        said = page_answer_text(pane, mine.group(2))          # the user's page answer: the role's reply to it is kept like any answer to the user / 사용자의 팀 화면 답: 그 답장도 남긴다
+        if said:
+            tmux("set", "-p", "-t", pane, "@hivemux-lastq", said[:600])
+            tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
+            return
+    teammate = bool(mine) and not mine.group(1).startswith("user/")      # a [m<id>] message that is not a page answer or the phone's: hivemux's or a teammate's / 팀 화면 답이나 폰이 아닌 [m<id>] 메시지
+    if typed or teammate or NOT_USER_RE.match(PASTED_RE.sub("", text)):         # a teammate's [m<id>] message is never the user's talk / 팀원의 메시지는 사용자의 말이 아니다
         return
     found = role_of(pane)
     if found:
@@ -5258,6 +5293,9 @@ def question_wake(session, role, head=""):
     return tr("깨웠습니다", "Woke it") if got else tr("보관했습니다, 역할이 쉬면 전달합니다", "Kept; delivered when the role rests")
 
 
+PAGE_ANSWER_HEAD = "(hivemux team page) The user answered your questions; hivemux wrote them in questions.md: "   # the delivery's start; on_prompt knows it by this / 전달문의 앞부분
+
+
 def question_answer(session, answers):
     """The team page's Send and Send all: answers [{"index", "head", "text"}] go to the roles that asked, one message
     per role (each wakes once), straight, not through the lead; each is written under its question and marked
@@ -5303,8 +5341,7 @@ def question_answer(session, answers):
             # the same heading may head several questions (one role, one minute): the start of the question tells them apart / 같은 제목이 여럿일 수 있어 질문 첫 줄로 가른다
             tag = lambda i: WAITING_RE.sub("", lines[i][3:]).strip() + (" \u00b7 \u201c" + first[i][:50] + "\u201d" if first.get(i) else "")
             parts = [f"[{tag(i)}] {text}" for i, text in items.items()]
-            msgs.append((who["id"], pane, ai("(hivemux 팀 화면) 사용자가 질문에 답했습니다. questions.md 에는 hivemux 가 적었습니다: ",
-                                  "(hivemux team page) The user answered your questions; hivemux wrote them in questions.md: ") + " / ".join(parts)))
+            msgs.append((who["id"], pane, PAGE_ANSWER_HEAD + " / ".join(parts)))
             sent.append((label(who), who["id"]))
             done.update(items)
         # the answers under their questions, from the bottom up so the line numbers above stay right
