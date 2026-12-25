@@ -22,6 +22,7 @@ class Tidy(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.t, True)
+        self.root0 = wt.ROOT
         self.saved = {k: getattr(wt, k) for k in ("busy_paths", "registry", "keep_read", "notify_owner", "project_name")}
         self.busy, self.reg, self.keeps, self.fyi = {}, {}, {}, []
         wt.busy_paths = lambda: self.busy
@@ -272,6 +273,69 @@ class Tidy(unittest.TestCase):
         os.remove(os.path.join(p, ".env.local"))
         self.old(p, days=10)
         self.assertEqual(self.plan(self.a, dry=True)[p]["action"], "save")  # __pycache__ alone is regenerable
+
+
+    def lockwt(self, main, name, lock="L2\n"):
+        p = self.add(main, name)
+        open(os.path.join(p, "package-lock.json"), "w").write(lock)
+        sh("git", "-C", p, "add", "package-lock.json")
+        sh("git", "-C", p, "commit", "-qm", "lock " + name)
+        os.makedirs(os.path.join(p, "node_modules", "pkg"))
+        open(os.path.join(p, "node_modules", "pkg", "i.js"), "w").write(name)
+        return p
+
+    def test_same_lockfile_shares_one_install_and_removing_one_keeps_the_other(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        open(os.path.join(self.a, ".gitignore"), "w").write("node_modules/\n")
+        open(os.path.join(self.a, "package-lock.json"), "w").write("L1\n")                 # main's lockfile differs from the two below
+        sh("git", "-C", self.a, "add", ".gitignore", "package-lock.json")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore")
+        w1, w2 = self.lockwt(self.a, "w1"), self.lockwt(self.a, "w2")
+        rows = self.plan(self.a, dry=True)
+        self.assertEqual((rows[w1]["action"], rows[w2]["action"]), ("pool", "pool"))
+        self.assertFalse(os.path.islink(os.path.join(w1, "node_modules")))        # a dry run changes nothing
+        self.plan(self.a, dry=False)
+        l1, l2 = os.path.join(w1, "node_modules"), os.path.join(w2, "node_modules")
+        self.assertTrue(os.path.islink(l1) and os.path.islink(l2))
+        self.assertEqual(os.path.realpath(l1), os.path.realpath(l2))
+        self.assertTrue(os.path.realpath(l1).startswith(os.path.realpath(wt.ROOT)))   # under the place, not in a worktree
+        self.assertFalse(os.path.realpath(l1).startswith(w1) or os.path.realpath(l1).startswith(w2))
+        self.assertTrue(os.path.isfile(os.path.join(l2, "pkg", "i.js")))
+        self.assertEqual(sh("git", "-C", w1, "status", "--porcelain"), "")
+        self.assertTrue(wt.remove(w1)[0])
+        self.assertTrue(os.path.isfile(os.path.join(l2, "pkg", "i.js")))          # w2 still works
+        self.plan(self.a, dry=False)
+        self.assertTrue(os.path.isdir(os.path.dirname(os.path.realpath(l2))))     # still linked: not collected
+
+    def test_new_worktree_links_the_pool_and_another_project_never_shares(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        for m in (self.a, self.b):
+            open(os.path.join(m, ".gitignore"), "w").write("node_modules/\n")
+            sh("git", "-C", m, "add", ".gitignore")
+            sh("git", "-C", m, "commit", "-qm", "ignore")
+        w1 = self.lockwt(self.a, "w1")
+        self.plan(self.a, dry=False)
+        w3 = self.add(self.a, "w3")
+        open(os.path.join(w3, "package-lock.json"), "w").write("L2\n")
+        self.assertEqual(os.path.realpath(wt.share_node_modules(self.a, w3)), os.path.dirname(os.path.realpath(os.path.join(w1, "node_modules"))))
+        self.assertEqual(os.path.realpath(os.path.join(w3, "node_modules")), os.path.realpath(os.path.join(w1, "node_modules")))
+        wb = self.lockwt(self.b, "wb")                       # same lock content, other project: its own install
+        self.plan(self.b, dry=False)
+        self.assertNotEqual(os.path.realpath(os.path.join(wb, "node_modules")), os.path.realpath(os.path.join(w1, "node_modules")))
+        self.assertTrue(os.path.islink(os.path.join(w1, "node_modules")))
+
+    def test_running_worktree_and_unlisted_pool_are_left_alone(self):
+        wt.ROOT = os.path.join(self.t, "place")
+        self.addCleanup(setattr, wt, "ROOT", self.root0)
+        open(os.path.join(self.a, ".gitignore"), "w").write("node_modules/\n")
+        sh("git", "-C", self.a, "add", ".gitignore")
+        sh("git", "-C", self.a, "commit", "-qm", "ignore")
+        w1 = self.lockwt(self.a, "w1")
+        self.busy = {w1: ["node"]}
+        self.assertNotEqual(self.plan(self.a, dry=False)[w1]["action"], "moved")
+        self.assertFalse(os.path.islink(os.path.join(w1, "node_modules")))        # an install may be running in it
 
 
 if __name__ == "__main__":

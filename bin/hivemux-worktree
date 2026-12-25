@@ -730,41 +730,99 @@ def take_from_pool(main, project, name, base):
 LOCKS = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
 
 
+def lock_of(d):
+    """(lockfile name, short hash of its content) of the checkout, or ("", "") / 잠금 파일 이름과 내용 해시"""
+    import hashlib
+    lock = next((l for l in LOCKS if os.path.isfile(os.path.join(d, l))), "")
+    try:
+        return (lock, hashlib.sha1(open(os.path.join(d, lock), "rb").read()).hexdigest()[:16]) if lock else ("", "")
+    except OSError:
+        return "", ""
+
+
+def install_pool(main, h):
+    """The one real install for (this project, lockfile hash): under the place, never inside a worktree (`done` there would delete it) / 한 설치"""
+    return os.path.join(ROOT, project_name(main), ".installs", h, "node_modules")
+
+
+def hide_link(main):
+    # .gitignore's "node_modules/" does not match a link: keep git (and `worktree done`) from seeing it as new
+    # .gitignore 의 "node_modules/" 는 링크에 맞지 않는다: git (와 `worktree done`) 이 새 파일로 보지 않게
+    rc, ex = git(main, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+    if rc == 0 and ex.strip():
+        try:
+            os.makedirs(os.path.dirname(ex.strip()), exist_ok=True)
+            cur = open(ex.strip()).read() if os.path.exists(ex.strip()) else ""
+            if "/node_modules\n" not in cur + "\n":
+                open(ex.strip(), "a").write(("" if cur.endswith("\n") or not cur else "\n") + "/node_modules\n")
+        except OSError:
+            pass
+
+
 def share_node_modules(main, dest):
-    """Link dest/node_modules to the install of the main checkout that has the same lockfile.
+    """Link dest/node_modules to the pooled install of its lockfile hash (even when main's lockfile differs), else to the main checkout's when the lockfile is the same.
     A real install writes a new path per file and macOS fseventsd never frees a path (deleting frees nothing); the link is one path.
-    Returns the folder linked, or "". / 같은 잠금 파일을 가진 주 체크아웃의 설치로 node_modules 를 잇는다.
-    설치는 파일마다 새 경로를 만들고 macOS fseventsd 는 경로를 풀어 주지 않는다 (지워도 안 줄어듦). 링크는 경로 하나다"""
-    lock = next((l for l in LOCKS if os.path.isfile(os.path.join(dest, l))), "")
+    Returns the folder linked, or "". / 같은 잠금 파일의 풀 설치로 (주 체크아웃과 달라도), 없으면 같은 주 체크아웃의 것으로 잇는다"""
+    lock, h = lock_of(dest)
     if not lock or os.path.lexists(os.path.join(dest, "node_modules")):
         return ""
-    try:
-        mine = open(os.path.join(dest, lock), "rb").read()
-    except OSError:
+    pooled_nm = install_pool(main, h)
+    nm = os.path.join(main, "node_modules")           # never a sibling worktree: `done` there would delete the install under the link / 다른 워크트리는 안 된다
+    if os.path.isdir(pooled_nm):
+        src = pooled_nm
+    elif os.path.isdir(nm) and not os.path.islink(nm) and lock_of(main)[1] == h:
+        src = nm
+    else:
         return ""
-    for d in [main]:                                  # never a sibling worktree: `done` there would delete the install under the link
-        nm = os.path.join(d, "node_modules")           # 다른 워크트리는 안 된다: 거기서 done 하면 링크 밑의 설치가 지워진다
-        if os.path.islink(nm) or not os.path.isdir(nm):
-            continue
+    os.symlink(src, os.path.join(dest, "node_modules"))
+    hide_link(main)
+    return os.path.dirname(src) if src == pooled_nm else main
+
+
+def pool_installs(main, d, busy):
+    """Turn d's real node_modules into a link to the project's one install for its lockfile hash: the first one is moved into the pool, a later one with the same hash is dropped for the link.
+    Returns "moved", "linked" or "" / d 의 진짜 node_modules 를 그 잠금 해시의 설치 하나로 잇는다"""
+    nm = os.path.join(d, "node_modules")
+    lock, h = lock_of(d)
+    if not h or not os.path.isdir(nm) or os.path.islink(nm) or inside(d, busy) or git(d, "ls-files", "--", "node_modules")[1]:
+        return ""
+    if git(d, "check-ignore", "-q", "node_modules/")[0] != 0:
+        return ""
+    target = install_pool(main, h)
+    if os.path.isdir(target):
+        shutil.rmtree(nm, ignore_errors=True)
+        what = "linked"
+    else:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
         try:
-            if open(os.path.join(d, lock), "rb").read() != mine:
-                continue
+            os.rename(nm, target)
         except OSError:
-            continue
-        os.symlink(nm, os.path.join(dest, "node_modules"))
-        # .gitignore's "node_modules/" does not match a link: keep git (and `worktree done`) from seeing it as new
-        # .gitignore 의 "node_modules/" 는 링크에 맞지 않는다: git (와 `worktree done`) 이 새 파일로 보지 않게
-        rc, ex = git(main, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-        if rc == 0 and ex.strip():
-            try:
-                os.makedirs(os.path.dirname(ex.strip()), exist_ok=True)
-                cur = open(ex.strip()).read() if os.path.exists(ex.strip()) else ""
-                if "/node_modules\n" not in cur + "\n":
-                    open(ex.strip(), "a").write(("" if cur.endswith("\n") or not cur else "\n") + "/node_modules\n")
-            except OSError:
-                pass
-        return d
-    return ""
+            return ""                                  # another disk: leave it / 다른 디스크면 그대로
+        what = "moved"
+    if os.path.lexists(nm):
+        return ""
+    os.symlink(target, nm)
+    hide_link(main)
+    return what
+
+
+def gc_installs(main):
+    """Drop pooled installs no worktree of this project links to any more, once a day old / 아무도 잇지 않는 풀 설치를 지운다"""
+    root = os.path.join(ROOT, project_name(main), ".installs")
+    if not os.path.isdir(root):
+        return []
+    used = set()
+    for path, _, _ in worktrees_of(main):
+        nm = os.path.join(path, "node_modules")
+        if os.path.islink(nm):
+            used.add(os.path.realpath(nm))
+    gone = []
+    for h in sorted(os.listdir(root)):
+        nm = os.path.join(root, h, "node_modules")
+        if os.path.realpath(nm) not in used and time.time() - os.path.getmtime(os.path.join(root, h)) > 86400:
+            shutil.rmtree(os.path.join(root, h), ignore_errors=True)
+            gone.append(h)
+    return gone
 
 
 def default_base(main):
@@ -1322,6 +1380,12 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 sizes = [(n, round(size_gb(os.path.join(path, n)), 2)) for n in dirs]
                 row.update(rule="idle", action="trim", trim=[n for n, _ in sizes], gb=round(sum(g for _, g in sizes), 2),
                            why=f"idle >= {conf['idle_days']} d ({row['why']}): drops {', '.join(n for n, _ in sizes)}; source, changes and commits stay")
+        if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled") \
+                and os.path.realpath(path) != os.path.realpath(main):
+            nm = os.path.join(path, "node_modules")
+            if os.path.isdir(nm) and not os.path.islink(nm) and lock_of(path)[1] and not inside(path, busy or []) and git(path, "check-ignore", "-q", "node_modules/")[0] == 0 \
+                    and not git(path, "ls-files", "--", "node_modules")[1]:
+                row.update(rule="pool", action="pool", gb=round(size_gb(nm), 2), why="one install per lockfile: node_modules becomes a link to the project's shared install" + (f" ({row['why']})" if row["why"] else ""))
     return rows
 
 
@@ -1357,6 +1421,11 @@ def tidy_run(main, conf, dry=True):
             if conf["notify"]:
                 notify_owner(main, row, f"hivemux dropped the build folders ({', '.join(row['trim'])}, {row['gb']:.1f} GB) of your idle worktree {row['path']}; source, changes and commits are untouched: reinstall/rebuild when you come back")
             continue
+        if row["action"] == "pool":
+            row["action"] = pool_installs(main, row["path"], busy_paths()) or "keep"
+            if row["action"] != "keep":
+                log(main, f"tidy pool\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{row['action']}")
+            continue
         if row["action"] == "save":
             st = state(row["path"], busy_paths(), sized=False)
             if [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]:
@@ -1390,6 +1459,7 @@ def tidy_run(main, conf, dry=True):
         log(main, f"tidy {row['rule']}\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G")
         if conf["notify"]:
             notify_owner(main, row, f"hivemux tidied your worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): {row['why']}; its commits are in {row['branch']} / main")
+    gc_installs(main)
     return rows
 
 
@@ -1407,8 +1477,8 @@ def cmd_tidy(args, js):
         return 0
     for r in rows:
         print(f"{r['gb']:5.1f}G {r['action']:8} {r['rule'] or '-':7} {r['branch']:28} {r['path']}  — {r['why']}")
-    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim', 'save')):.1f} GB" if dry else
-          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed', 'saved')):.1f} GB")
+    print(tr("지울 것 (시험 실행): ", "Would remove (dry run): ") + f"{sum(r['gb'] for r in rows if r['action'] in ('remove', 'trim', 'save', 'pool')):.1f} GB" if dry else
+          tr("확보: ", "Freed: ") + f"{sum(r['gb'] for r in rows if r['action'] in ('removed', 'trimmed', 'saved', 'moved', 'linked')):.1f} GB")
     return 0
 
 
