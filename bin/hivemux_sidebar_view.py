@@ -2220,21 +2220,36 @@ def notify_changes(items, seen, sent, now, emit):
             body += tr(f" · 셸이 {BG_REST // 60}분 동안 조용함", f" · shell quiet for {BG_REST // 60} min")
             body += f" · {what[:40]}{'…' if len(what) > 40 else ''}" if what else ""
         osc = "\x1b]777;notify;%s;%s\x07" % (clean(task_name(p)), clean(body))
-        # The terminal adds its own window title to a notification (Ghostty: "mysession / claude", the window the
-        # person is looking at, not the task's). Set the title to the task's for the moment, then back.
-        # 터미널은 알림에 자기 창 제목을 붙인다 (보고 있는 창의 것이지 작업의 것이 아니다): 잠깐 작업의 제목으로 바꿨다가 되돌린다
-        title = lambda pane: clean(tmux("display", "-p", "-t", pane, "#{T:set-titles-string}"))
-        mine = hivemux_ident.my_pane()
-        back = None
-        if mine and tmux("show", "-gv", "set-titles").strip() == "on":
-            osc = "\x1b]2;%s\x07%s" % (title(pid), osc)
-            back = "\x1b]2;%s\x07" % title(mine)
+        # The terminal puts its own window title on a notification (Ghostty: as the subtitle). Windows of one session
+        # share a title ("proj / claude"), so tmux's title cannot tell the task's window from the one on screen: send
+        # the task's name as the title just before the notice, in the same write, then let tmux set its own again.
+        # 터미널은 알림에 자기 창 제목을 붙인다 (Ghostty: 부제). 한 세션의 창들은 제목이 같아서 (tmux 제목으로는 작업의
+        # 창과 보이는 창을 못 가른다) 알림 바로 앞에 같은 쓰기로 작업 이름을 제목으로 보내고, 뒤에 tmux 가 제 제목을 다시 쓰게 한다
+        back = tmux("show", "-gv", "set-titles").strip() == "on"
+        if back:
+            osc = "\x1b]2;%s\x07%s" % (clean(task_name(p)), osc)
         # tmux passthrough: ESC doubled inside / tmux 패스스루: 안의 ESC 는 두 번
         send_raw(osc)
         if back:
-            # the terminal reads the title when it shows the notice, a moment after the escape: put ours back later
-            # 터미널은 알림을 띄울 때 (이스케이프를 받고 잠시 뒤) 제목을 읽는다: 되돌리기는 나중에
-            threading.Timer(TITLE_BACK, send_raw, (back,)).start()
+            # the terminal reads the title when it shows the notice, a moment after the escape: tmux's comes back later
+            # 터미널은 알림을 띄울 때 (이스케이프를 받고 잠시 뒤) 제목을 읽는다: tmux 제목은 나중에
+            TITLE_GEN[0] += 1
+            threading.Timer(TITLE_BACK, title_back, (TITLE_GEN[0],)).start()
+
+
+TITLE_GEN = [0]       # the last notice's number: only its timer gives the titles back / 마지막 알림의 번호: 그 타이머만 제목을 돌려준다
+
+
+def title_back(gen):
+    """Every attached terminal gets tmux's own title again, each its window's: tmux writes the title when the
+    string changes, so change it and change it back (a title sent by escape is not tmux's, it never rewrites it)
+    붙은 터미널마다 tmux 의 제목을 그 창 것으로 다시 쓰게 한다: tmux 는 문자열이 바뀔 때 쓰므로 바꿨다 되돌린다"""
+    if gen != TITLE_GEN[0]:
+        return
+    cur = tmux("show", "-gv", "set-titles-string").rstrip("\n")
+    if cur:
+        tmux("set", "-g", "set-titles-string", cur + " ")
+        tmux("set", "-g", "set-titles-string", cur)
 
 
 TITLE_BACK = 2.0      # seconds the task's title stays on the terminal for the notice / 알림이 읽도록 작업 제목을 두는 초
