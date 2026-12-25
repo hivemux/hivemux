@@ -31,12 +31,15 @@ class Ask(unittest.TestCase):
         patcher = unittest.mock.patch.dict(os.environ, {"TMUX_PANE": "%1", "TMUX": "/x,1,0"})
         patcher.start()
         self.addCleanup(patcher.stop)
-        txt = self.run_ask("지금 올릴까요?", "--option", "올림 — 바로", "--option", "보류 — 나중에", "--recommend", "a", "--link", "시안|/a/b.html")
+        page = os.path.join(self.d, "a", "b.html")  # links must sit inside the project folder
+        os.makedirs(os.path.dirname(page))
+        open(page, "w").close()
+        txt = self.run_ask("지금 올릴까요?", "--option", "올림 — 바로", "--option", "보류 — 나중에", "--recommend", "a", "--link", "시안|" + page)
         self.assertIn("## 기획 · ", txt)
         self.assertIn("(waiting for an answer)", txt)
         self.assertIn("(recommended) A. 올림 — 바로", txt)
         self.assertIn("\nB. 보류 — 나중에", txt)
-        self.assertIn("[시안](/a/b.html)", txt)
+        self.assertIn("[시안](" + page + ")", txt)
 
     def test_an_open_question_has_no_choices_and_two_questions_are_two_headings(self):
         txt = self.run_ask("--role", "dev", "이름을 알려 주세요")
