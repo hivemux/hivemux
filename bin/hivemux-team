@@ -5705,7 +5705,7 @@ def _next_at(w, now):
     return int(now + 86400)
 
 
-def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks="", replaces="", new=False):
+def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks="", replaces="", new=False, internal=False):
     """A role hands a check to hivemux. only: the team named with -s; a pane of another team is not that team's role
     역할이 확인을 hivemux 에 맡긴다. only: -s 로 정한 팀. 다른 팀의 칸은 그 팀의 역할이 아니다"""
     import datetime
@@ -5734,6 +5734,8 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
         if blocks.strip() not in known:
             die(f"--blocks {blocks.strip()}: not a lane the queue ships (known: {', '.join(sorted(known)) or 'none; no queue in team.toml'})")
     replaces = replaces.strip()
+    if replaces and new:
+        die("--replaces and --new contradict each other: it is either the same check renamed or a new one")
     if replaces:                  # an explicit link only: the old name must be a watch of this team, else nothing is recorded / 이름 그대로, 없으면 아무것도 안 한다
         if replaces == name:
             die("--replaces names another watch than this one")
@@ -5764,8 +5766,9 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
         w["fail_since"], w["fail_line"] = old["fail_since"], old.get("fail_line", "")
         w["blocks"] = w["blocks"] or old.get("blocks", "")
     _watch_write(path, w)
-    for line in hivemux_ledger.watch_added(team_dir(folder), name, replaces, new):
-        print(line)
+    if not internal:                      # hivemux's own watch (queue on) is no check of a role: no hint, no record / hivemux 자신의 감시는 기록도 안내도 없다
+        for line in hivemux_ledger.watch_added(team_dir(folder), name, replaces, new):
+            print(line)
     watch_runner(folder)
     when = f"{at} {days or 'daily'}" if at else f"every {w['every'] // 60} min"
     print(f"watch {name} on: {when}, first run {time.strftime('%H:%M', time.localtime(w['due']))}, " + ("until it passes" if end == "pass" else "no end" if end == "never" else
@@ -6152,6 +6155,8 @@ def queue_cmd(session, args):
                 rest.append(args[i])
                 i += 1
         msg = o.get("message")
+        if o.get("resends") and o.get("new"):
+            die("--resends and --new contradict each other: it re-sends a rejected piece or it is new work")
         if len(rest) != 1 or not msg:
             die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>] [--new]")
         q, sess, folder = queue_of(session)
@@ -6259,7 +6264,7 @@ def queue_cmd(session, args):
         q, sess, folder = queue_of(session)
         team = load(team_dir(folder))
         lead = next((r for r in team["role"] if r.get("lead")), team["role"][0])
-        watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"], only=sess)
+        watch_add("", "queue", f"{shlex.quote(sys.executable)} {shlex.quote(os.path.realpath(__file__))} -s {shlex.quote(sess)} queue run", every="2m", until="never", rid=lead["id"], only=sess, internal=True)
         print(tr("줄 감시를 켰습니다 (2분마다)", "Queue watch on (every 2 minutes)"))
     elif sub == "off":
         q, sess, folder = queue_of(session)

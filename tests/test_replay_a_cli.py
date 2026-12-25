@@ -57,6 +57,21 @@ class WatchAddCli(unittest.TestCase):
                 team.watch_cmd("A", "", ["bogus"])
         self.assertIn("--new", team.__doc__ or open(os.path.join(BIN, "hivemux-team")).read())
 
+    def test_internal_queue_watch_prints_and_records_nothing(self):
+        out = out_of(team.watch_add, "", "queue", "true", every="2m", until="never", rid="lead", only="A", internal=True)
+        self.assertNotIn("Open failing", out)
+        self.assertFalse(os.path.exists(os.path.join(team.team_dir(self.a), "watch-adds.log")))
+
+    def test_replaces_with_new_is_refused_and_adds_nothing(self):
+        with self.assertRaises(SystemExit):
+            self.add("A", "new-smoke", "--replaces", "old-smoke", "--new")
+        self.assertFalse(os.path.exists(os.path.join(team.watch_dir(self.a), "new-smoke.json")))
+        self.assertFalse(os.path.exists(os.path.join(team.team_dir(self.a), "watch-adds.log")))
+
+    def test_same_name_readd_with_new_stays_linked(self):
+        self.add("A", "old-smoke", "--new")
+        self.assertEqual(self.log(self.a)[-1][2], "linked")
+
 
 class QueueSubmitCli(QBase):
     def test_submit_prints_hint_and_takes_new(self):
@@ -76,6 +91,17 @@ class QueueSubmitCli(QBase):
         self.assertNotIn("a1", text)
         rows = [l.split("\t") for l in open(os.path.join(q.q, "submits.log")).read().splitlines()]
         self.assertEqual([r[3] for r in rows], ["shown-not-linked", "new"])
+
+    def test_resends_with_new_is_refused_and_queues_nothing(self):
+        q = self.q()
+        saved = (team.queue_of, team._my_pane)
+        self.addCleanup(lambda: [setattr(team, n, v) for n, v in zip(("queue_of", "_my_pane"), saved)])
+        team.queue_of = lambda s: (q, "A", "/x")
+        team._my_pane = lambda: ""
+        w = self.work("r2", {"c3.txt": "1\n2\n3\n"}, "c3")
+        with self.assertRaises(SystemExit):
+            out_of(team.queue_cmd, "A", ["submit", "c3", "-m", "Fix: c3", "--dir", w, "--role", "r2", "--resends", "a1", "--new"])
+        self.assertFalse(os.path.exists(os.path.join(q.q, "submits.log")))
 
 
 if __name__ == "__main__":
