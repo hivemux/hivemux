@@ -36,7 +36,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team inbox status|run [-s S]
                                               (a script, a watch) say something to a role: it goes in as a prompt once the role is at rest
                                               with an empty prompt; exit 3 when it did not get in within --wait (default 30) / 스크립트가 역할에게 말하기
-  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... | run | status | ship-now | config --batch N --every T | on | off [-s S]
+  hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--resends <name> | --new] | run | status | ship-now | config --batch N --every T | on | off [-s S]
                                               the integration queue: a role hands finished commits in; hivemux stacks them in order, tests the
                                               tip once, ships a batch, runs the checks, tells only the role it is about (bin/hivemux_queue.py)
                                               통합 줄: 역할이 끝낸 커밋을 넣으면 차례로 쌓고, 끝을 한 번 시험하고, 배포하고, 확인하고, 관계있는 역할에게만 알린다
@@ -46,7 +46,7 @@ other by name with Claude Code's messages between sessions.
   hivemux-team trust [-s S]                   answer yes to the folder trust question in the roles waiting on it / 폴더 신뢰 질문에 예
   hivemux-team report [<date>] [-s S]         the team's day as JSON (states, hand-offs, diets, files, tokens) / 팀의 하루 (JSON)
   hivemux-team summarize [<date>] [-s S]      a small model writes the day's story to .hivemux/reports/<date>.md / 하루 이야기
-  hivemux-team watch add <name> --run CMD [--mark CMD] [--every 30m | --at HH:MM [--days weekdays]] [--until pass|never|DATE]
+  hivemux-team watch add <name> --run CMD [--mark CMD] [--every 30m | --at HH:MM [--days weekdays]] [--until pass|never|DATE] [--replaces <old> | --new]
                                               (a role) repeat a check; wake the role only when it fails / 확인을 되풀이, 실패할 때만 역할을 깨운다
   hivemux-team watch list|stop <name> [-s S]  the project's watches / 프로젝트의 감시
   hivemux-team diet <role> [-s S]             put a role on a diet now (or at its next rest) / 역할을 지금 (또는 다음 쉴 때) 다이어트
@@ -85,6 +85,7 @@ import hivemux_waits         # who waits on whom, from the notes (waits_loop)
 import hivemux_records       # role records in SQLite (ref add/search/show/export)
 import hivemux_testing       # panes a test still runs for (state "test")
 import hivemux_queue         # the integration queue (stall checks read its lock)
+import hivemux_ledger        # the open fails a new watch is shown against
 import hivemux_logs          # ledgers that move earlier years out (handoffs.log, states.log, files.log, honey.log)
 # 지난해를 옮기는 장부
 
@@ -5704,7 +5705,7 @@ def _next_at(w, now):
     return int(now + 86400)
 
 
-def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks="", replaces=""):
+def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid="", only="", blocks="", replaces="", new=False):
     """A role hands a check to hivemux. only: the team named with -s; a pane of another team is not that team's role
     역할이 확인을 hivemux 에 맡긴다. only: -s 로 정한 팀. 다른 팀의 칸은 그 팀의 역할이 아니다"""
     import datetime
@@ -5763,6 +5764,8 @@ def watch_add(pane, name, run, mark="", every="", at="", days="", until="", rid=
         w["fail_since"], w["fail_line"] = old["fail_since"], old.get("fail_line", "")
         w["blocks"] = w["blocks"] or old.get("blocks", "")
     _watch_write(path, w)
+    for line in hivemux_ledger.watch_added(team_dir(folder), name, replaces, new):
+        print(line)
     watch_runner(folder)
     when = f"{at} {days or 'daily'}" if at else f"every {w['every'] // 60} min"
     print(f"watch {name} on: {when}, first run {time.strftime('%H:%M', time.localtime(w['due']))}, " + ("until it passes" if end == "pass" else "no end" if end == "never" else
@@ -5812,13 +5815,16 @@ def watch_cmd(session, pane, args, rid=""):
         o, i = {}, 2
         while i < len(args):
             k = args[i]
-            if k.startswith("--") and i + 1 < len(args):
+            if k == "--new":
+                o["new"] = True
+                i += 1
+            elif k.startswith("--") and i + 1 < len(args):
                 o[k[2:]] = args[i + 1]
                 i += 2
             else:
                 die(f"Unknown option: {k}")
         watch_add(pane, args[1], o.get("run", ""), o.get("mark", ""), o.get("every", ""), o.get("at", ""), o.get("days", ""),
-                  o.get("until", ""), rid, session, o.get("blocks", ""), o.get("replaces", ""))
+                  o.get("until", ""), rid, session, o.get("blocks", ""), o.get("replaces", ""), bool(o.get("new")))
     elif sub == "stop" and len(args) == 2:
         if not watch_stop(folder, args[1], "stopped by " + (found[3]["id"] if found else "user")):
             die(f"No such watch: {args[1]}")
@@ -5828,7 +5834,7 @@ def watch_cmd(session, pane, args, rid=""):
             last = w.get("last") or {}
             print(f"{w['name']}\t{w['role']}\t{'on' if w.get('on') else 'off'}\t{last.get('line', '-')}\t{watch_result(folder, w)}")
     else:
-        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD] [--blocks <lane>] [--replaces <old-name>]\n"
+        die(f"{WATCH} add <name> --run '<cmd>' [--mark '<cmd>'] [--every 30m | --at 09:00 [--days weekdays]] [--until pass|never|YYYY-MM-DD] [--blocks <lane>] [--replaces <old-name> | --new]\n"
             f"{WATCH} list | stop <name>")
 
 
@@ -6133,7 +6139,10 @@ def queue_cmd(session, args):
         o, rest, i = {"check": []}, [], 1
         names = {"-m": "message", "--message": "message", "--check": "check", "--dir": "dir", "--role": "role", "--resends": "resends"}
         while i < len(args):
-            if args[i] in names and i + 1 < len(args):
+            if args[i] == "--new":
+                o["new"] = True
+                i += 1
+            elif args[i] in names and i + 1 < len(args):
                 if names[args[i]] == "check":
                     o["check"].append(args[i + 1])
                 else:
@@ -6144,7 +6153,7 @@ def queue_cmd(session, args):
                 i += 1
         msg = o.get("message")
         if len(rest) != 1 or not msg:
-            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>]")
+            die("hivemux-team queue submit <task> -m 'Fix: …' [--check CMD]... [--dir PATH] [--role R] [--resends <rejected name>] [--new]")
         q, sess, folder = queue_of(session)
         pane = _my_pane()
         found = role_of(pane) if pane else None
@@ -6152,10 +6161,12 @@ def queue_cmd(session, args):
         if not role:
             die(tr("역할 이름이 필요합니다 (--role)", "Name the role (--role)"))
         try:
-            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"], o.get("resends", ""))
+            stem = q.submit(role, rest[0], os.path.realpath(o.get("dir") or os.getcwd()), msg, o["check"], o.get("resends", ""), bool(o.get("new")))
         except ValueError as e:
             die(str(e))
         print(tr("줄에 넣었습니다: ", "Queued: ") + os.path.basename(stem))
+        for line in q.shown_hint(role, q.shown):
+            print(line)
     elif sub == "drop":
         o, rest, i = {}, [], 1
         while i < len(args):
