@@ -1630,8 +1630,8 @@ function qPreview(path) {
     <button class="btn" type="button" data-act="qopen" data-p="${esc(path)}">${tr('브라우저에서 열기', 'Open in the browser')}</button><button class="btn" type="button" data-act="qprevx">${tr('닫기', 'Close')}</button></div>${body}</div>`;
   qpwBind(box);
   if (HM_SHELL) {
-    const fail = () => { const t = $('#qprevfr') || $('#qprevimg') || $('#qprevtxt'); if (t) t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); };
-    hmNet('GET', url).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(f => {
+    const fail = why => { const t = $('#qprevfr') || $('#qprevimg') || $('#qprevtxt'); if (t) t.textContent = (typeof why === 'string' && why) || tr('파일을 읽지 못했습니다', 'Could not read the file'); };
+    hmNet('GET', url).then(r => r.ok ? r.json() : r.text().then(x => Promise.reject(x))).then(f => {
       if (!f || typeof f.b64 !== 'string') return fail();
       const bytes = Uint8Array.from(atob(f.b64), c => c.charCodeAt(0)), text = () => new TextDecoder().decode(bytes);
       const img = $('#qprevimg'), fr = $('#qprevfr'), t = $('#qprevtxt');
@@ -1642,9 +1642,16 @@ function qPreview(path) {
     }).catch(fail);
     return;
   }
+  // a frame or an image loads by its own URL and cannot show why it failed: ask once first, and show the reason instead of a blank frame
+  // 틀이나 그림은 자기 주소로 불러와 실패 이유를 못 보인다: 먼저 한 번 물어 비어 있는 대신 이유를 보인다
+  const why = t => r => r.text().then(x => { if (t) t.textContent = x || tr('파일을 읽지 못했습니다', 'Could not read the file'); });
+  if (isFrame || isImg) {
+    hmNet('GET', url).then(r => { if (!r.ok) { const d = document.createElement('div'); d.className = 'txt'; (box.querySelector('iframe') || box.querySelector('.img')).replaceWith(d); return why(d)(r); } }).catch(() => {});
+    return;
+  }
   const t = $('#qprevtxt');
-  if (t) hmNet('GET', url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
-    .catch(() => { t.textContent = tr('파일을 읽지 못했습니다', 'Could not read the file'); });
+  if (t) hmNet('GET', url).then(r => r.ok ? r.text() : r.text().then(x => Promise.reject(x))).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
+    .catch(x => { t.textContent = (typeof x === 'string' && x) || tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
 const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
 function renderTurn(m) {

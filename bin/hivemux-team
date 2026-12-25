@@ -4864,6 +4864,7 @@ def question_mark(session, what, key, question="", opts=(), rec="", links=(), ch
     """A role's answer to a refresh: checked (still valid), update (the same card, rewritten), withdraw (gone, with the reason)
     갱신 요청에 대한 역할의 답: 그대로 (확인함), 고침 (같은 카드를 다시 씀), 거둠 (이유와 함께 지난 질문으로)"""
     session, folder = project(session)
+    check_links(folder, links)
     path = os.path.join(team_dir(folder), "questions.md")
     now = int(time.time())
     team = load(team_dir(folder))
@@ -5029,6 +5030,7 @@ def ask_cmd(session, args):
         print(question_mark(session, "update", mark["--update"], question=question, opts=opts, rec=rec, links=links, changed=mark.get("--changed", "")))
         return
     session, folder = project(session)
+    check_links(folder, links)
     team = load(team_dir(folder))
     role = next((r for r in team["role"] if r["id"] == role_id), None) if role_id else None
     if not role:
@@ -5261,6 +5263,39 @@ FILE_TYPES = {".html": "text/html", ".htm": "text/html", ".md": "text/plain", ".
 FILE_MAX = 6 * 1024 * 1024
 
 
+def file_roots(folder):
+    """The folders a link may point into: the project's, then [files] roots of team.toml (absolute, read-only), as real paths"""
+    try:
+        extra = (load(team_dir(folder), strict=False).get("files") or {}).get("roots") or []
+    except (ValueError, OSError):
+        extra = []
+    out = [os.path.realpath(folder)]
+    for r in extra if isinstance(extra, list) else []:
+        r = os.path.expanduser(str(r))
+        if os.path.isabs(r):
+            out.append(os.path.realpath(r))
+    return out
+
+
+def link_real(folder, path):
+    """The real path of a link target if it lies inside the project folder or a [files] root (symlinks and ../ resolved first); else dies with the rule"""
+    p = os.path.expanduser(str(path or "").strip())
+    real = os.path.realpath(p if os.path.isabs(p) else os.path.join(folder, p))
+    if not any(real == r or real.startswith(r.rstrip(os.sep) + os.sep) for r in file_roots(folder)):
+        die(tr(f"프로젝트 폴더 밖의 파일입니다: {path} (team.toml 의 [files] roots = [\"<절대 경로>\"] 에 폴더를 적으면 읽기만 허용됩니다)",
+               f"That file is outside the project folder: {path} (to allow a folder read-only, list it in team.toml: [files] roots = [\"<absolute dir>\"])"))
+    return real
+
+
+def check_links(folder, links):
+    """A link to a path outside the allowed folders fails now, not later as a card the page cannot open (addresses are left alone)
+    허용 밖 경로는 카드가 되기 전에 실패한다 (주소는 그대로 둔다)"""
+    for l in links:
+        target = (l.partition("|")[2] or l).strip()
+        if target and not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|#", target):
+            link_real(folder, target)
+
+
 def project_file(session, path, max_bytes=0):
     """A file a question points to (a mock-up, a screenshot, a note), read from this computer for the team page, which
     may be on another computer: {name, ctype, size, b64}. Only inside the project's folder, only these kinds, at most FILE_MAX
@@ -5268,11 +5303,7 @@ def project_file(session, path, max_bytes=0):
     프로젝트 폴더 안, 이 종류만, 최대 FILE_MAX"""
     import base64
     session, folder = project(session)
-    p = os.path.expanduser(str(path or "").strip())
-    real = os.path.realpath(p if os.path.isabs(p) else os.path.join(folder, p))
-    root = os.path.realpath(folder)
-    if not (real == root or real.startswith(root + os.sep)):
-        die(tr("프로젝트 폴더 밖의 파일입니다", "That file is outside the project folder"))
+    real = link_real(folder, path)
     ctype = FILE_TYPES.get(os.path.splitext(real)[1].lower())
     if not ctype:
         die(tr("미리 볼 수 없는 종류의 파일입니다", "That kind of file cannot be previewed"))
