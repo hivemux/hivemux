@@ -6258,6 +6258,9 @@ def tell_cmd(session, args):
     if frm and (frm == "user" or not re.fullmatch(r"[A-Za-z0-9._-]+", frm)
                 or any(r["id"] == frm for r in load(team_dir(project(session)[1]))["role"])):
         die(tr("--from 은 도구 이름입니다 (user 나 역할 이름은 안 됩니다)", "--from names a tool (not user nor a role)"))
+    if not frm and not found and (os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_SESSION_ID")):
+        die(tr("이 대화의 칸을 찾지 못해 보낸 사람을 알 수 없습니다 (user 로 기록하지 않습니다)",
+               "cannot tell which pane this conversation is in, so the sender is unknown (not recording it as user)"))
     sender = (f"{other}/" if other else "") + (frm or (found[3]["id"] if found else "user"))
     hits = []
     if repl:

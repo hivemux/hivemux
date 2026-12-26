@@ -17,6 +17,13 @@ PANE = {"role": "dev", "cmd": "claude", "pane": "%1"}
 
 
 class SendTest(unittest.TestCase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):          # a plain terminal unless a test says otherwise
+            os.environ.pop(k, None)
+
     def go(self, panes, typed, args=("dev", "hello", "there")):
         self.d = getattr(self, "d", None) or tempfile.mkdtemp()
         with mock.patch.object(team, "project", return_value=("s", self.d)), mock.patch.object(team, "load", return_value={"role": [{"id": "dev", "lead": True}]}), \
@@ -41,6 +48,19 @@ class SendTest(unittest.TestCase):
         t, kick = self.go([PANE], True)
         text = t.call_args[0][1]
         self.assertRegex(text, r"^\[m[0-9a-f]+\] from user: hello there$")
+
+    def test_inside_claude_with_no_pane_is_refused_never_user(self):
+        for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):
+            with self.subTest(k):
+                os.environ[k] = "1"
+                with self.assertRaises(SystemExit):
+                    self.go([PANE], True)
+                os.environ.pop(k)
+
+    def test_inside_claude_a_tool_name_or_a_found_role_still_sends(self):
+        os.environ["CLAUDECODE"] = "1"
+        t, kick = self.go([PANE], True, args=("dev", "x", "--from", "hivemux"))
+        self.assertRegex(t.call_args[0][1], r"from hivemux: x$")
 
     def test_a_tool_can_say_it_is_the_sender(self):
         t, kick = self.go([PANE], True, args=("dev", "idle server", "--from", "hivemux"))
