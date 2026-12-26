@@ -68,7 +68,7 @@ if ! t has-session -t "=$name" 2>/dev/null; then
   # tmux reads a name as a format: a # in it is doubled, else #(...) in it ran and the name came out changed
   # tmux 는 이름을 형식으로 읽는다: 그 안의 # 은 두 번. 아니면 #(...) 가 실행되고 이름이 바뀌어 나왔다
   t new-session -d -s "${name//#/##}" -c "$dir" -n claude
-  keys "=$name:claude" shell " claude -n $(printf '%q' "$name")" Enter
+  keys "=$name:claude" shell " $(printf '%q' "$HM_BIN/hivemux-claude") -n $(printf '%q' "$name")" Enter
   t new-window -d -t "=$name:" -c "$dir" -n shell
   echo "hm: $(say "새 세션" "new session") '$name' ($dir)"
 fi

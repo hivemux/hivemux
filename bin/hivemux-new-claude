@@ -36,6 +36,6 @@ name="$(cat "$answer" 2>/dev/null)"
 # tmux reads a name as a format: a # in it is doubled, else #(...) in it ran and the name came out changed
 # tmux 는 이름을 형식으로 읽는다: 그 안의 # 은 두 번. 아니면 #(...) 가 실행되고 이름이 바뀌어 나왔다
 pane="$("$TMUX_BIN" new-window -t "=$sess:" -c "$dir" -n "${name//#/##}" -P -F '#{pane_id}')" || exit 0
-keys "$pane" shell " claude -n $(printf '%q' "$name")" Enter
+keys "$pane" shell " $(printf '%q' "$HM_BIN/hivemux-claude") -n $(printf '%q' "$name")" Enter
 [ -n "$client" ] && "$(dirname "$(realpath "$0")")/hivemux-switch" -c "$client" "$sess"
 exit 0

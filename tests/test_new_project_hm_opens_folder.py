@@ -49,7 +49,7 @@ class HmOpensProjectTest(unittest.TestCase):
             self.assertEqual(new_window[0][-4:], ["-c", proj, "-n", "shell"])
             keys = [c for c in calls if c[0] == "send-keys"]
             self.assertEqual(len(keys), 1)
-            self.assertIn("claude -n my-app", keys[0][-2])
+            self.assertIn("hivemux-claude -n my-app", keys[0][-2])
             self.assertEqual(calls[-1], ["switch-client", "-c", "/dev/fake-client", "-t", "=my-app"])
 
     def test_hm_on_a_missing_folder_fails_and_starts_nothing(self):

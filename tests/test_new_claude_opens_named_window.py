@@ -66,7 +66,8 @@ class NewClaudeTest(unittest.TestCase):
         self.assertIn("-n reviewer", new[0])
         self.assertIn("-t =proj:", new[0])
         keys = [c for c in calls if c.startswith("send-keys")]
-        self.assertEqual(keys, ["send-keys -t %7  claude -n reviewer Enter"])
+        self.assertEqual(len(keys), 1, keys)
+        self.assertRegex(keys[0], r"^send-keys -t %7  \S*/bin/hivemux-claude -n reviewer Enter$")   # wrapper: agent view off
 
 
 if __name__ == "__main__":
