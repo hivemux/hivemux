@@ -3093,7 +3093,10 @@ def gate_cmd(session, args, sub=""):
             pass
     if sub == "sync":
         on = bool(cfg.get("main"))
-        was = hivemux_gate.is_on(hivemux_gate.config(td)) if os.path.exists(os.path.join(hivemux_gate.gdir(td), "on.json")) else False
+        try:
+            was = hivemux_gate.is_on(hivemux_gate.config(td))
+        except ValueError:
+            was = False                            # a corrupt state: sync rewrites it
         try:
             ok = hivemux_gate.sync(td, folder, cfg, ack="--ack" in args)
         except ValueError as e:

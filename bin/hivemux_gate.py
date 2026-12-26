@@ -116,14 +116,23 @@ def _patch_id(repo, c):
     return p.stdout.split()[0] if p.returncode == 0 and p.stdout.split() else ""
 
 
+def remote_tips(repo, base):
+    """Tips of the remote-tracking copies of the base branch (refs/remotes/*/<base>): what the remote already holds / 원격이 이미 가진 끝"""
+    rc, out = _git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/*/" + base)
+    return out.split() if rc == 0 else []
+
+
 def missing(team_dir, repo, old, new, c):
     """[] when old->new is allowed, else the commits (short hash) without a pass+go. Only a fast-forward is judged by its new
     commits; any other move of the base (reset back, rewrite) needs the new tip itself approved
     old->new 를 허락하면 [], 아니면 통과/허락 없는 커밋들. 빨리감기가 아닌 이동은 새 끝 자체가 허락돼야 한다"""
     ok_commits = _commits(repo, approved(team_dir))
+    tips = remote_tips(repo, c.get("base") or "")
     if old != ZERO and _git(repo, "merge-base", "--is-ancestor", old, new)[0] != 0:
-        return [] if new in ok_commits else [new[:12] + " (not a fast-forward)"]
-    args = ["rev-list", new] + (["^" + old] if old != ZERO else []) + ["^" + h for h in ok_commits]
+        if new in ok_commits or any(_git(repo, "merge-base", "--is-ancestor", new, t)[0] == 0 for t in tips):
+            return []
+        return [new[:12] + " (not a fast-forward)"]
+    args = ["rev-list", new] + (["^" + old] if old != ZERO else []) + ["^" + h for h in ok_commits + tips]
     rc, out = _git(repo, *args)
     todo = out.split() if rc == 0 else [new]
     bad, pe = [], paths_exempt(c)
@@ -282,8 +291,10 @@ def hook_text(team_dir, chained, base):
     pat = re.sub(r"([][\\.*^$])", r"\\\1", " refs/heads/" + base) + "$"
     return (f"#!/bin/sh\n{MARK}\nHM_PATH=$PATH; PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"
             f"if [ \"$1\" != prepared ]; then PATH=$HM_PATH; if [ -x {q(chained)} ]; then exec {q(chained)} \"$@\"; fi; exit 0; fi\n"
+            f"j=; [ -f {q(g + '/on.json')} ] && IFS= read -r j < {q(g + '/on.json')}\n"
+            f"if [ \"$j\" = '{{\"main\": false}}' ]; then PATH=$HM_PATH; if [ -x {q(chained)} ]; then exec {q(chained)} \"$@\"; fi; exit 0; fi\n"
             f"in=; while IFS= read -r l || [ -n \"$l\" ]; do in=\"$in$l\n\"; done\n"
-            f"if [ -n \"$in\" ] && printf '%s' \"$in\" | grep -qi {q(pat)} && ! {{ [ -f {q(g + '/on.json')} ] && grep -q '\"main\": false' {q(g + '/on.json')}; }}; then\n"
+            f"if [ -n \"$in\" ] && printf '%s' \"$in\" | grep -i {q(pat)} >/dev/null; then\n"
             f"  PY={q(sys.executable)}; [ -x \"$PY\" ] || PY=$(command -v python3)\n"
             f"  if [ -n \"$PY\" ] && [ -f {q(g + '/on.json')} ] && [ -f {q(g + '/hivemux_gate.py')} ]; then\n"
             f"    printf '%s' \"$in\" | GIT_NO_REPLACE_OBJECTS=1 \"$PY\" -I {q(g + '/hivemux_gate.py')} check {q(team_dir)} {q(base)} || exit 1\n"

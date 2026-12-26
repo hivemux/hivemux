@@ -528,6 +528,69 @@ class Round3(Base):
         self.assertIn("gate off", out)
 
 
+class Round4(Base):
+    """lead round 4: commits the remote already holds, corrupt state, big transactions, off before the read loop"""
+    def td(self, m):
+        return os.path.join(m, ".hivemux")
+
+    def test_pull_of_commits_already_on_origin_passes(self):
+        m = self.make("a")
+        bare = os.path.join(os.path.dirname(m), "origin.git")
+        git(os.path.dirname(m), "clone", "-q", "--bare", m, bare)
+        git(m, "remote", "add", "origin", bare)
+        git(m, "fetch", "-q", "origin")
+        git(m, "branch", "-q", "--set-upstream-to=origin/main", "main")
+        other = os.path.join(os.path.dirname(m), "other")
+        git(os.path.dirname(m), "clone", "-q", bare, other)
+        open(os.path.join(other, "bin.txt"), "w").write("x")
+        git(other, "add", "-A"); git(other, "commit", "-q", "-m", "someone else")
+        git(other, "push", "-q", "origin", "main")
+        p = git(m, "pull", "--ff-only", "-q", check=False)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.head(m), git(other, "rev-parse", "HEAD").stdout.strip())
+        h = self.commit_on(m, "bin/mine")                         # a local commit is still judged
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+    def test_sync_with_corrupt_state_has_no_traceback_and_fixes_it(self):
+        m = self.make("a")
+        open(os.path.join(self.td(m), "gate", "on.json"), "w").write("{not json")
+        saved = {n: getattr(T, n) for n in ("project", "load", "lang", "_my_pane", "role_of", "send_msg")}
+        self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
+        T.project = lambda s: ("p", m)
+        T.load = lambda td, **k: {"role": [], "gate": {"main": True, "base": "main"}}
+        T.lang = lambda: "en"
+        T._my_pane = lambda: ""
+        T.role_of = lambda pane: None
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            T.gate_cmd(None, [], "sync")
+        self.assertTrue(G.is_on(G.config(self.td(m))))
+
+    def test_big_transaction_with_base_has_no_broken_pipe(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        G.add_record(self.td(m), "pass", h, "qa"); G.add_record(self.td(m), "go", h, "lead")
+        tip = self.head(m)
+        inp = "start\nupdate refs/heads/main %s %s\n" % (h, tip) + "".join("create refs/tags/t%d %s\n" % (i, tip) for i in range(4000)) + "prepare\ncommit\n"
+        p = subprocess.run(["git", "update-ref", "--stdin"], cwd=m, input=inp, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr[-300:])
+        self.assertNotIn("Broken pipe", p.stderr)
+        self.assertNotIn("write error", p.stderr)
+        self.assertEqual(self.head(m), h)
+
+    def test_off_never_starts_python(self):
+        m = self.make("a")
+        g = os.path.join(self.td(m), "gate")
+        G.sync(self.td(m), m, {"main": False})
+        mark = os.path.join(m, "started")
+        open(os.path.join(g, "hivemux_gate.py"), "w").write("open(%r, 'w').write('x')\n" % mark)
+        tip = self.head(m)
+        subprocess.run(["git", "update-ref", "--stdin"], cwd=m, check=True, input="".join("create refs/tags/t%d %s\n" % (i, tip) for i in range(1000)), text=True)
+        self.assertEqual(git(m, "pack-refs", "--all", check=False).returncode, 0)
+        h = self.commit_on(m, "bin/x")
+        self.assertEqual(self.ff(m, h).returncode, 0)
+        self.assertFalse(os.path.exists(mark))
+
+
 class GuardRules(unittest.TestCase):
     def test_role_cannot_touch_gate(self):
         import hivemux_guard as gd
