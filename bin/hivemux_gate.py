@@ -242,7 +242,8 @@ def check(team_dir, repo, base, lines):
         bad = missing(team_dir, repo, old, new, c)
         if bad:
             return (f"main gate: {base} cannot move to {new[:12]}: no qa pass + lead go for {', '.join(bad[:5])}"
-                    f"{' ...' if len(bad) > 5 else ''}. qa: `hivemux team pass <hash> <result>`, lead: `hivemux team go <hash>`.")
+                    f"{' ...' if len(bad) > 5 else ''}. qa: `hivemux team pass <hash> <result>`, lead: `hivemux team go <hash>`."
+                    f" If git already changed your files before this refusal, look at `git status`, then run `git reset --hard HEAD`.")
     return ""
 
 

@@ -63,6 +63,7 @@ class Gate(Base):
         p = self.ff(m, h)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn(h[:12], p.stderr)
+        self.assertIn("git reset --hard HEAD", p.stderr)          # the way back if git moved the files first
         self.assertEqual(self.head(m), before)
 
     def test_2_pass_and_go_open_it(self):
