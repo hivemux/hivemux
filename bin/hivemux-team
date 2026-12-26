@@ -1025,6 +1025,24 @@ def folders():
     return {name: folder_of(name, rows) for name, rows in by.items()}
 
 
+def _main_pre_check(folder, d, new):
+    """The main gate asked before `git merge` / `git reset` runs in d: the refusal, or "" (not on the base branch, gate off, passed)"""
+    import hivemux_gate, hivemux_guard
+    try:
+        td = team_dir(folder)
+        c = hivemux_gate.config(td)
+        base = (c or {}).get("base") or ""
+        if not base or not hivemux_gate.is_on(c):
+            return ""
+        rc, cur = hivemux_guard.git(d, "rev-parse", "--abbrev-ref", "HEAD")
+        rc2, old = hivemux_guard.git(d, "rev-parse", "HEAD")
+        if rc or rc2 or cur != base:
+            return ""
+        return hivemux_gate.check(td, d, base, [f"{old} {new} refs/heads/{base}"])
+    except (OSError, ValueError):
+        return ""
+
+
 def team_dir(folder):
     # an unknown folder ("") must not mean the process's own cwd: a path that never exists / 모르는 폴더는 cwd 가 아니다
     return os.path.join(folder or "/dev/null", ".hivemux")
@@ -3113,7 +3131,8 @@ def guard(pane, data):
     if data.get("tool_name") == "Bash":
         d = hivemux_guard.judge_bash(ti.get("command") or "", data.get("cwd") or cwd, role["id"], reg, dict(team.get("queue") or {}),
                                      os.path.join(team_dir(folder), "queue"), os.path.join(team_dir(folder), "run", "guard"),
-                                     lead=bool(role.get("lead")), tr=tr, gate_on=bool((team.get("gate") or {}).get("main")))
+                                     lead=bool(role.get("lead")), tr=tr, gate_on=bool((team.get("gate") or {}).get("main")),
+                                     main_check=lambda d, new: _main_pre_check(folder, d, new))
     else:
         d = hivemux_guard.judge_write(ti.get("file_path") or ti.get("notebook_path") or "", data.get("cwd") or cwd, role["id"], reg, tr=tr,
                                      gate_on=bool((team.get("gate") or {}).get("main")))

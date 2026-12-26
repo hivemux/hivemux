@@ -163,7 +163,7 @@ def bypassed(queue_dir, now=None):
         return False
 
 
-def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambda ko, en: en, gate_on=False):
+def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambda ko, en: en, gate_on=False, main_check=None):
     """A deny decision (dict) for a role's Bash command, else None. reg: {worktree path: owner role id}; cfg: the [queue] table"""
     if gate_on:
         d = gate_deny(cmd, tr)
@@ -188,6 +188,11 @@ def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambd
                     open(f, "w").close()
                     return deny(tr(f"{d} 에 커밋하지 않은 변경이 있습니다. 브랜치를 바꾸면 그 일이 섞이거나 사라집니다. 커밋하거나 되돌린 뒤에 바꾸십시오. 정말 바꿔야 하면 같은 명령을 한 번 더.",
                                    f"{d} has uncommitted changes. Switching branch mixes or loses that work. Commit or discard it first. If you really must, run the same command once more."))
+            if gate_on and main_check and sub in ("merge", "reset"):
+                reason = main_move(sub, args, d, main_check)
+                if reason:
+                    return deny(tr(f"{reason} 아무것도 바뀌지 않았습니다 (git 이 작업 트리를 먼저 옮기지 않도록 미리 막았습니다).",
+                                   f"{reason} Nothing was changed (refused before git touches the work tree)."))
             if gate and not bypassed(queue_dir):
                 reason = merge_gate(sub, args, d, names)
                 if reason:
@@ -197,6 +202,20 @@ def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambd
             return deny(tr("gh pr merge 는 막혀 있습니다. 기본 브랜치로 직접 합치지 않습니다: `hivemux team queue submit` 으로 넣으십시오 (queue submit). 리드는 `hivemux team queue bypass --reason <이유>`.",
                            "gh pr merge is blocked. Do not merge into the base branch directly: use `hivemux team queue submit` (queue submit). The lead may `hivemux team queue bypass --reason <why>`."))
     return None
+
+
+def main_move(sub, args, d, main_check):
+    """Pre-check for `git merge <rev>` / `git reset --hard|--merge <rev>`: git moves the work tree before the ref hook can refuse,
+    so the main gate is asked first. main_check(dir, new full hash) -> a refusal or "" / git 은 ref 훅보다 먼저 작업 트리를 옮기므로 미리 묻는다"""
+    if sub == "merge" and {"--abort", "--continue", "--quit"} & set(args):
+        return ""
+    if sub == "reset" and not {"--hard", "--merge", "--keep"} & set(args):
+        return ""
+    pos = [a for a in args if not a.startswith("-")]
+    if not pos:
+        return ""
+    rc, new = git(d, "rev-parse", "--verify", "-q", pos[-1] + "^{commit}")
+    return main_check(d, new) if rc == 0 and new else ""
 
 
 def merge_gate(sub, args, d, names):
