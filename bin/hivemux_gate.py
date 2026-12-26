@@ -117,8 +117,12 @@ def _patch_id(repo, c):
 
 
 def remote_tips(repo, base):
-    """Tips of the remote-tracking copies of the base branch (refs/remotes/*/<base>): what the remote already holds / 원격이 이미 가진 끝"""
-    rc, out = _git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/*/" + base)
+    """Tip of the remote-tracking copy of the base branch on the remote that branch tracks (branch.<base>.remote, else origin):
+    what that remote already holds. Other remotes (a fork) are not trusted
+    그 브랜치가 따르는 원격(없으면 origin)이 이미 가진 끝. 다른 원격(포크)은 믿지 않는다"""
+    rc, name = _git(repo, "config", "--get", "branch.%s.remote" % base)
+    name = name if rc == 0 and name and name != "." else "origin"
+    rc, out = _git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/%s/%s" % (name, base))
     return out.split() if rc == 0 else []
 
 

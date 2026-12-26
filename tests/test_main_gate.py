@@ -551,6 +551,44 @@ class Round4(Base):
         h = self.commit_on(m, "bin/mine")                         # a local commit is still judged
         self.assertNotEqual(self.ff(m, h).returncode, 0)
 
+    def _remote(self, m, name, track=False):
+        bare = os.path.join(os.path.dirname(m), name + ".git")
+        git(os.path.dirname(m), "clone", "-q", "--bare", m, bare)
+        git(m, "remote", "add", name, bare)
+        git(m, "fetch", "-q", name)
+        if track:
+            git(m, "branch", "-q", "--set-upstream-to=%s/main" % name, "main")
+        other = os.path.join(os.path.dirname(m), "other-" + name)
+        git(os.path.dirname(m), "clone", "-q", bare, other)
+        open(os.path.join(other, "bin.txt"), "w").write(name)
+        git(other, "add", "-A"); git(other, "commit", "-q", "-m", "from " + name)
+        git(other, "push", "-q", "origin", "main")
+        return other
+
+    def test_fork_remote_fast_forward_is_refused(self):
+        m = self.make("a")
+        self._remote(m, "origin", track=True)
+        self._remote(m, "fork")
+        git(m, "fetch", "-q", "fork")
+        p = git(m, "merge", "--ff-only", "fork/main", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(git(m, "rev-parse", "--short=12", "fork/main").stdout.strip()[:7], p.stderr)
+
+    def test_main_tracking_upstream_still_pulls(self):
+        m = self.make("a")
+        other = self._remote(m, "upstream", track=True)
+        p = git(m, "pull", "--ff-only", "-q", check=False)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.head(m), git(other, "rev-parse", "HEAD").stdout.strip())
+
+    def test_no_tracking_config_uses_origin(self):
+        m = self.make("a")
+        other = self._remote(m, "origin")
+        git(m, "fetch", "-q", "origin")
+        p = git(m, "merge", "--ff-only", "origin/main", check=False)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.head(m), git(other, "rev-parse", "HEAD").stdout.strip())
+
     def test_reset_back_to_origin_is_refused(self):
         m = self.make("a")
         bare = os.path.join(os.path.dirname(m), "origin.git")
