@@ -626,7 +626,10 @@ class Tidy(unittest.TestCase):
         wt.MERGED_DEADLINE[0] = 0
         how = wt.merged_how(p, ["main"])
         self.assertTrue(how.startswith("patch-equal in main"), how)
-        self.assertIn("other commits", how)
+        self.assertIn("in main as other commits", how)
+        tip = sh("git", "-C", self.a, "commit-tree", "main^{tree}", "-p", "main", "-m", "e")       # another ref with another tip
+        sh("git", "-C", self.a, "update-ref", "refs/heads/trunk", tip)
+        self.assertIn("in trunk as other commits", wt.merged_how(p, ["trunk"]))
         self.assertTrue(wt.merged_into(p, ["main"]))
         p2 = self.add(self.a, "pf")
         self.assertTrue(wt.merged_how(p2, ["main"]).startswith("ancestor of main"))

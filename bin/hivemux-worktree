@@ -1266,7 +1266,7 @@ def merged_how(d, refs):
         for ref in refs:
             rc, out = git(d, "cherry", ref, "HEAD", t=120)
             if rc == 0 and not any(l.startswith("+") for l in out.splitlines()):
-                ans = "patch-equal in " + ref + " (its changes are in main as other commits)"
+                ans = "patch-equal in " + ref + " (its changes are in " + ref + " as other commits)"
                 break
             if rc != 0:
                 return ""                                         # unknown: not remembered / 모르면 기억하지 않는다
