@@ -30,6 +30,11 @@ class HqTopBar(unittest.TestCase):
         html = (OFFICE / "building.html").read_text(encoding="utf-8")
         self.assertIn(".seg.nav .navlabel { display: none; }", html)
 
+    def test_settings_segment_span_rule_skips_nav(self):
+        html = (OFFICE / "building.html").read_text(encoding="utf-8")
+        self.assertNotIn("\n.seg span {", html)
+        self.assertIn(".seg label > span {", html)
+
 
 if __name__ == "__main__":
     unittest.main()

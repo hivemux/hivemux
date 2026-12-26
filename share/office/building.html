@@ -63,7 +63,7 @@ body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--f-body); }
 .seg { display: flex; flex-wrap: wrap; gap: 4px; }
 .seg label { position: relative; }
 .seg input { position: absolute; opacity: 0; }
-.seg span { display: block; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; cursor: pointer; background: var(--panel); }
+.seg label > span { display: block; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; cursor: pointer; background: var(--panel); }
 .seg input:checked + span { border-color: var(--run); background: color-mix(in srgb, var(--run) 14%, var(--panel)); }
 .seg input:focus-visible + span { outline: 2px solid var(--run); outline-offset: 1px; }
 .city { display: flex; gap: 6px; }
