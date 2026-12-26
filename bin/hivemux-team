@@ -1687,7 +1687,7 @@ def board_of(folder):
     """The lead's board for the team page: its text and when it changed / 팀 화면에 보일 리드의 상황판: 글과 고친 시각"""
     path = board_path(folder)
     try:
-        return {"text": _read(path)[:BOARD_MAX * 3] + "".join("\n" + l for l in bypass_lines(folder)), "at": int(os.path.getmtime(path))}
+        return {"text": _read(path)[:BOARD_MAX * 3] + "".join("\n" + l for l in bypass_lines(folder) + disk_lines(folder)), "at": int(os.path.getmtime(path))}
     except OSError:
         return None
 
@@ -3068,6 +3068,18 @@ def bypass_lines(folder):
         if len(f) == 3 and f[0].isdigit() and int(f[0]) > time.time() - 86400:
             out.append(f"{time.strftime('%H:%M', time.localtime(int(f[0])))} {f[1]}: merge gate bypassed — {f[2]}")
     return out
+
+
+def disk_lines(folder):
+    """One board line while the disk is low (tidy writes .hivemux/disk-low.md and removes it when space is back): free space and the big folders outside hivemux / 디스크가 모자라는 동안 상황판 한 줄"""
+    import re
+    body = _read(os.path.join(folder, ".hivemux", "disk-low.md"))
+    m = re.search(r"Free (\d+)%", body)
+    if not m:
+        return []
+    big = re.findall(r"^- ([\d.]+) GB (.+?) \(outside hivemux", body, re.M)
+    names = ", ".join(f"{n} {float(g):.0f} GB" for g, n in big)
+    return [tr(f"디스크 {m.group(1)}% 남음: hivemux 밖 큰 폴더 {names} (지우지 않음)" if names else f"디스크 {m.group(1)}% 남음", f"Disk {m.group(1)}% free: big folders outside hivemux {names} (not deleted)" if names else f"Disk {m.group(1)}% free")]
 
 
 def role_of(pane):

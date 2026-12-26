@@ -212,6 +212,7 @@ class Tidy(unittest.TestCase):
         p = self.dirty(self.a, "dirty1")
         self.reg[p] = {"pane": "%1", "role": "dev", "at": int(time.time()) - 86400 * 10}
         want = sh("git", "-C", p, "status", "--porcelain")
+        self.dirty_branch = sh("git", "-C", p, "branch", "--show-current")
         rows = self.plan(self.a, dry=True)
         self.assertEqual(rows[p]["action"], "save")
         self.assertTrue(os.path.isdir(p))
@@ -228,6 +229,8 @@ class Tidy(unittest.TestCase):
         self.assertEqual(open(os.path.join(back, "untracked.txt")).read(), "new\n")
         self.assertFalse(os.path.exists(os.path.join(back, "g-dirty1")))
         self.assertEqual(wt.saved_refs(self.a), [])
+        self.assertTrue(rows[p]["why"].startswith("merged (ancestor of "), rows[p]["why"])         # the log says how it counts as merged
+        self.assertEqual(sh("git", "-C", back, "branch", "--show-current"), self.dirty_branch)    # the deleted branch is made again, not a detached HEAD
         self.assertEqual(wt.cmd_restore(["a-dirty1", self.a]), 1)
 
     def test_dirty_that_was_touched_lately_or_runs_or_is_not_merged_stays(self):
@@ -595,7 +598,18 @@ class Tidy(unittest.TestCase):
         self.plan(self.a, dry=False, scratch=True)
         self.assertTrue(os.path.isdir(os.path.join(e, "scratchpad", "late", ".git")))
 
-    def test_b3b_two_repos_whose_paths_encode_alike_are_never_judged(self):
+    def test_t2_merged_by_other_commits_says_so_in_its_reason(self):
+        p = self.add(self.a, "pe", commit=True)
+        sh("git", "-C", self.a, "cherry-pick", "pe")                  # same change, a different commit on main
+        wt.MERGED_DEADLINE[0] = 0
+        how = wt.merged_how(p, ["main"])
+        self.assertTrue(how.startswith("patch-equal in main"), how)
+        self.assertIn("other commits", how)
+        self.assertTrue(wt.merged_into(p, ["main"]))
+        p2 = self.add(self.a, "pf")
+        self.assertTrue(wt.merged_how(p2, ["main"]).startswith("ancestor of main"))
+
+    def test_b3b_two_repos_whose_paths_encode_alike_the_session_cwd_picks_the_owner(self):
         base = self.scratch_env()
         h1, h2 = os.path.join(self.t, "hm", "auto-x"), os.path.join(self.t, "hm-auto", "x")
         for r in (h1, h2):
@@ -608,8 +622,10 @@ class Tidy(unittest.TestCase):
         d = self.mk_scratch(base, h2, "gone4", ["scratchpad/notes.md"])
         self.addCleanup(setattr, wt, "known_repos", wt.known_repos)
         wt.known_repos = lambda: [h1, h2]
-        for m in (h1, h2):
-            self.assertEqual(wt.scratch_plan(m, dict(wt.tidy_conf(m), scratch=True), {}), [])
+        conf = lambda m: dict(wt.tidy_conf(m), scratch=True)
+        self.assertEqual(wt.scratch_plan(h1, conf(h1), {}), [])                       # the session ran in h2, not h1
+        rows = wt.scratch_plan(h2, conf(h2), {})                                      # and h2's own scratch is no longer left to leak
+        self.assertEqual([os.path.realpath(r["path"]) for r in rows], [os.path.realpath(d)])
         self.assertTrue(os.path.isfile(os.path.join(d, "scratchpad", "notes.md")))
 
     def test_b5b_submodule_work_is_never_force_removed(self):

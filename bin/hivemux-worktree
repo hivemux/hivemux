@@ -1242,29 +1242,34 @@ def _merged_cache():
 
 
 def merged_into(d, refs):
-    """HEAD is in a default ref (ancestor), or every commit of it has a patch-equal one there (git cherry: no "+"). The answer depends only on HEAD and the ref tips, so it is
+    return bool(merged_how(d, refs))
+
+
+def merged_how(d, refs):
+    """"" when not merged, else how: "ancestor of <ref>" or "patch-equal in <ref>". HEAD is in a default ref (ancestor), or every commit of it has a patch-equal one there (git cherry: no "+"). The answer depends only on HEAD and the ref tips, so it is
     remembered by them (a run after a quiet day costs nothing); past MERGED_DEADLINE an unknown one counts as not merged, unremembered / HEAD 가 기본 브랜치에 있다. HEAD 와 기준 끝 커밋으로 기억한다"""
     heads = [git(d, "rev-parse", "--verify", "-q", x + "^{commit}")[1] for x in ["HEAD"] + list(refs)]
     key = ",".join(heads)
     cache = _merged_cache() if all(heads) else {}
     if key in cache:
-        return bool(cache[key])
+        v = cache[key]
+        return v if isinstance(v, str) else ("merged" if v else "")        # an older cache holds true/false only / 옛 기억은 참/거짓뿐
     ans = None
     for ref in refs:
         if git(d, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
-            ans = True
+            ans = "ancestor of " + ref
             break
     if ans is None:
         if MERGED_DEADLINE[0] and time.time() > MERGED_DEADLINE[0]:
-            return False
-        ans = False
+            return ""
+        ans = ""
         for ref in refs:
             rc, out = git(d, "cherry", ref, "HEAD", t=120)
             if rc == 0 and not any(l.startswith("+") for l in out.splitlines()):
-                ans = True
+                ans = "patch-equal in " + ref + " (its changes are in main as other commits)"
                 break
             if rc != 0:
-                return False                                        # unknown: not remembered / 모르면 기억하지 않는다
+                return ""                                         # unknown: not remembered / 모르면 기억하지 않는다
     if all(heads):
         cache[key] = ans
         if len(cache) > 4000:
@@ -1469,7 +1474,9 @@ def cmd_restore(args):
     tip = git(main, "rev-parse", "--verify", "-q", "refs/heads/" + br)[1] if br and br != "HEAD" else ""
     busy_branch = br and br != "HEAD" and any(b == br for _, b, _ in worktrees_of(main))
     use_branch = bool(tip) and tip == head and not busy_branch
-    rc = subprocess.run(["git", "-C", main, "worktree", "add", "-q"] + ([dest, br] if use_branch else ["--detach", dest, head]), capture_output=True, text=True)
+    new_branch = bool(br) and br != "HEAD" and not tip and bool(head) and git(main, "check-ref-format", "--branch", br)[0] == 0     # remove() deleted the merged branch: make it again at the saved head / 지워진 브랜치는 저장한 커밋에 다시 만든다
+    cmd = [dest, br] if use_branch else ["-b", br, dest, head] if new_branch else ["--detach", dest, head]
+    rc = subprocess.run(["git", "-C", main, "worktree", "add", "-q"] + cmd, capture_output=True, text=True)
     if rc.returncode:
         print(tr("만들지 못했습니다: ", "Could not create it: ") + rc.stderr.strip()[:200])
         return 1
@@ -1523,26 +1530,26 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             st = state(path, busy, sized=False)
             others = [w for w in st["why"] if "has changes not committed" not in w and "커밋 안 한 변경" not in w]
             keep_ignored = []
-            if not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
+            if not st["safe"] and not others and refs and (how := merged_how(path, refs)) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
                 keep_ignored = nonregenerable(path)
                 if keep_ignored is None:
                     keep_ignored = ["(git could not list the ignored files)"]
             if keep_ignored:
                 row.update(rule="dirty", ignored=True, why="ignored files not regenerable: " + ", ".join(keep_ignored[:3]))
-            elif not st["safe"] and not others and refs and merged_into(path, refs) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
+            elif not st["safe"] and not others and refs and (how := merged_how(path, refs)) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
-                row.update(rule="dirty", action="save", why=f"merged into {refs[0]}, uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=plan_size(path))
+                row.update(rule="dirty", action="save", why=f"merged ({how}), uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=plan_size(path))
             elif not st["safe"]:
                 row["why"] = "; ".join(st["why"])
-            elif not refs or not merged_into(path, refs):
+            elif not refs or not (how := merged_how(path, refs)):
                 row["why"] = "not merged"
             elif idle_hours(path, reg) < conf["merged_hours"]:
                 row["why"] = f"merged, touched {idle_hours(path, reg):.1f} h ago (< {conf['merged_hours']} h)"
             elif nonregenerable(path) is None or nonregenerable(path):
                 row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join((nonregenerable(path) or ["(git could not list them)"])[:3]))
             else:
-                row.update(rule="merged", action="remove", why="merged into " + refs[0] + ", clean, idle", gb=plan_size(path))
+                row.update(rule="merged", action="remove", why=f"merged ({how}), clean, idle", gb=plan_size(path))
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):
             dirs = [] if inside(path, busy) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
             if dirs and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["idle_days"]:
@@ -1610,10 +1617,7 @@ def scratch_plan(main, conf, busy):
     if live is None or busy is None:
         return []
     mine = {encode_cwd(main)} | {encode_cwd(w) for w, _, _ in worktrees_of(main)}
-    # the encoded name is not unique (a/b-c and a-b/c are one): a name any other known repo can make too is not judged / 다른 저장소도 만들 수 있는 이름은 판단하지 않는다
-    for other in known_repos():
-        if os.path.realpath(other) != os.path.realpath(main):
-            mine -= {encode_cwd(other)} | {encode_cwd(w) for w, _, _ in worktrees_of(other)}
+    # the encoded name is not unique (a/b-c and a-b/c are one), so the name only picks candidates; the owner is the session's own cwd (below) / 이름은 후보만 고르고 주인은 아래에서 세션이 돈 곳으로 정한다
     rows = []
 
     def row(d, why):
