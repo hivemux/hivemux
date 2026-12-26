@@ -15,6 +15,11 @@ class TouchCss(unittest.TestCase):
     def test_cols_grid_column_can_shrink(self):
         self.assertIn("grid-template-columns: minmax(0, 1fr)", rule(".cols"))     # an auto column grows to its widest content
 
+    def test_touch_inputs_are_16px_so_ios_does_not_zoom(self):
+        m = re.search(r"body\.hm-touch\s+select#project[^{]*\{([^}]*)\}", SRC)
+        self.assertTrue(m and "font-size: 16px" in m.group(1))
+        self.assertIn("textarea#goal", m.group(0).split("{")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
