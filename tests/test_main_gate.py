@@ -196,7 +196,9 @@ class Review(Base):
         h = self.commit_on(m, "bin/x", "1")
         G.add_record(td, "pass", h, "qa"); G.add_record(td, "go", h, "lead")
         git(m, "checkout", "-q", "-b", "q", "main")
-        git(m, "cherry-pick", h)
+        # a later committer date, so the hash differs even inside one second
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "cherry-pick", h], cwd=m, check=True,
+                       capture_output=True, env=dict(os.environ, GIT_COMMITTER_DATE="2030-01-01T00:00:00"))
         h2 = git(m, "rev-parse", "HEAD").stdout.strip()
         git(m, "checkout", "-q", "main")
         self.assertNotEqual(h2, h)

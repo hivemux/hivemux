@@ -135,7 +135,7 @@ def _packing():
     """True when the git process that runs the hook is `git pack-refs` (its prune is not a deletion) / 훅을 부른 git 이 pack-refs 인가"""
     try:
         pp = os.environ.get("HM_GATE_PPID", "")
-        out = subprocess.run(["ps", "-o", "args=", "-p", pp], capture_output=True, text=True).stdout if pp.isdigit() else ""
+        out = subprocess.run(["ps", "-o", "args=", "-p", pp], capture_output=True, text=True, errors="replace").stdout if pp.isdigit() else ""
     except OSError:
         return False
     return bool(re.search(r"(^|/)git\S* (-\S+ \S+ )*(-\S+ )*pack-refs\b", out.strip()))
