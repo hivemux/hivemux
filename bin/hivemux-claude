@@ -15,6 +15,16 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux"
 # 아무것도 실행하지 못했다 ("Argument list too long")
 PATH="$(printf '%s' "$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin" | awk -v RS=: '$0 != "" && !s[$0]++ { printf "%s%s", n++ ? ":" : "", $0 }')"
 export PATH
+# --resume <id> goes to the newest id of that conversation (Claude Code moved it into a background job; bin/hivemux_session.py)
+prev=""; resumed=(); for a in "$@"; do
+  b="$a"; pre=""; id=""
+  if [[ "$prev" == --resume || "$prev" == -r ]]; then id="$a"
+  elif [[ "$a" == --resume=* || "$a" == -r=* ]]; then pre="${a%%=*}="; id="${a#*=}"; fi
+  if [ -n "$id" ]; then
+    n="$(python3 -I "$(dirname "$(realpath "$0")")/hivemux_session.py" newest "$id" 2>/dev/null)" && [ -n "$n" ] && b="$pre$n"
+  fi
+  resumed+=("$b"); prev="$a"; done
+set -- ${resumed[@]+"${resumed[@]}"}
 # Claude Code's agent view (<- on an empty prompt) moves the conversation into a background job with TMUX / TMUX_PANE
 # stripped: the pane then loses its Claude (state, messages, go/pass). Off for every Claude started here; allow it back with
 # HIVEMUX_AGENT_VIEW=on or the word "on" in $DATA/agent-view
