@@ -211,7 +211,14 @@ def main_move(sub, args, d, main_check):
         return ""
     if sub == "reset" and not {"--hard", "--merge", "--keep"} & set(args):
         return ""
-    pos = [a for a in args if not a.startswith("-")]
+    pos, skip = [], False                       # an option's separate value (-m msg) is not the commit
+    for a in args:
+        if skip:
+            skip = False
+        elif a in ("-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option", "--into-name"):
+            skip = True
+        elif not a.startswith("-"):
+            pos.append(a)
     if not pos:
         return ""
     rc, new = git(d, "rev-parse", "--verify", "-q", pos[-1] + "^{commit}")
