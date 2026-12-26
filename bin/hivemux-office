@@ -1081,6 +1081,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self.local():
             return self.send(403, "{}")
         path = self.path.split("?", 1)[0]
+        if path == "/build":      # which code this server runs: an open page reloads itself when it changes (share/office/ext.js)
+            return self.send(200, json.dumps({"build": STAMP}), "application/json")
         if path == "/ping":       # with where its files are: a server left from before an upgrade has none
             return self.send(200, f"hivemux-office {SHARE} {STAMP} id={mac_id()}", "text/plain")   # 파일 위치와 함께: 업그레이드 전 서버는 파일이 없다
         # the API (it runs tmux and ssh, consumes the page to go to, writes the artifacts' copies): only for
