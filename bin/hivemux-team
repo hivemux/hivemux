@@ -852,7 +852,7 @@ def _team_folder_of(cwd):
 
 
 def _my_pane():
-    return hivemux_ident.my_pane(tmux)
+    return hivemux_ident.my_pane(tmux, daemon=True)
 
 
 def _caller_team():

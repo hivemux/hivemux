@@ -65,6 +65,10 @@ class DaemonPane(unittest.TestCase):
         os.environ["CLAUDE_CODE_SESSION_ID"] = "new"
         self.assertEqual(hi.my_pane(), "%1")
         self.assertEqual(calls, ["", "new"])
+        self.assertEqual(hi.my_pane(lambda *x: ""), "")     # a runner alone keeps the old answer
+        self.assertEqual(hi.my_pane(lambda *x: "", daemon=True), "%1")   # hivemux-team passes both
+        src = open(os.path.join(os.path.dirname(__file__), "..", "bin", "hivemux-team")).read()
+        self.assertIn("hivemux_ident.my_pane(tmux, daemon=True)", src)
 
     def test_resume_id_of_the_job_is_kept(self):
         panes = [("%1", 10, "old")]      # job id unrelated to the chain, but it was resumed from "old"

@@ -21,15 +21,15 @@ def stale_context(tmux=None):
     return parts[1] != out.strip()
 
 
-def my_pane(tmux=None):
+def my_pane(tmux=None, daemon=False):
     """The caller's own pane id, "" when it has none or the id is stale. The ONE place bin/ reads TMUX_PANE (a lint test
-    checks); `tmux` is the caller's own runner (tests fake it): after a tmux restart an inherited %N is another pane. TMUX field 2 (server pid) must be the live server's"""
+    checks); `tmux` is the caller's own runner (tests fake it); `daemon` lets a background job use the fallback with a runner too: after a tmux restart an inherited %N is another pane. TMUX field 2 (server pid) must be the live server's"""
     pane = os.environ.get("TMUX_PANE", "")
     parts = os.environ.get("TMUX", "").split(",")
     if not pane and not parts[0]:
         # a background-daemon job has neither: needs its own conversation id, never a guess
         try:
-            return pane_of_daemon_job(os.environ.get("CLAUDE_CODE_SESSION_ID", "")) if tmux is None else ""
+            return pane_of_daemon_job(os.environ.get("CLAUDE_CODE_SESSION_ID", "")) if tmux is None or daemon else ""
         except (OSError, subprocess.SubprocessError):
             return ""
     if not pane or len(parts) < 2:
