@@ -15,7 +15,7 @@
   // filled itself do not count / "쓴 글" = 사람이 고친 (input 이벤트) 칸에 글이 남아 있거나, 커서가 있는 칸. 페이지가 채운 칸은 아니다
   const edited = new WeakSet();
   addEventListener('input', e => edited.add(e.target), true);
-  const typed = () => [...document.querySelectorAll('textarea, input, [contenteditable="true"]')].some(e =>
+  const typed = () => !!window.hmFrameTyped || [...document.querySelectorAll('textarea, input, [contenteditable="true"]')].some(e =>
     (e === document.activeElement && !/^(checkbox|radio|button|submit)$/.test(e.type || '')) ||
     (edited.has(e) && (e.isContentEditable ? e.textContent.trim() : e.value && e.value.trim())));
   const watch = async () => {

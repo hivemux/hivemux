@@ -982,6 +982,17 @@ class Extensions(threading.Thread):
 
 # ── server / 서버 ────────────────────────────────────────────────────
 
+# tells the office page whether a box in this frame holds text the person typed, so the page does not reload over it
+# (share/office/ext.js typed(), ext.html) / 이 프레임의 칸에 사람이 쓴 글이 있는지 본부 페이지에 알린다: 그 위로 페이지를 다시 읽지 않게
+TYPED_JS = ("<script id=\"hm-typed\">(function(){var ed=new WeakSet(),last=null;"
+            "function t(){var a=document.activeElement,l=document.querySelectorAll('textarea,input,[contenteditable=\"true\"]');"
+            "for(var i=0;i<l.length;i++){var e=l[i];if(e===a&&!/^(checkbox|radio|button|submit)$/.test(e.type||''))return true;"
+            "if(ed.has(e)&&(e.isContentEditable?e.textContent.trim():e.value&&e.value.trim()))return true}return false}"
+            "function send(){var v=t();if(v!==last){last=v;parent.postMessage({type:'hivemux-typed',typed:v},'*')}}"
+            "addEventListener('input',function(e){ed.add(e.target);send()},true);addEventListener('focusin',send);"
+            "addEventListener('focusout',function(){setTimeout(send,0)});setInterval(send,2000)})();</script>")
+
+
 def with_design(body):
     """An extension's page with the office's design put in: its colours (the same variable names the pages use: --bg, --panel, --line,
     --fg, --muted, --run ...), light and dark, and the base of its parts (text size, titles, cards, buttons). Added at the end of
@@ -1004,7 +1015,7 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
 .sec { font-size: 12px; font-weight: 650; }
 a { color: var(--accent); }
 """
-    tag = ("<style id=\"hm-design\">" + tokens + base).replace("</style", "<\\/style") + "</style>"
+    tag = ("<style id=\"hm-design\">" + tokens + base).replace("</style", "<\\/style") + "</style>" + TYPED_JS
     text = body.decode("utf-8", "replace")
     i = text.lower().find("</head>")
     text = (text[:i] + tag + text[i:]) if i >= 0 else tag + text
