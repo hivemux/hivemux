@@ -30,12 +30,15 @@
       const id = p.mac ? p.name + '@' + p.mac : p.name;      // a connected Mac's page has its own entry / 붙어 있는 Mac 의 페이지는 자기 항목
       let a = [...nav.querySelectorAll('[data-ext]')].find(x => x.dataset.ext === id);
       if (!a) { a = document.createElement('a'); a.href = '/x/' + p.name + (p.mac ? '?mac=' + encodeURIComponent(p.mac) : ''); a.dataset.ext = id; nav.append(a); }
-      if (a.dataset.lbl !== p.label + '|' + (p.mac || '')) { a.dataset.lbl = p.label + '|' + (p.mac || ''); a.textContent = p.label; if (p.mac) { const m = document.createElement('span'); m.className = 'mac'; m.textContent = p.mac; a.append(m); } }
+      if (a.dataset.lbl !== p.label + '|' + (p.mac || '')) { a.dataset.lbl = p.label + '|' + (p.mac || ''); a.textContent = p.label; a.title = p.mac || ''; const sh = p.mac ? p.mac.split('@').pop().split('.')[0] : ''; if (sh && !p.label.includes(sh)) { const m = document.createElement('span'); m.className = 'ext-mac'; m.textContent = sh; a.append(m); } }
       if (p.name === here && (new URLSearchParams(location.search).get('mac') || '') === (p.mac || '')) a.setAttribute('aria-current', 'page');
     }
   };
   try { show(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) { /* none yet / 아직 없다 */ }
-  addEventListener('hm-lang', () => { const l = document.querySelector('nav.seg.nav .navlabel'); if (l) l.textContent = globalThis.hmTr(document.documentElement.lang || 'ko', '확장', 'Extensions'); });
+  const relabel = () => { const l = document.querySelector('nav.seg.nav .navlabel'); if (l) l.textContent = globalThis.hmTr ? globalThis.hmTr(document.documentElement.lang || 'ko', '확장', 'Extensions') : l.textContent; };
+  addEventListener('hm-lang', relabel);
+  // a page sets its UI language on <html lang> after this script ran / 페이지는 이 스크립트 뒤에 <html lang> 을 정한다
+  new MutationObserver(relabel).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   async function add() {
     let pages = [];
     try { pages = (await (await fetch('/ext/list', { cache: 'no-store' })).json()).pages || []; } catch (e) { /* again below / 아래에서 다시 */ }
