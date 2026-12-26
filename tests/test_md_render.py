@@ -71,6 +71,29 @@ class MdRender(unittest.TestCase):
         self.assertNotIn("<i>a</i>", h)
         self.assertIn("<i>it</i>", h)
 
+    def test_table_cell_escaped_pipe(self):
+        h = self.render("| a | b |\n|---|---|\n| x\\|y | z |")
+        self.assertEqual(h.count("<td"), 2)
+        self.assertIn("x|y", h)
+
+    def test_board_cards_are_fence_blind_no_more(self):
+        s = open(os.path.join(ROOT, "share/office/team.html"), encoding="utf-8").read()
+        a, b = s.index("function boardCards(text) {"), s.index("function boardBar(t)")
+        a0, b0 = s.index("function mdLite(text, base) {"), s.index("// the role a question came from")
+        esc = s[s.index("const esc = s =>"):].split("\n")[0]
+        src = "\n## Now\n\n```sh\n# install\n## x\nnpm ci\n```\n\nafter\n"
+        js = (esc + "\nconst tr = (a, b) => b; const boardHead = h => h;\n" + s[a0:b0] + s[a:b]
+              + "\nconsole.log(JSON.stringify(boardCards(%s)));" % json.dumps(src))
+        h = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(h.count('<div class="card'), 1)
+        self.assertIn("# install", h)
+        self.assertIn("## x", h)
+        self.assertIn("after", h)
+
+    def test_path_colour_is_not_only_for_answers(self):
+        css = open(os.path.join(ROOT, "share/office/design.css"), encoding="utf-8").read()
+        self.assertRegex(css, r"(?m)^\.md code\.path \{")
+
     def test_old_behaviour_kept(self):
         h = self.render("- a\n- **b** `c`\n[막음] x")
         self.assertIn("<ul><li>a</li><li><b>b</b> <code>c</code></li></ul>", h)

@@ -1519,7 +1519,7 @@ function mdLite(text, base) {
       .replace(/\[(막음|blocks?)\]/gi, '<span class="blk">[$1]</span>');
     return h.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
   };
-  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), cells = r => r.trim().replace(/^\||\|$/g, '').replace(/\\\|/g, '\u0001').split('|').map(c => c.trim().replace(/\u0001/g, '|'));
   const isSep = r => /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(r) && r.includes('-');
   const bullet = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
   let out = '', i = 0;
@@ -2207,11 +2207,13 @@ const BOARD_HEADS = { 'now': ['지금', 'Now'], 'progress': ['진행 상황', 'P
 const boardHead = h => { const k = BOARD_HEADS[h.toLowerCase()]; return k ? tr(...k) : h; };
 const firstLine = md => (String(md || '').split('\n').map(x => x.replace(/^[\s#>*\-\d.]+/, '').replace(/[*_`]/g, '').trim()).find(Boolean) || '');
 function boardCards(text) {
-  const parts = []; let cur = null;
+  const parts = []; let cur = null, fence = '';   // a heading line inside a code fence is code, not a card / 펜스 안의 # 줄은 코드
   for (const l of text.split('\n')) {
-    const h = l.match(/^##\s+(.*)/);
+    const f = l.match(/^\s*(`{3,}|~{3,})/);
+    if (f) fence = !fence ? f[1] : (l.trim().startsWith(fence) ? '' : fence);
+    const h = fence || f ? null : l.match(/^##\s+(.*)/);
     if (h) { cur = { h: h[1].trim(), b: [] }; parts.push(cur); }
-    else if (!/^#\s/.test(l)) { if (!cur) { cur = { h: '', b: [] }; parts.push(cur); } cur.b.push(l); }
+    else if (fence || f || !/^#\s/.test(l)) { if (!cur) { cur = { h: '', b: [] }; parts.push(cur); } cur.b.push(l); }
   }
   return parts.filter(p => p.h || p.b.join('').trim()).map(p => `<div class="card${/사용자에게|for the user/i.test(p.h) ? ' me' : ''}">${p.h ? `<h3>${esc(boardHead(p.h))}</h3>` : ''}<div class="md">${mdLite(p.b.join('\n'))}</div></div>`).join('');
 }
