@@ -18,6 +18,7 @@ class BuildEndpoint(unittest.TestCase):
         js = (ROOT / "share" / "office" / "ext.js").read_text(encoding="utf-8")
         self.assertIn("fetch('/build'", js)
         self.assertIn("!typed()", js)
+        self.assertIn("get('shell') !== '1' && window.name !== 'hm-shell') watch();", js)   # no polling in the phone shell
         self.assertIn("edited.add(e.target)", js)   # boxes the page filled itself do not hold the reload
         # every office page loads ext.js
         for page in ("team", "building", "artifacts", "ext"):

@@ -25,7 +25,8 @@
     } catch (e) { /* server down for a moment / 서버가 잠깐 없다 */ }
     setTimeout(watch, 10000);
   };
-  watch();
+  // not in the phone app's shell: its requests go through the relay / 폰 앱의 셸에서는 안 한다: 요청이 중계를 거친다
+  if (new URLSearchParams(location.search).get('shell') !== '1' && window.name !== 'hm-shell') watch();
   // the phone app's shell never shows an extension's entry: they run on the computer, not through the shell
   if (new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell') return;
   const here = (location.pathname.match(/^\/x\/([a-z][a-z0-9-]*)$/) || [])[1];
