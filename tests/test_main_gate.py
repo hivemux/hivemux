@@ -281,15 +281,17 @@ class Round2(Base):
         h = self.commit_on(m, "bin/x")
         self.assertEqual(self.ff(m, h).returncode, 0)
 
-    def test_no_path_to_cat_or_empty_stdin(self):
+    def test_no_path_to_cat(self):
         m = self.make("a")
         h = self.commit_on(m, "bin/x")
         p = subprocess.run(["/usr/bin/git", "merge", "--ff-only", h], cwd=m, capture_output=True, text=True, env=dict(os.environ, PATH="/nonexistent"))
         self.assertNotEqual(p.returncode, 0)
         self.assertNotEqual(self.head(m), h)
-        hook = G.hook_path(m)
-        r = subprocess.run(["/bin/sh", hook, "prepared"], cwd=m, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
+
+    def test_empty_transaction_passes(self):
+        m = self.make("a")
+        r = subprocess.run(["/bin/sh", G.hook_path(m), "prepared"], cwd=m, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_shared_hooks_folder_does_not_judge_other_repo(self):
         a, b = self.make("a"), self.make("b", on=False)
@@ -392,6 +394,140 @@ class Round2(Base):
         self.assertNotEqual(self.ff(m, h).returncode, 0)
 
 
+class Round3(Base):
+    """lead round 3 (brief-core-maingate-r3): ordinary git, same repo, identity, loud, reads"""
+    def td(self, m):
+        return os.path.join(m, ".hivemux")
+
+    def with_origin(self, m):
+        bare = os.path.join(os.path.dirname(m), "origin.git")
+        git(os.path.dirname(m), "clone", "-q", "--bare", m, bare)
+        git(m, "remote", "add", "origin", bare)
+        git(m, "fetch", "-q", "origin")
+        git(m, "branch", "-q", "--set-upstream-to=origin/main", "main")
+
+    def test_ordinary_git_with_gate_on_and_off(self):
+        for on in (True, False):
+            m = self.make("a", on=on)
+            if not on:
+                G.sync(self.td(m), m, {"main": False})
+            self.with_origin(m)
+            for cmd in (("fetch",), ("fetch", "-q", "origin", "main"), ("pull", "--ff-only"), ("pack-refs", "--all"), ("pack-refs", "--all"),
+                        ("maintenance", "run", "--task=pack-refs"), ("gc", "-q"), ("clone", "-q", m, m + "-clone"),
+                        ("worktree", "add", "-q", "-b", "w9", m + "-wt", "main"), ("worktree", "remove", "--force", m + "-wt")):
+                p = git(m, *cmd, check=False)
+                self.assertEqual(p.returncode, 0, (on, cmd, p.stderr))
+
+    def test_same_repo_by_inode_not_by_spelling(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        f = os.path.join(self.td(m), "gate", "on.json")
+        c = G.config(self.td(m))
+        c["common"] = c["common"] + "/../" + os.path.basename(m) + "/.git"      # same repo, other spelling
+        open(f, "w").write(__import__("json").dumps(c))
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+    def test_symlinked_hooks_folder_refused_turn_on(self):
+        m = self.make("a", on=False)
+        shared = os.path.join(os.path.dirname(m), "shared-hooks")
+        os.makedirs(shared)
+        shutil.rmtree(os.path.join(m, ".git", "hooks"))
+        os.symlink(shared, os.path.join(m, ".git", "hooks"))
+        with self.assertRaises(ValueError) as e:
+            G.sync(self.td(m), m, {"main": True, "base": "main"})
+        self.assertNotIn("unset", str(e.exception).lower())                       # no hint that disables husky
+        self.assertEqual(os.listdir(shared), [])
+
+    def test_hook_text_runs_isolated_python_and_no_replace_objects(self):
+        m = self.make("a")
+        t = open(G.hook_path(m)).read()
+        self.assertIn('-I ', t)
+        self.assertIn("GIT_NO_REPLACE_OBJECTS=1", t)
+
+    def test_no_pane_is_not_the_person(self):
+        d = self.make("a")
+        saved = {n: getattr(T, n) for n in ("project", "load", "lang", "_my_pane", "role_of", "send_msg")}
+        self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
+        sent = []
+        T.project = lambda s: ("p", d)
+        T.load = lambda td, **k: {"role": [{"id": "lead", "lead": True}], "gate": {"main": self.knob}}
+        T.lang = lambda: "en"
+        T._my_pane = lambda: ""
+        T.role_of = lambda pane: None
+        T.send_msg = lambda session, to, text, frm="", kind="action", at=0: sent.append((to, text))
+        td = self.td(d)
+
+        def run(*a, tty=False):
+            err = io.StringIO()
+            with mock.patch.object(sys.stdin, "isatty", return_value=tty), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                try:
+                    T.gate_cmd(None, list(a[1:]), a[0])
+                except SystemExit as e:
+                    return e.code
+            return 0
+        self.knob = False                                       # turning off is the person's
+        self.assertNotEqual(run("sync"), 0)
+        self.assertTrue(G.is_on(G.config(td)))
+        self.assertEqual(run("sync", tty=True), 0)
+        self.assertFalse(G.is_on(G.config(td)))
+        self.assertIn("off", [r[1] for r in G.records(td)])
+        self.assertTrue(any("off" in t for _, t in sent))
+        self.knob = True
+        self.assertEqual(run("sync"), 0)                        # turning on is not
+        self.assertNotEqual(run("sync", "--ack"), 0)
+        self.assertEqual(run("sync", "--ack", tty=True), 0)
+        self.assertIn("ack", [r[1] for r in G.records(td)])
+        self.assertNotEqual(run("bypass", "--reason", "x"), 0)
+        self.assertEqual(run("bypass", "--reason", "x", tty=True), 0)
+        self.assertIn("bypass", [r[1] for r in G.records(td)])
+        self.assertTrue(any("bypass" in t for _, t in sent))
+
+    def test_detector_cases(self):
+        d = self.make("a")
+        saved = {n: getattr(T, n) for n in ("project", "load", "lang", "_my_pane", "role_of")}
+        self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
+        T.project = lambda s: ("p", d)
+        T.load = lambda td, **k: {"role": [], "gate": {"main": self.knob}}
+        T.lang = lambda: "en"
+        T._my_pane = lambda: ""
+        T.role_of = lambda pane: None
+        td, g = self.td(d), os.path.join(self.td(d), "gate", "on.json")
+
+        def status():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    T.gate_cmd(None, [], "status")
+                except SystemExit as e:
+                    return e.code, out.getvalue()
+            return 0, out.getvalue()
+        self.knob = True
+        self.assertEqual(status()[0], 0)
+        c = G.config(td)
+        open(g, "w").write("{}")                                # {} with the knob off
+        self.knob = False
+        self.assertNotEqual(status()[0], 0)
+        self.knob = True
+        c["since"] = ""                                         # on before the base branch existed
+        open(g, "w").write(__import__("json").dumps(c))
+        self.assertNotEqual(status()[0], 0)
+        c["since"] = G._base_tip(d, "main", False)
+        open(g, "w").write(__import__("json").dumps(c))
+        self.assertEqual(status()[0], 0)
+        git(d, "branch", "-q", "other")
+        git(d, "checkout", "-q", "other")
+        git(d, "update-ref", "-d", "refs/heads/main", check=False)   # the hook refuses; force the gate off to delete
+        G.lift(td, "user", "x")
+        git(d, "branch", "-D", "main", check=False)
+        G.add_record(td, "bypass", "-", "user", "t")
+        self.assertNotEqual(status()[0], 0)                     # main deleted
+        self.knob = False                                       # knob off + sync: status says off
+        self.assertEqual(G.sync(td, d, {"main": False}), False)
+        code, out = status()
+        self.assertEqual(code, 0, out)
+        self.assertIn("gate off", out)
+
+
 class GuardRules(unittest.TestCase):
     def test_role_cannot_touch_gate(self):
         import hivemux_guard as gd
@@ -410,6 +546,11 @@ class GuardRules(unittest.TestCase):
         for c in ("grep -rn reference-transaction bin/", "git log -S reference-transaction", "ls .git/hooks", "cat .hivemux/gate/records.tsv",
                   'git commit -m "mentions core.hooksPath and gate bypass"', "env -u TMUX python3 -m unittest", "TMUX_PANE=%1 python3 x.py"):
             self.assertIsNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
+        for c in ("git config --get core.hooksPath", "git config --get-all core.hooksPath", "git config --show-scope --get-all core.hooksPath",
+                  "sed -n 1,5p .git/hooks/reference-transaction", "find .git/hooks -type f", "cat .git/hooks/reference-transaction", "bat .git/hooks/reference-transaction"):
+            self.assertIsNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
+        for c in ("git config core.hooksPath x", "git config --unset core.hooksPath", "sed -i s/a/b/ .git/hooks/reference-transaction", "find .git/hooks -delete"):
+            self.assertIsNotNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
         for pth in ("/p/docs/reference-transaction.md", "/p/.hivemux/gate-notes.md"):
             self.assertIsNone(gd.judge_write(pth, "/p", "core", {}, gate_on=True), pth)
         self.assertIsNotNone(gd.judge_write("/p/.git/config", "/p", "core", {}, gate_on=True))
@@ -452,7 +593,9 @@ class Roles(unittest.TestCase):
         self.assertEqual(self.run_cmd("lead", "go", self.h), 0)
         self.assertEqual({r[1] for r in G.records(os.path.join(self.d, ".hivemux"))}, {"pass", "go"})
         self.assertNotEqual(self.run_cmd("lead", "bypass", "--reason", "x"), 0)   # a role cannot lift the gate
-        self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)        # the person's path: no pane, never a tty test
+        self.assertNotEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)     # no pane id is not the person
+        with mock.patch.object(sys.stdin, "isatty", return_value=True):
+            self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)    # a terminal is
         self.assertNotEqual(self.run_cmd("lead", "sync"), 0)                       # sync is the person's too
         self.assertNotEqual(self.run_cmd("core", "sync"), 0)
 

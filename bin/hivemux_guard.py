@@ -82,9 +82,11 @@ def owner_of(path, reg):
 
 
 GATE_PATH = re.compile(r"\.hivemux/gate(/|$)|\.git/(hooks(/|$)|config$)|(^|/)reference-transaction(\.chained)?$")
-READ_ONLY = {"grep", "egrep", "fgrep", "rg", "ag", "ls", "cat", "head", "tail", "less", "more", "wc", "stat", "file", "diff", "echo", "printf"}
+READ_ONLY = {"grep", "egrep", "fgrep", "rg", "ag", "ls", "cat", "head", "tail", "less", "more", "wc", "stat", "file", "diff", "echo", "printf", "bat", "batcat"}
 GATE_MSG = ("메인 관문의 파일, 훅, 칸 번호, core.hooksPath 는 역할이 바꾸지 않습니다. 합치려면 qa 의 pass 와 리드의 go 를 받으십시오.",
             "The main gate's files, its hook, the pane identity and core.hooksPath are not changed by a role. To merge, get qa's pass and the lead's go.")
+READ_FLAGS = ("--get", "--get-all", "--get-regexp", "--show-scope", "--show-origin", "--list", "-l")
+WRITE_FLAGS = ("--unset", "--unset-all", "--add", "--replace-all", "--edit", "-e", "--remove-section", "--rename-section")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -123,9 +125,15 @@ def _gate_segment(part):
         for i, x in enumerate(w):
             m = re.match(r"^(-c)?core\.hookspath", x.lower())
             if m and (m.group(1) or w[i - 1] == "-c" or "config" in w[:i]):
+                if not m.group(1) and w[i - 1] != "-c" and any(r in w for r in READ_FLAGS) and not any(x in w for x in WRITE_FLAGS):
+                    continue                       # git config --get core.hooksPath: reading
                 return True
         return False
     if prog in READ_ONLY:
+        return False
+    if prog == "sed" and not any(re.match(r"^(--in-place|-[A-Za-z]*i)", x) for x in w[1:]):
+        return False                               # sed without -i only reads
+    if prog == "find" and not any(x in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls") for x in w[1:]):
         return False
     return any(GATE_PATH.search(x) for x in w[1:])
 

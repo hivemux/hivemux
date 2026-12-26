@@ -145,6 +145,15 @@ def _common(repo):
     return os.path.realpath(out) if rc == 0 and out else ""
 
 
+def _ident(common):
+    """(st_dev, st_ino) of the common dir: the same repository however its path is spelled / 같은 저장소인지 (장치, inode)"""
+    try:
+        s = os.stat(common)
+        return [s.st_dev, s.st_ino]
+    except OSError:
+        return []
+
+
 def _fold(common):
     """True when the file system ignores case (APFS): probed, never taken from config / 파일 시스템이 대소문자를 무시하는가 (설정 아님)"""
     return bool(common) and os.path.exists(os.path.join(common, "HEAD")) and os.path.exists(os.path.join(common, "head"))
@@ -204,7 +213,7 @@ def check(team_dir, repo, base, lines):
         return ""
     if not c.get("base") or not c.get("common"):
         return f"main gate: {base} is refused, the gate's state is incomplete; `hivemux team gate sync` (the person) fixes it"
-    if c["common"] != common:                      # a hook folder shared with another repository: not this team's repo
+    if (c["ident"] != _ident(common)) if c.get("ident") else c["common"] != common:    # a hook folder shared with another repository: not this team's repo
         return ""
     for old, new, ref in cand:
         if new == ZERO:
@@ -265,19 +274,19 @@ def hook_path(repo):
 
 
 def hook_text(team_dir, chained, base):
-    """The hook: a fixed PATH, stdin read by shell builtins, a shell pre-filter so other refs never start python, and every failure
-    on the base branch is a refusal / 훅 본문: PATH 고정, 셸 내장으로 stdin 읽기, 기본 브랜치가 아니면 파이썬을 안 띄움, 실패는 거부"""
+    """The hook: a fixed PATH, stdin read by shell builtins, a shell pre-filter so other refs never start python, an empty transaction
+    or an explicit off does nothing, and every other failure on the base branch is a refusal
+    훅 본문: PATH 고정, 셸 내장으로 stdin 읽기, 빈 거래와 꺼짐은 아무 일도 안 함, 기본 브랜치가 아니면 파이썬을 안 띄움, 그 밖의 실패는 거부"""
     import shlex
     g, q = gdir(team_dir), shlex.quote
     pat = re.sub(r"([][\\.*^$])", r"\\\1", " refs/heads/" + base) + "$"
     return (f"#!/bin/sh\n{MARK}\nHM_PATH=$PATH; PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"
             f"if [ \"$1\" != prepared ]; then PATH=$HM_PATH; if [ -x {q(chained)} ]; then exec {q(chained)} \"$@\"; fi; exit 0; fi\n"
             f"in=; while IFS= read -r l || [ -n \"$l\" ]; do in=\"$in$l\n\"; done\n"
-            f"if [ -z \"$in\" ]; then echo \"main gate: the ref updates could not be read: refused\" >&2; exit 1; fi\n"
-            f"if printf '%s' \"$in\" | grep -qi {q(pat)}; then\n"
+            f"if [ -n \"$in\" ] && printf '%s' \"$in\" | grep -qi {q(pat)} && ! {{ [ -f {q(g + '/on.json')} ] && grep -q '\"main\": false' {q(g + '/on.json')}; }}; then\n"
             f"  PY={q(sys.executable)}; [ -x \"$PY\" ] || PY=$(command -v python3)\n"
             f"  if [ -n \"$PY\" ] && [ -f {q(g + '/on.json')} ] && [ -f {q(g + '/hivemux_gate.py')} ]; then\n"
-            f"    printf '%s' \"$in\" | \"$PY\" {q(g + '/hivemux_gate.py')} check {q(team_dir)} {q(base)} || exit 1\n"
+            f"    printf '%s' \"$in\" | GIT_NO_REPLACE_OBJECTS=1 \"$PY\" -I {q(g + '/hivemux_gate.py')} check {q(team_dir)} {q(base)} || exit 1\n"
             f"  else\n    echo \"main gate: its state or code is missing in {g}: {base} is refused. The person runs: hivemux team gate sync\" >&2; exit 1\n  fi\nfi\n"
             f"PATH=$HM_PATH\nif [ -x {q(chained)} ]; then printf '%s' \"$in\" | {q(chained)} \"$@\" || exit $?; fi\nexit 0\n")
 
@@ -297,26 +306,31 @@ def hooks_problem(repo):
     """Why the hook cannot be put in place, "" when it can. A hooks folder shared with other repositories (global config, an
     absolute path outside this repo) judges them too; a relative one (husky) is not found from linked worktrees and would put a
     file into the tracked tree. Turning on is refused loudly / 훅을 깔 수 없는 까닭, 없으면 """""
+    common = _common(repo)
+    hp = hook_path(repo)
+    if hp and common:
+        real = os.path.realpath(os.path.dirname(hp))
+        if real != common and not real.startswith(common + os.sep):
+            return f"the hooks folder {real} is outside this repo's .git (a shared or symlinked folder): the gate would judge other repositories too. The gate stays off here; ask the lead"
     rc, out = _git(repo, "config", "--show-scope", "--get-all", "core.hooksPath")
     if rc != 0 or not out:
         return ""
-    common = _common(repo)
     rc, top = _git(repo, "rev-parse", "--show-toplevel")
     top = os.path.realpath(top) if rc == 0 else ""
     for line in out.splitlines():
         scope, _, val = line.partition("\t")
         v = os.path.expanduser(val.strip())
         if scope not in ("local", "worktree"):
-            return f"core.hooksPath is set in {scope} config ({val}): that folder is shared with other repositories. Unset it or set it in this repo, then run gate sync"
+            return f"core.hooksPath is set in {scope} config ({val}): that folder is shared with other repositories. The gate stays off here: ask the lead"
         if not os.path.isabs(v):
             return (f"core.hooksPath is the relative path {val} (husky): linked worktrees would not find the hook and it would be added to the tracked tree. "
-                    f"Use an absolute path inside .git (e.g. {common}/hooks) or unset it, then run gate sync")
+                    f"The gate stays off here (husky is not supported yet): ask the lead")
         real = os.path.realpath(v)
         if common and (real == common or real.startswith(common + os.sep)):
             continue
         if top and (real == top or real.startswith(top + os.sep)) and not _git(repo, "ls-files", "--", real)[1]:
             continue
-        return f"core.hooksPath {val} is outside this repo or holds tracked files: the hook would be shared or committed. Point it into .git or unset it, then run gate sync"
+        return f"core.hooksPath {val} is outside this repo or holds tracked files: the hook would be shared or committed. The gate stays off here: ask the lead"
     return ""
 
 
@@ -364,7 +378,7 @@ def sync(team_dir, repo, cfg, ack=False):
         if not install(team_dir, repo, base):
             return False
         with open(f, "w") as fh:
-            json.dump({"main": True, "base": base, "common": common, "since": since, "exempt": cfg.get("exempt", EXEMPT_DEFAULT)}, fh)
+            json.dump({"main": True, "base": base, "common": common, "ident": _ident(common), "since": since, "exempt": cfg.get("exempt", EXEMPT_DEFAULT)}, fh)
         return active(team_dir, repo)
     if active(team_dir, repo):                     # our hook is in place: it must find an explicit off, not a missing file
         os.makedirs(gdir(team_dir), exist_ok=True)
