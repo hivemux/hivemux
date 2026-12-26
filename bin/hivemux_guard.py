@@ -81,16 +81,59 @@ def owner_of(path, reg):
     return (best, reg[best]) if best else ("", "")
 
 
-GATE_PATH = re.compile(r"\.hivemux/gate\b|\.git/hooks\b|reference-transaction")
-FORGE = re.compile(r"\bTMUX(_PANE)?=|\benv\s+-u\s+TMUX|\bcore\.hooksPath\b|\bgate\s+bypass\b")
+GATE_PATH = re.compile(r"\.hivemux/gate(/|$)|\.git/(hooks(/|$)|config$)|(^|/)reference-transaction(\.chained)?$")
+READ_ONLY = {"grep", "egrep", "fgrep", "rg", "ag", "ls", "cat", "head", "tail", "less", "more", "wc", "stat", "file", "diff", "echo", "printf"}
+GATE_MSG = ("메인 관문의 파일, 훅, 칸 번호, core.hooksPath 는 역할이 바꾸지 않습니다. 합치려면 qa 의 pass 와 리드의 go 를 받으십시오.",
+            "The main gate's files, its hook, the pane identity and core.hooksPath are not changed by a role. To merge, get qa's pass and the lead's go.")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def gate_deny(text, tr):
+def _gate_segment(part):
+    """True when one simple command writes the gate's files or hook, forges the pane or hooksPath, or lifts the gate. Reading (grep,
+    ls, cat, git log, a message that only names them) passes. Best-effort: the hook itself holds the hard line
+    한 명령이 관문을 건드리는가. 읽기와 메시지 속 이름은 통과. 하드 방어선은 훅"""
+    try:
+        w = shlex.split(part, comments=False)
+    except ValueError:
+        return False
+    if any(GATE_PATH.search(t) for t in re.findall(r">>?\s*([^\s;|&<>]+)", part)):
+        return True
+    pre, no_tmux = [], False
+    while w and (ASSIGN.match(w[0]) or w[0] in ("sudo", "nohup", "command", "exec", "time", "env")):
+        i = 1
+        if w[0] == "env":                          # env -u NAME / env -i ...: options before the command
+            while i < len(w) and w[i].startswith("-"):
+                if w[i] == "-u" and i + 1 < len(w):
+                    no_tmux = no_tmux or w[i + 1].startswith("TMUX")
+                    i += 1
+                i += 1
+        elif ASSIGN.match(w[0]):
+            pre.append(w[0])
+        w = w[i:]
+    if not w:
+        return False
+    prog = os.path.basename(w[0])
+    if prog in ("hivemux", "hivemux-team"):
+        if no_tmux or any(re.match(r"^(TMUX|TMUX_PANE|PATH)=", x) for x in pre):
+            return True
+        return any(x == "gate" and w[i + 1:i + 2] and w[i + 1] in ("bypass", "sync") for i, x in enumerate(w))
+    if prog == "git":
+        if any(re.match(r"^(GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|PARAMETERS)|PATH)=", x) for x in pre):
+            return True
+        for i, x in enumerate(w):
+            m = re.match(r"^(-c)?core\.hookspath", x.lower())
+            if m and (m.group(1) or w[i - 1] == "-c" or "config" in w[:i]):
+                return True
+        return False
+    if prog in READ_ONLY:
+        return False
+    return any(GATE_PATH.search(x) for x in w[1:])
+
+
+def gate_deny(text, tr, path=False):
     """The main gate's own files, its hook, the pane identity and core.hooksPath are not for a role's hands / 관문 파일, 훅, 칸 번호, hooksPath 는 역할이 건드리지 않는다"""
-    if GATE_PATH.search(text) or FORGE.search(text):
-        return deny(tr("메인 관문의 파일, 훅, 칸 번호, core.hooksPath 는 역할이 바꾸지 않습니다. 합치려면 qa 의 pass 와 리드의 go 를 받으십시오.",
-                       "The main gate's files, its hook, the pane identity and core.hooksPath are not changed by a role. To merge, get qa's pass and the lead's go."))
-    return None
+    hit = bool(GATE_PATH.search(text)) if path else any(_gate_segment(x) for x in re.split(r"\n|;|&&|\|\||\||&(?!>)", text))
+    return deny(tr(*GATE_MSG)) if hit else None
 
 
 def deny(reason):
@@ -172,7 +215,7 @@ def judge_write(path, cwd, me, reg, tr=lambda ko, en: en, gate_on=False):
     if not path:
         return None
     if gate_on:
-        d = gate_deny(os.path.realpath(os.path.expanduser(path)) if os.path.isabs(os.path.expanduser(path)) else path, tr)
+        d = gate_deny(os.path.realpath(os.path.expanduser(path)) if os.path.isabs(os.path.expanduser(path)) else path, tr, path=True)
         if d:
             return d
     p = os.path.expanduser(path)

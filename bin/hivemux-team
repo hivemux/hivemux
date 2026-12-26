@@ -1555,7 +1555,8 @@ def up(session, only=None):
     if (team.get("gate") or {}).get("main"):          # the hook follows team.toml / 훅은 team.toml 을 따른다
         try:
             import hivemux_gate
-            hivemux_gate.sync(team_dir(folder), folder, dict(team["gate"]))
+            if not hivemux_gate.sync(team_dir(folder), folder, dict(team["gate"])):
+                print(tr("관문 훅이 켜지지 않았습니다: gate status 를 보십시오", "Gate hook is not active: see gate status"))
         except Exception as e:
             print(tr(f"관문 훅을 맞추지 못했습니다: {e}", f"Gate hook not synced: {e}"))
     known = sessions(folder)
@@ -3079,9 +3080,15 @@ def gate_cmd(session, args, sub=""):
     cfg = dict(team.get("gate") or {})
     pane = _my_pane()
     found = role_of(pane) if pane else None
+    if sub in ("sync", "bypass") and found:
+        die(tr(f"gate {sub} 는 사용자만 합니다 (역할 칸에서는 안 됩니다)", f"gate {sub} is for the person, not a role pane"))
     if sub == "sync":
         on = bool(cfg.get("main"))
-        if hivemux_gate.sync(td, folder, cfg):
+        try:
+            ok = hivemux_gate.sync(td, folder, cfg, ack="--ack" in args)
+        except ValueError as e:
+            die(tr(f"관문을 켜지 못했습니다: {e}", f"Gate not turned on: {e}"))
+        if ok:
             print(tr("관문 훅을 맞췄습니다", "Gate hook synced"))
         elif on:
             die(tr("관문이 켜져 있는데 훅을 깔지 못했습니다 (git 이 부를 훅 자리를 확인하십시오)", "Gate is on but the hook is not active: check where git looks for hooks"))
@@ -3089,18 +3096,31 @@ def gate_cmd(session, args, sub=""):
             print(tr("관문이 꺼져 있습니다", "Gate is off"))
         return
     if sub == "status":
+        problems = []
         try:
             c = hivemux_gate.config(td)
         except ValueError as e:
             die(tr(f"관문 설정을 읽지 못합니다: {e}", f"Gate config unreadable: {e}"))
         hook = hivemux_gate.active(td, folder)
-        print(f"gate {'on ' + c['base'] + ('' if hook else ' (HOOK NOT ACTIVE: run gate sync)') if c else 'off'}" + (" bypassed" if hivemux_gate.bypassed(td) else ""))
+        state_on, knob_on = hivemux_gate.is_on(c), bool(cfg.get("main"))
+        if hook and c is None:
+            problems.append(tr("관문 상태 파일이 없어 기본 브랜치가 막힙니다: gate sync", "state file missing, the base branch is refused: run gate sync"))
+        if state_on and not hook:
+            problems.append(tr("훅이 켜져 있지 않습니다: gate sync", "HOOK NOT ACTIVE: run gate sync"))
+        if knob_on != state_on and not (hook and c is None):
+            problems.append(tr("team.toml 과 관문 상태가 다릅니다: gate sync", "team.toml and the gate state differ: run gate sync"))
+        bad = hivemux_gate.unapproved(td, folder) if state_on else []
+        if bad:
+            problems.append(tr(f"통과·허락 없이 기본 브랜치에 들어간 커밋: {', '.join(bad[:5])}", f"commits on the base branch without pass+go: {', '.join(bad[:5])}"))
+        print(f"gate {'on ' + str(c.get('base')) if state_on else 'off'}" + (" bypassed" if hivemux_gate.bypassed(td) else ""))
+        for pr in problems:
+            print("!! " + pr)
         for ts, k, h, by, text in hivemux_gate.records(td)[-8:]:
             print(f"{time.strftime('%m-%d %H:%M', time.localtime(ts))} {k} {h[:12]} {by} {text}")
+        if problems:
+            sys.exit(1)
         return
     if sub == "bypass":
-        if found or not sys.stdin.isatty():
-            die(tr("관문은 사용자가 터미널에서만 풉니다", "Only the person at a terminal lifts the main gate"))
         reason = " ".join(args[args.index("--reason") + 1:]) if "--reason" in args and args.index("--reason") + 1 < len(args) else ""
         if not reason.strip():
             die("hivemux-team gate bypass --reason <why>")

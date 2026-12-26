@@ -156,8 +156,9 @@ class Review(Base):
 
     def test_hooks_path_honoured(self):
         m = self.make("a", on=False)
-        os.makedirs(os.path.join(m, ".husky"))
-        git(m, "config", "core.hooksPath", ".husky")
+        hp = os.path.join(m, ".git", "myhooks")
+        os.makedirs(hp)
+        git(m, "config", "core.hooksPath", hp)
         G.sync(os.path.join(m, ".hivemux"), m, {"main": True, "base": "main"})
         self.assertTrue(G.active(os.path.join(m, ".hivemux"), m))
         h = self.commit_on(m, "bin/x")
@@ -217,6 +218,180 @@ class Review(Base):
         self.assertLess(time.time() - t, 5)
 
 
+class Round2(Base):
+    """lead round 2 on 165a236: every repro with real git"""
+    def td(self, m):
+        return os.path.join(m, ".hivemux")
+
+    def fold(self, m):
+        return G._fold(G._common(m))
+
+    def test_packed_only_case_variant_refused(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        git(m, "pack-refs", "--all")
+        before = self.head(m)
+        for cmd in (("update-ref", "refs/heads/MAIN", h), ("branch", "-f", "Main", h)):
+            p = git(m, *cmd, check=False)
+            if self.fold(m):
+                self.assertNotEqual(p.returncode, 0, cmd)
+        self.assertEqual(self.head(m), before)
+
+    def test_ignorecase_override_does_not_open_variant(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        git(m, "-c", "core.ignorecase=false", "update-ref", "refs/heads/MAIN", h, check=False)
+        self.assertNotEqual(self.head(m), h)
+
+    def test_pack_refs_spoof_cannot_delete_then_recreate(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        before = self.head(m)
+        self.assertNotEqual(git(m, "-c", "pack-refs.x=1", "update-ref", "-d", "refs/heads/main", check=False).returncode, 0)   # loose only: a real delete
+        self.assertEqual(self.head(m), before)
+        git(m, "pack-refs", "--all")                          # now packed-refs holds it: delete+recreate must still not reach h
+        git(m, "-c", "pack-refs.x=1", "update-ref", "-d", "refs/heads/main", check=False)
+        git(m, "update-ref", "refs/heads/main", h, check=False)
+        self.assertNotEqual(git(m, "rev-parse", "-q", "--verify", "refs/heads/main", check=False).stdout.strip(), h)
+
+    def test_state_missing_or_empty_refuses_base_but_not_other_refs(self):
+        for how in ("gone", "dir", "empty"):
+            m = self.make("a")
+            h = self.commit_on(m, "bin/x")
+            g = os.path.join(self.td(m), "gate")
+            if how == "gone":
+                os.remove(os.path.join(g, "on.json"))
+            elif how == "dir":
+                shutil.rmtree(g)
+            else:
+                open(os.path.join(g, "on.json"), "w").write("{}")
+            self.assertNotEqual(self.ff(m, h).returncode, 0, how)
+            self.assertEqual(git(m, "tag", "t-" + how, check=False).returncode, 0)
+
+    def test_git_clean_fdx_cannot_open_it(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        git(m, "clean", "-fdxq")
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+    def test_explicit_off_passes(self):
+        m = self.make("a")
+        G.sync(self.td(m), m, {"main": False})
+        self.assertEqual(open(os.path.join(self.td(m), "gate", "on.json")).read(), '{"main": false}')
+        h = self.commit_on(m, "bin/x")
+        self.assertEqual(self.ff(m, h).returncode, 0)
+
+    def test_no_path_to_cat_or_empty_stdin(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        p = subprocess.run(["/usr/bin/git", "merge", "--ff-only", h], cwd=m, capture_output=True, text=True, env=dict(os.environ, PATH="/nonexistent"))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotEqual(self.head(m), h)
+        hook = G.hook_path(m)
+        r = subprocess.run(["/bin/sh", hook, "prepared"], cwd=m, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_shared_hooks_folder_does_not_judge_other_repo(self):
+        a, b = self.make("a"), self.make("b", on=False)
+        shutil.copyfile(G.hook_path(a), G.hook_path(b))                 # a hook folder shared by two repos
+        os.chmod(G.hook_path(b), 0o755)
+        h = self.commit_on(b, "bin/x")
+        self.assertEqual(self.ff(b, h).returncode, 0)                   # b is not a's team repo
+
+    def test_turn_on_refused_for_relative_global_and_outside_hooks_path(self):
+        m = self.make("a", on=False)
+        td = self.td(m)
+        git(m, "config", "core.hooksPath", ".husky")
+        with self.assertRaises(ValueError):
+            G.sync(td, m, {"main": True, "base": "main"})
+        self.assertFalse(os.path.exists(os.path.join(m, ".husky")))     # nothing added to the tree
+        self.assertFalse(os.path.exists(os.path.join(td, "gate", "on.json")))
+        git(m, "config", "core.hooksPath", os.path.join(os.path.dirname(m), "shared"))
+        with self.assertRaises(ValueError):
+            G.sync(td, m, {"main": True, "base": "main"})
+        git(m, "config", "--unset", "core.hooksPath")
+        gc = os.path.join(os.path.dirname(m), "gitconfig")
+        open(gc, "w").write("[core]\n\thooksPath = %s\n" % os.path.join(os.path.dirname(m), "g"))
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gc}):
+            with self.assertRaises(ValueError):
+                G.sync(td, m, {"main": True, "base": "main"})
+
+    def test_linked_worktree_cannot_move_main(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        wt = os.path.join(os.path.dirname(m), "wt")
+        git(m, "worktree", "add", "-q", "-b", "w1", wt, "main")
+        self.assertNotEqual(git(wt, "update-ref", "refs/heads/main", h, check=False).returncode, 0)
+
+    def test_whitespace_only_change_is_not_the_approved_patch(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/p", "if a:\n    run(x)\n")
+        G.add_record(self.td(m), "pass", h, "qa"); G.add_record(self.td(m), "go", h, "lead")
+        h2 = self.commit_on(m, "bin/p", "if a:\nrun(x)\n")
+        self.assertNotEqual(self.ff(m, h2).returncode, 0)
+
+    def test_newest_approved_patch_wins_over_hash_order(self):
+        m = self.make("a")
+        hs = []
+        for i in range(52):
+            hs.append(self.commit_on(m, "bin/f%d" % i, "v%d\n" % i))
+        with open(os.path.join(self.td(m), "gate", "records.tsv"), "w") as f:
+            for i, h in enumerate(hs):
+                f.write("%d\tpass\t%s\tqa\t\n%d\tgo\t%s\tlead\t\n" % (1000 + i, h, 1000 + i, h))
+        git(m, "checkout", "-q", "-b", "q", "main")
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "cherry-pick", hs[-1]], cwd=m, check=True, capture_output=True,
+                       env=dict(os.environ, GIT_COMMITTER_DATE="2031-01-01T00:00:00"))
+        h2 = git(m, "rev-parse", "HEAD").stdout.strip()
+        git(m, "checkout", "-q", "main")
+        self.assertNotEqual(h2, hs[-1])
+        self.assertEqual(self.ff(m, h2).returncode, 0)
+
+    def test_many_real_approved_records_fast(self):
+        import time
+        m = self.make("a")
+        git(m, "checkout", "-q", "-b", "chain")
+        with open(os.path.join(self.td(m), "gate", "records.tsv"), "w") as f:
+            for i in range(150):
+                git(m, "commit", "-q", "--allow-empty", "-m", "c%d" % i)
+                h = git(m, "rev-parse", "HEAD").stdout.strip()
+                f.write("%d\tpass\t%s\tqa\t\n%d\tgo\t%s\tlead\t\n" % (1000 + i, h, 1000 + i, h))
+        tip = git(m, "rev-parse", "HEAD").stdout.strip()
+        git(m, "commit", "-q", "--allow-empty", "-m", "unapproved")
+        bad = git(m, "rev-parse", "HEAD").stdout.strip()
+        git(m, "checkout", "-q", "main")
+        t = time.time()
+        self.assertEqual(self.ff(m, tip).returncode, 0)
+        self.assertNotEqual(self.ff(m, bad).returncode, 0)
+        self.assertLess(time.time() - t, 8)
+
+    def test_many_refs_do_not_start_python(self):
+        import time
+        m = self.make("a")
+        tip = self.head(m)
+        subprocess.run(["git", "update-ref", "--stdin"], cwd=m, check=True, input="".join("create refs/tags/t%d %s\n" % (i, tip) for i in range(300)), text=True)
+        t = time.time()
+        self.assertEqual(git(m, "pack-refs", "--all", check=False).returncode, 0)
+        self.assertEqual(git(m, "gc", "-q", check=False).returncode, 0)
+        self.assertLess(time.time() - t, 20)
+
+    def test_detector_flags_commit_that_got_past(self):
+        m = self.make("a")
+        td = self.td(m)
+        self.assertEqual(G.unapproved(td, m), [])
+        h = self.commit_on(m, "bin/x")
+        G.lift(td, "user", "hotfix")
+        self.assertEqual(self.ff(m, h).returncode, 0)
+        self.assertEqual(G.unapproved(td, m), [h[:12]])
+        G.add_record(td, "pass", h, "qa"); G.add_record(td, "go", h, "lead")
+        self.assertEqual(G.unapproved(td, m), [])
+
+    def test_base_origin_prefix_means_the_branch(self):
+        m = self.make("a", on=False)
+        G.sync(self.td(m), m, {"main": True, "base": "origin/main"})
+        h = self.commit_on(m, "bin/x")
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+
 class GuardRules(unittest.TestCase):
     def test_role_cannot_touch_gate(self):
         import hivemux_guard as gd
@@ -226,6 +401,18 @@ class GuardRules(unittest.TestCase):
             self.assertIsNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=False), c)
         self.assertIsNotNone(gd.judge_write("/p/.hivemux/gate/on.json", "/p", "core", {}, gate_on=True))
         self.assertIsNone(gd.judge_bash("hivemux team gate status", "/p", "core", {}, {}, "/q", "/m", gate_on=True))
+
+    def test_guard_denies_the_overrides_and_lets_reading_pass(self):
+        import hivemux_guard as gd
+        for c in ("git -c core.hookspath=/dev/null merge --ff-only x", "GIT_CONFIG_COUNT=1 git merge x", "GIT_CONFIG_GLOBAL=/x git merge y",
+                  "git config core.hookspath x", "PATH=/x git merge a", "env -u TMUX hivemux team pass a", "rm .git/hooks/reference-transaction"):
+            self.assertIsNotNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
+        for c in ("grep -rn reference-transaction bin/", "git log -S reference-transaction", "ls .git/hooks", "cat .hivemux/gate/records.tsv",
+                  'git commit -m "mentions core.hooksPath and gate bypass"', "env -u TMUX python3 -m unittest", "TMUX_PANE=%1 python3 x.py"):
+            self.assertIsNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
+        for pth in ("/p/docs/reference-transaction.md", "/p/.hivemux/gate-notes.md"):
+            self.assertIsNone(gd.judge_write(pth, "/p", "core", {}, gate_on=True), pth)
+        self.assertIsNotNone(gd.judge_write("/p/.git/config", "/p", "core", {}, gate_on=True))
 
 
 class Roles(unittest.TestCase):
@@ -265,9 +452,9 @@ class Roles(unittest.TestCase):
         self.assertEqual(self.run_cmd("lead", "go", self.h), 0)
         self.assertEqual({r[1] for r in G.records(os.path.join(self.d, ".hivemux"))}, {"pass", "go"})
         self.assertNotEqual(self.run_cmd("lead", "bypass", "--reason", "x"), 0)   # a role cannot lift the gate
-        self.assertNotEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)     # no terminal: not the person
-        with mock.patch.object(sys.stdin, "isatty", return_value=True):
-            self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)
+        self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)        # the person's path: no pane, never a tty test
+        self.assertNotEqual(self.run_cmd("lead", "sync"), 0)                       # sync is the person's too
+        self.assertNotEqual(self.run_cmd("core", "sync"), 0)
 
 
 if __name__ == "__main__":
