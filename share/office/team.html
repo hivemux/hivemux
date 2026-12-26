@@ -513,6 +513,12 @@ pre.prompt { background: var(--code-bg); color: var(--code-fg); max-height: 480p
 .md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; } .md p { margin: 2px 0; } .md ul { margin: 2px 0; padding-left: 18px; } .md li { margin: 2px 0; }
 .md code { font-size: 12.5px; background: var(--soft2); padding: 0 4px; border-radius: 4px; }
 .md .blk { color: var(--alert); font-weight: 700; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 10px 0 4px; line-height: 1.3; font-weight: 700; } .md h1 { font-size: 1.5em; } .md h2 { font-size: 1.3em; } .md h3 { font-size: 1.15em; } .md h4, .md h5, .md h6 { font-size: 1em; }
+.md ol { margin: 2px 0; padding-left: 22px; } .md ul ul, .md ol ol, .md ul ol, .md ol ul { margin: 0; } .md li.task { list-style: none; margin-left: -16px; }
+.md pre { margin: 6px 0; padding: 8px 10px; background: var(--soft2); border-radius: 8px; overflow-x: auto; max-width: 100%; } .md pre code { background: none; padding: 0; white-space: pre; }
+.md blockquote { margin: 4px 0; padding: 0 0 0 10px; border-left: 3px solid var(--edge); color: var(--muted); } .md hr { border: 0; border-top: 1px solid var(--edge); margin: 8px 0; }
+.md .mdtw { overflow-x: auto; max-width: 100%; margin: 6px 0; } .md table { border-collapse: collapse; font-size: .95em; } .md th, .md td { border: 1px solid var(--edge); padding: 4px 8px; text-align: left; vertical-align: top; } .md th { background: var(--soft2); }
+.md a { color: var(--run-fg, inherit); text-decoration: underline; } .md s { opacity: .7; }
 .broles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .broles .rh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; } .broles .rh time { margin-left: auto; font-size: 12px; color: var(--muted); }
 .broles .lbl { font-size: 12px; color: var(--muted); margin-top: 6px; font-weight: 700; }
@@ -1489,18 +1495,72 @@ function forMe(t) {
 S.drafts = {};
 // a little markdown: headings, bullets, **bold**, `code`, [막음]/[blocks] / 조금의 마크다운: 제목, 목록, 굵게, 코드, [막음]
 const mdInline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
-function mdLite(text) {
-  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[(막음|blocks?)\]/gi, '<span class="blk">[$1]</span>');
-  let out = '', list = false;
-  for (const raw of String(text || '').split('\n')) {
-    const l = raw.trimEnd(), b = l.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)/);
-    if (b) { if (!list) { out += '<ul>'; list = true; } out += `<li>${inl(b[1])}</li>`; continue; }
-    if (list) { out += '</ul>'; list = false; }
-    if (!l.trim()) continue;
-    const h = l.match(/^#{1,6}\s+(.*)/);
-    out += h ? `<p><b>${inl(h[1])}</b></p>` : `<p>${inl(l)}</p>`;
+// Markdown, escape-first: every piece of text goes through esc() before any tag is added, raw HTML never passes through.
+// Links: only http(s), mailto and relative; a relative one opens in the preview drawer (resolved against `base`, the folder of the file shown).
+// 마크다운: 먼저 전부 esc() 한 뒤에만 태그를 붙인다. 링크는 http(s)/mailto/상대 경로만, 상대 경로는 미리보기 서랍으로
+function mdLite(text, base) {
+  const dir = (base || '').replace(/[^/]*$/, '');
+  const rel = u => { const parts = (u[0] === '/' || u[0] === '~' ? u : dir + u).split('?')[0].split('#')[0].split('/'), o = [];
+    for (const x of parts) { if (x === '..') { if (o.length > 1 || (o.length === 1 && o[0])) o.pop(); } else if (x !== '.') o.push(x); } return o.join('/'); };
+  const inl = s => {
+    const keep = [];
+    let h = esc(s).replace(/`([^`]+)`/g, (_, c) => { keep.push(`<code>${c}</code>`); return `\u0000${keep.length - 1}\u0000`; });
+    h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => {
+      const raw = u.replace(/&amp;/g, '&');
+      if (/^(https?:|mailto:)/i.test(raw)) return `<a href="${esc(raw)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+      if (/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(raw)) return m;
+      return `<a href="#" data-act="qprev" data-p="${esc(rel(raw))}">${t}</a>`;
+    });
+    h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\s][^_]*?)_(?![_\w])/g, '$1<i>$2</i>')
+      .replace(/\[(막음|blocks?)\]/gi, '<span class="blk">[$1]</span>');
+    return h.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
+  };
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  const isSep = r => /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(r) && r.includes('-');
+  const bullet = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
+  let out = '', i = 0;
+  while (i < lines.length) {
+    const l = lines[i].trimEnd();
+    if (!l.trim()) { i++; continue; }
+    const f = l.match(/^\s*(`{3,}|~{3,})\s*([\w+-]*)/);
+    if (f) { const buf = []; i++; while (i < lines.length && !lines[i].trim().startsWith(f[1])) buf.push(lines[i++]); i++;
+      out += `<pre><code${f[2] ? ` class="lang-${esc(f[2])}"` : ''}>${esc(buf.join('\n'))}</code></pre>`; continue; }
+    const h = l.match(/^(#{1,6})\s+(.*?)\s*#*$/);
+    if (h) { out += `<h${h[1].length} class="mdh">${inl(h[2])}</h${h[1].length}>`; i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out += '<hr>'; i++; continue; }
+    if (l.includes('|') && i + 1 < lines.length && isSep(lines[i + 1]) && !bullet.test(l)) {
+      const head = cells(l), al = cells(lines[i + 1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '');
+      const st = k => al[k] ? ` style="text-align:${esc(al[k])}"` : '';
+      let t = '<div class="mdtw"><table><thead><tr>' + head.map((c, k) => `<th${st(k)}>${inl(c)}</th>`).join('') + '</tr></thead><tbody>';
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) { const r = cells(lines[i++]); t += '<tr>' + head.map((_, k) => `<td${st(k)}>${inl(r[k] || '')}</td>`).join('') + '</tr>'; }
+      out += t + '</tbody></table></div>'; continue;
+    }
+    if (/^\s*>/.test(l)) { const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, '')); out += `<blockquote>${mdLite(buf.join('\n'), base)}</blockquote>`; continue; }
+    if (bullet.test(l)) {
+      const stack = [];   // [{ind, tag}]
+      while (i < lines.length) {
+        const m = lines[i].trimEnd().match(bullet);
+        if (!m) { if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && stack.length) { out += ` ${inl(lines[i].trim())}`; i++; continue; } break; }
+        const ind = m[1].replace(/\t/g, '    ').length, tag = /\d/.test(m[2]) ? 'ol' : 'ul';
+        while (stack.length && ind < stack[stack.length - 1].ind) out += `</li></${stack.pop().tag}>`;
+        const top = stack[stack.length - 1];
+        if (top && ind === top.ind && tag !== top.tag) { out += `</li></${top.tag}><${tag}>`; top.tag = tag; }
+        else if (top && ind === top.ind) out += '</li>';
+        else if (!top || ind > top.ind) { out += `<${tag}>`; stack.push({ ind, tag }); }
+        const task = m[3].match(/^\[( |x|X)\]\s+(.*)/);
+        out += task ? `<li class="task"><input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}> ${inl(task[2])}` : `<li>${inl(m[3])}`;
+        i++;
+      }
+      while (stack.length) out += `</li></${stack.pop().tag}>`;
+      continue;
+    }
+    const buf = [l]; i++;
+    while (i < lines.length && lines[i].trim() && !/^\s*(`{3,}|~{3,}|#{1,6}\s|>|([-*_])(\s*\2){2,}\s*$)/.test(lines[i]) && !bullet.test(lines[i])) buf.push(lines[i++].trimEnd());
+    out += `<p>${buf.map(inl).join('<br>')}</p>`;
   }
-  return out + (list ? '</ul>' : '');
+  return out;
 }
 // the role a question came from: the longest role name in its heading / 질문한 역할: 제목에 든 가장 긴 역할 이름
 // the role that asked, as bin/hivemux-team tells it (asker), not guessed here / 물은 역할: bin/hivemux-team 이 가린 것 (asker), 여기서 짐작하지 않는다
@@ -1641,7 +1701,7 @@ function qPreview(path) {
       if (img) { const i = document.createElement('img'); i.alt = name; i.src = 'data:' + f.ctype + ';base64,' + f.b64; img.append(i); }
       else if (fr && f.ctype === 'text/html') { const i = document.createElement('iframe'); i.setAttribute('sandbox', 'allow-scripts'); i.title = name; i.srcdoc = text(); fr.replaceWith(i); }
       else if (fr) fr.textContent = tr('이 파일은 여기서 미리 볼 수 없습니다. 브라우저에서 여십시오', 'This file cannot be previewed here. Open it in the browser');
-      else if (t) t.innerHTML = ext === 'md' ? mdLite(text()) : `<pre>${esc(text())}</pre>`;
+      else if (t) t.innerHTML = ext === 'md' ? mdLite(text(), path) : `<pre>${esc(text())}</pre>`;
     }).catch(fail);
     return;
   }
@@ -1655,7 +1715,7 @@ function qPreview(path) {
     return;
   }
   const t = $('#qprevtxt');
-  if (t) hmNet('GET', url).then(r => r.ok ? r.text() : r.text().then(x => Promise.reject(x))).then(x => { t.innerHTML = ext === 'md' ? mdLite(x) : `<pre>${esc(x)}</pre>`; })
+  if (t) hmNet('GET', url).then(r => r.ok ? r.text() : r.text().then(x => Promise.reject(x))).then(x => { t.innerHTML = ext === 'md' ? mdLite(x, path) : `<pre>${esc(x)}</pre>`; })
     .catch(x => { t.textContent = (typeof x === 'string' && x) || tr('파일을 읽지 못했습니다', 'Could not read the file'); });
 }
 const TKINDS = [['all', '전체', 'All'], ['q', '질문', 'Questions'], ['approve', '승인', 'Approvals'], ['other', '기타', 'Other']];
@@ -2803,7 +2863,7 @@ const ACT = {
   use: b => useTemplate(b.dataset.id),
   wizgo: () => openWizard(),
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled && ACT[b.dataset.act]) ACT[b.dataset.act](b, e); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled && ACT[b.dataset.act]) { if (b.tagName === 'A' && b.getAttribute('href') === '#') e.preventDefault(); ACT[b.dataset.act](b, e); } });
 // a release stage's time: on hover its title, on a tap (touch has no hover) the same text toggles under it / 배포 단계 시각: 올리면 title, 터치는 누르면 같은 글이 밑에
 document.addEventListener('click', e => { const d = e.target.closest('.dp .dst[title]'); document.querySelectorAll('.dp .dst.tip').forEach(x => { if (x !== d) x.classList.remove('tip'); }); if (d) d.classList.toggle('tip'); });
 

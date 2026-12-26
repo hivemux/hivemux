@@ -1,0 +1,66 @@
+# coding: utf-8
+"""mdLite: the one markdown renderer for the preview, board, notes, answers (share/office/team.html)."""
+import json, os, re, shutil, subprocess, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIX = """# H1
+## H2
+### H3
+
+Text *it* and ~~del~~ [ok](https://x.dev/a) [bad](javascript:alert(1)) [rel](../a.md)
+<script>alert(1)</script>
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+```
+<b>x</b>
+```
+
+1. one
+   - nested
+2. two
+- [x] done
+
+> quote
+
+---
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class MdRender(unittest.TestCase):
+    def render(self, text, base="docs/p/x.md"):
+        s = open(os.path.join(ROOT, "share/office/team.html"), encoding="utf-8").read()
+        a, b = s.index("function mdLite(text, base) {"), s.index("// the role a question came from")
+        esc = s[s.index("const esc = s =>"):].split("\n")[0]
+        js = esc + "\n" + s[a:b] + "\nconsole.log(JSON.stringify(mdLite(%s, %s)));" % (json.dumps(text), json.dumps(base))
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+        return json.loads(out)
+
+    def test_fixture(self):
+        h = self.render(FIX)
+        for tag in ("<h1", "<h3", "<table>", "<pre><code>", "<ol>", "<blockquote>", "<hr>", '<a href="https://x.dev/a"', "<i>it</i>", "<s>del</s>", 'type="checkbox"'):
+            self.assertIn(tag, h)
+        self.assertNotIn("<script", h)
+        self.assertIn("&lt;script&gt;", h)
+        self.assertNotIn('href="javascript', h)
+        self.assertIn("[bad](javascript:alert(1))", h)
+        self.assertIn('data-p="docs/a.md"', h)   # relative link resolves against the file's folder
+        for line in re.sub(r"<[^>]+>", "\n", h).split("\n"):
+            self.assertFalse(line.startswith(("#", "|", "```", ">")), line)
+
+    def test_no_raw_html_in_attrs(self):
+        h = self.render('[x](https://a.b/"onmouseover=alert(1))\n<img src=x onerror=alert(1)>')
+        self.assertNotIn("<img", h)
+        self.assertNotIn('"onmouseover', h)
+
+    def test_old_behaviour_kept(self):
+        h = self.render("- a\n- **b** `c`\n[막음] x")
+        self.assertIn("<ul><li>a</li><li><b>b</b> <code>c</code></li></ul>", h)
+        self.assertIn('<span class="blk">[막음]</span>', h)
+
+
+if __name__ == "__main__":
+    unittest.main()
