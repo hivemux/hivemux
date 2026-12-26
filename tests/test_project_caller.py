@@ -1,6 +1,7 @@
 """project() without -s finds the caller's team (its pane, else the team of its folder); never the tmux client's current session."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 sys.path.insert(0, BIN)
@@ -12,6 +13,11 @@ loader.exec_module(team)
 
 class Caller(unittest.TestCase):
     def setUp(self):
+        env = mock.patch.dict(os.environ)          # these model a plain terminal, not a Claude window
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):
+            os.environ.pop(k, None)
         self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.a, self.b, self.none = (os.path.join(self.tmp, n) for n in ("a", "b", "none"))
         for d in (self.a, self.b):

@@ -1,6 +1,7 @@
 """`team send --replaces`: only the named messages are settled; older-hash detection is a printed hint and closes nothing."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import contextlib, importlib.machinery, importlib.util, io, os, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
 sys.path.insert(0, BIN)
@@ -25,6 +26,11 @@ def repo():
 
 class Replaces(unittest.TestCase):
     def setUp(self):
+        env = mock.patch.dict(os.environ)          # these model a plain terminal, not a Claude window
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):
+            os.environ.pop(k, None)
         self.d, (self.a, self.b) = repo()
         self.ib = hi.Inbox(self.d)
         self.saved = (team.inbox_of, team.send_msg, team._my_pane, team._foreign_caller)
