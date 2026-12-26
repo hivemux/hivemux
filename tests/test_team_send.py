@@ -57,6 +57,18 @@ class SendTest(unittest.TestCase):
                     self.go([PANE], True)
                 os.environ.pop(k)
 
+    def test_users_own_claude_window_has_a_pane_but_no_role_so_it_is_user(self):
+        os.environ["CLAUDECODE"] = "1"
+        with mock.patch.object(team, "_my_pane", return_value="%9"):
+            t, kick = self.go([PANE], True)
+        self.assertRegex(t.call_args[0][1], r"from user: hello there$")
+
+    def test_cross_team_send_from_a_pane_is_unchanged_inside_claude(self):
+        os.environ["CLAUDECODE"] = "1"
+        with mock.patch.object(team, "_my_pane", return_value="%9"), mock.patch.object(team, "_foreign_caller", return_value="acme"):
+            t, kick = self.go([PANE], True)
+        self.assertRegex(t.call_args[0][1], r"from acme/user: hello there$")
+
     def test_inside_claude_a_tool_name_or_a_found_role_still_sends(self):
         os.environ["CLAUDECODE"] = "1"
         t, kick = self.go([PANE], True, args=("dev", "x", "--from", "hivemux"))
