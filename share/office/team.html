@@ -795,7 +795,8 @@ const same = p => p.name === S.project && (p.ssh || '') === S.ssh;
 // 주소에 프로젝트, 탭, 지난 리포트 날짜를 둔다. 새로 고쳐도 같은 자리로 돌아온다
 function url() {
   const day = S.tab === 'report' && S.date && R && !R.today ? '&date=' + S.date : '';
-  history.replaceState(null, '', '/team?' + QS() + day + '#' + S.tab);
+  // WebKit throws SecurityError in the opaque-origin phone shell frame; the address is only a nicety
+  try { history.replaceState(null, '', '/team?' + QS() + day + '#' + S.tab); } catch (e) {}
   if (S.project) hmProject.set(S.project, S.ssh);
   // the picker follows at once, not when the new project's data arrives (attributes too: the enhanced button watches them)
   const sel = document.getElementById('project'), i = D && D.projects ? D.projects.findIndex(same) : -1;
