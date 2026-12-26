@@ -289,6 +289,8 @@ class EscapeAudit(unittest.TestCase):
         'o.new ? :',
         "o.rec ? `T` : ''",
         'orgChart(t)',
+        'phoneRow()',
+        "[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([k, ko, en]) => `T`).join('')",
         "p.early.length ? `T` : ''",
         "p.h ? `T` : ''",
         "p.mac ? '\\u21c4 ' + + ' \\u00b7 ' : ''",

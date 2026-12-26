@@ -48,6 +48,7 @@ import hivemux_ext           # pages installed extensions give for a project (th
 from hivemux_type import send   # the one way keys go into a pane
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
+import hivemux_phone         # which projects show on the phone: runs the Remote add-on's command
 import hivemux_remote_seam   # --team-api --remote: what the paid Remote add-on may see (docs/remote-seam.md)
 import hivemux_testing       # panes a test still runs for (state "test")
 
@@ -1180,6 +1181,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = query(self.path)
             items = answers(q.get("project", ""), q.get("ssh") or None, q.get("scope", "one"), q.get("past") == "1")
             return self.send(200, json.dumps({"items": items}, ensure_ascii=False))
+        if path == "/team/phone":           # is this project on the phone (the Remote add-on's answer; none = no add-on)
+            q = query(self.path)
+            ok = not q.get("ssh") and q.get("project", "") in teams.folders()
+            return self.send(200, json.dumps(hivemux_phone.state(q["project"]) if ok else {"ok": False, "none": True}))
         if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
             q = query(self.path)
             folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
@@ -1898,6 +1903,10 @@ def _team_post(action, req):
         ok, msg = team_call(teams.set_notify, project, str(req.get("value", "")))
     elif action == "pages":
         ok, msg = team_call(teams.set_pages, project, str(req.get("value", "")))
+    elif action == "phone":             # never in seam.POST_ALLOW: the phone cannot change what it may see
+        if project not in teams.folders() or req.get("value") not in ("on", "off"):
+            return {"ok": False, "say": "No such project"}
+        return hivemux_phone.set_on(project, req["value"] == "on")
     elif action == "disband":
         ok, msg = team_call(teams.disband, project)
     elif action == "goal":

@@ -2304,6 +2304,24 @@ window.addEventListener('pagehide', () => {
 });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
+// the phone switch: shown only when the Remote add-on answers `project list`; the add-on keeps the list, this page keeps no copy
+function phoneRow() {
+  if (S.ssh || HM_SHELL) return '';
+  const p = S.phone;
+  if (!p || p.project !== S.project) { phoneLoad(); return ''; }
+  if (p.none) return '';
+  return `<div class="moderow" id="phonerow"><b>${tr('폰', 'Phone')}</b>
+          <div class="seg" role="group" aria-label="${tr('폰에서 이 프로젝트 보기', 'Show this project on the phone')}">${[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([k, ko, en]) => `<button type="button" data-act="phone" data-v="${esc(k)}" aria-pressed="${p.on === (k === 'on')}">${tr(ko, en)}</button>`).join('')}</div></div>`;
+}
+async function phoneLoad() {
+  if (S.phoneBusy === S.project) return;
+  const pr = S.project; S.phoneBusy = pr;
+  let r = { none: true };
+  try { r = await (await hmNet('GET', '/team/phone?' + QS())).json(); } catch (e) {}
+  S.phoneBusy = '';
+  S.phone = r.ok ? { project: pr, on: !!r.on } : { project: pr, none: true };
+  if (pr === S.project) { S.sig = ''; load(); }
+}
 function renderSetup(m) {
   const t = team();
   if (!t.roles.some(r => r.id === S.sel)) S.sel = '';
@@ -2316,6 +2334,7 @@ function renderSetup(m) {
           <span>${tr(`사용량 균형의 ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}배`, `Usage ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}× balanced`)}</span></div>` : ''}
         <div class="moderow"><b>${tr('완료 알림', 'Done notifications')}</b>
           <div class="seg" role="group" aria-label="${tr('완료 알림', 'Done notifications')}">${[['lead', '리드만', 'Lead only'], ['all', '모든 역할', 'Every role']].map(([k, ko, en]) => `<button type="button" data-act="notify" data-v="${esc(k)}" aria-pressed="${(t.notify || 'lead') === k}" title="${tr('입력이 필요할 때는 모든 역할이 알립니다', 'Every role still tells you when it needs input')}">${tr(ko, en)}</button>`).join('')}</div></div>
+        ${phoneRow()}
         ${t.pages ? `<div class="moderow"><b>${tr('보여 줄 문서', 'Docs to show')}</b>
           <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${esc(k)}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
@@ -2836,6 +2855,10 @@ const ACT = {
       (ch.length ? ch.join('\n') : tr('바뀌는 역할이 없습니다.', 'No role changes.')) + '\n\n' + tr(`사용량이 지금의 약 ${ratio.toFixed(1)}배가 됩니다. 실행 중인 역할은 다시 시작할 때 적용됩니다.`, `Usage becomes about ${ratio.toFixed(1)}× today's. Running roles take it when they restart.`),
       tr('적용', 'Apply'), async () => { const r = await post('/team/mode', { ...P(), mode }); if (!r.ok) toast(r.say); t.roles.filter(x => x.running).forEach(x => { S.edited[x.id] = true; }); S.sig = ''; load(); });
   },
+  phone: async b => {
+    const go = async () => { const r = await post('/team/phone', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); if (typeof r.on === 'boolean') S.phone = { project: S.project, on: r.on }; else if (r.none) S.phone = { project: S.project, none: true }; else S.phone = null; S.sig = ''; load(); };
+    if (b.dataset.v === 'on' && !(S.phone && S.phone.on)) ask(tr('폰에 보이기', 'Show on phone'), tr('이 프로젝트의 팀 페이지를 폰에서 볼 수 있게 됩니다. 내용이 이 Mac 밖으로 나갑니다.', 'This project\'s team page will be viewable on your phone. Its content leaves this Mac.'), tr('보이기', 'Show'), go);
+    else go(); },
   notify: async b => { const r = await post('/team/notify', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); S.sig = ''; load(); },
   pages: async b => { const r = await post('/team/pages', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); else { toast(tr('새 대화부터 적용합니다. 도구는 역할을 다시 시작할 때 바뀝니다.', 'Applies from the next conversation; tools change when a role starts again.')); } S.sig = ''; load(); },
   orphans: async b => { b.disabled = true; const r = await post('/team/orphans/close', P()); toast(r.say || tr('닫았습니다', 'Closed.')); S.sig = ''; load(); },
