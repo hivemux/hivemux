@@ -1253,7 +1253,7 @@ def merged_how(d, refs):
     cache = _merged_cache() if all(heads) else {}
     if key in cache:
         v = cache[key]
-        return v if isinstance(v, str) else ("merged" if v else "")        # an older cache holds true/false only / 옛 기억은 참/거짓뿐
+        return v if isinstance(v, str) else ("judged earlier, how not recorded" if v else "")        # an older cache holds true/false only / 옛 기억은 참/거짓뿐
     ans = None
     for ref in refs:
         if git(d, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
@@ -1477,6 +1477,8 @@ def cmd_restore(args):
     new_branch = bool(br) and br != "HEAD" and not tip and bool(head) and git(main, "check-ref-format", "--branch", br)[0] == 0     # remove() deleted the merged branch: make it again at the saved head / 지워진 브랜치는 저장한 커밋에 다시 만든다
     cmd = [dest, br] if use_branch else ["-b", br, dest, head] if new_branch else ["--detach", dest, head]
     rc = subprocess.run(["git", "-C", main, "worktree", "add", "-q"] + cmd, capture_output=True, text=True)
+    if rc.returncode and cmd[0] == "-b":                                 # the name is taken in a way git refuses: detached still brings the work back / 이름이 막히면 detached 로라도 되살린다
+        rc = subprocess.run(["git", "-C", main, "worktree", "add", "-q", "--detach", dest, head], capture_output=True, text=True)
     if rc.returncode:
         print(tr("만들지 못했습니다: ", "Could not create it: ") + rc.stderr.strip()[:200])
         return 1
@@ -1539,7 +1541,7 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
                 row.update(rule="dirty", ignored=True, why="ignored files not regenerable: " + ", ".join(keep_ignored[:3]))
             elif not st["safe"] and not others and refs and (how := merged_how(path, refs)) and (time.time() - newest_change(path)) / 86400 >= conf["dirty_days"] \
                     and idle_hours(path, reg) >= conf["dirty_days"] * 24:
-                row.update(rule="dirty", action="save", why=f"merged ({how}), uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=plan_size(path))
+                row.update(rule="dirty", action="save", how=how, why=f"merged ({how}), uncommitted changes idle >= {conf['dirty_days']} d: saved in a ref (hivemux worktree restore), then removed", gb=plan_size(path))
             elif not st["safe"]:
                 row["why"] = "; ".join(st["why"])
             elif not refs or not (how := merged_how(path, refs)):
@@ -1549,7 +1551,7 @@ def tidy_plan(main, conf, busy, reg=None, keeps=None):
             elif nonregenerable(path) is None or nonregenerable(path):
                 row.update(rule="merged", ignored=True, why="ignored files not regenerable: " + ", ".join((nonregenerable(path) or ["(git could not list them)"])[:3]))
             else:
-                row.update(rule="merged", action="remove", why=f"merged ({how}), clean, idle", gb=plan_size(path))
+                row.update(rule="merged", action="remove", how=how, why=f"merged ({how}), clean, idle", gb=plan_size(path))
         if row["action"] == "keep" and os.path.isdir(path) and "team role" not in row["why"] and not row["why"].startswith("kept") and not row["why"].startswith("clean, pooled"):
             dirs = [] if inside(path, busy) else trim_candidates(path)          # cheap look first: git status only where there is something to drop / 지울 것이 있을 때만 git status
             if dirs and min(time.time() - newest_change(path), idle_hours(path, reg) * 3600) / 86400 >= conf["idle_days"]:
@@ -1736,9 +1738,9 @@ def tidy_run(main, conf, dry=True):
                 row.update(action="keep", why="saved but could not remove: " + what)
                 continue
             row.update(action="saved", ref=ref)
-            log(main, f"tidy dirty\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{ref}")
+            log(main, f"tidy dirty\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G\t{ref}\t{row.get('how', '')}")
             if conf["notify"]:
-                notify_owner(main, row, f"hivemux tidied your idle worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): its uncommitted changes are saved for {conf['saved_days']} days; bring it back with `hivemux worktree restore {ref[len(SAVED):]}` (all changes come back unstaged; ignored build output is not saved)")
+                notify_owner(main, row, f"hivemux tidied your idle worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): it counts as merged ({row.get('how', '')}); its uncommitted changes are saved for {conf['saved_days']} days; bring it back with `hivemux worktree restore {ref[len(SAVED):]}` (all changes come back unstaged; ignored build output is not saved)")
             continue
         if row["action"] != "remove":
             continue
@@ -1755,7 +1757,7 @@ def tidy_run(main, conf, dry=True):
             row.update(action="keep", why="could not remove: " + what)
             continue
         row["action"] = "removed"
-        log(main, f"tidy {row['rule']}\t{row['path']}\t{row['branch']}\t{row['gb']:.1f}G")
+        log(main, f"tidy {row['rule']}\t{row['path']}\t{row['branch']}\t{row.get('how', '')}\t{row['gb']:.1f}G")        # how it counts as merged; the size stays the last field / 어떻게 merged 로 셌는지, 크기는 마지막 칸 그대로
         if conf["notify"]:
             notify_owner(main, row, f"hivemux tidied your worktree {row['path']} (branch {row['branch']}, {row['gb']:.1f} GB): {row['why']}; its commits are in {row['branch']} / main")
     gc_installs(main)

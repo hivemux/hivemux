@@ -88,7 +88,10 @@ class Tidy(unittest.TestCase):
         self.assertFalse(os.path.exists(p))
         self.assertEqual([(m, r) for m, r, _ in self.fyi], [(self.a, "dev")])
         self.assertIn(p, self.fyi[0][2])
-        self.assertIn("tidy merged", open(os.path.join(self.a, ".hivemux", "cleanup.log")).read())
+        line = [l for l in open(os.path.join(self.a, ".hivemux", "cleanup.log")).read().splitlines() if "tidy merged" in l][0]
+        self.assertIn("ancestor of ", line)                            # the log says how it counts as merged, the size stays last
+        self.assertTrue(line.split("\t")[-1].endswith("G"))
+        self.assertIn("ancestor of ", self.fyi[0][2])
 
     def test_what_is_not_safe_stays_with_its_reason(self):
         un = self.add(self.a, "unmerged", commit=True)
@@ -220,6 +223,7 @@ class Tidy(unittest.TestCase):
         self.assertEqual(rows[p]["action"], "saved")
         self.assertFalse(os.path.exists(p))
         self.assertIn("worktree restore a-dirty1", self.fyi[-1][2])
+        self.assertIn("merged (ancestor of ", self.fyi[-1][2])
         self.assertEqual([x[0] for x in wt.saved_refs(self.a)], [wt.SAVED + "a-dirty1"])
         wt.ROOT = os.path.join(self.t, "place")
         self.assertEqual(wt.cmd_restore(["a-dirty1", self.a]), 0)
@@ -597,6 +601,24 @@ class Tidy(unittest.TestCase):
         wt.scratch_plan = late
         self.plan(self.a, dry=False, scratch=True)
         self.assertTrue(os.path.isdir(os.path.join(e, "scratchpad", "late", ".git")))
+
+    def test_t2b_an_older_cache_entry_is_not_shown_as_merged_merged(self):
+        p = self.add(self.a, "pg")
+        heads = [sh("git", "-C", p, "rev-parse", "HEAD"), sh("git", "-C", p, "rev-parse", "main^{commit}")]
+        os.makedirs(wt.DATA, exist_ok=True)
+        json.dump({",".join(heads): True}, open(os.path.join(wt.DATA, "merged-cache.json"), "w"))
+        self.assertEqual(wt.merged_how(p, ["main"]), "judged earlier, how not recorded")
+
+    def test_t2c_restore_goes_detached_when_git_refuses_the_branch_name(self):
+        p = self.dirty(self.a, "dirty2")
+        self.reg[p] = {"pane": "%1", "role": "dev", "at": int(time.time()) - 86400 * 10}
+        self.assertEqual(self.plan(self.a, dry=False)[p]["action"], "saved")
+        sh("git", "-C", self.a, "branch", "dirty2/x")                 # "dirty2" can not be made again while "dirty2/x" exists
+        wt.ROOT = os.path.join(self.t, "place")
+        self.assertEqual(wt.cmd_restore(["a-dirty2", self.a]), 0)
+        back = os.path.join(wt.ROOT, wt.project_name(self.a), "a-dirty2")
+        self.assertEqual(open(os.path.join(back, "f")).read(), "changed\n")
+        self.assertEqual(wt.saved_refs(self.a), [])
 
     def test_t2_merged_by_other_commits_says_so_in_its_reason(self):
         p = self.add(self.a, "pe", commit=True)
