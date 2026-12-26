@@ -185,7 +185,6 @@ class EscapeAudit(unittest.TestCase):
         'aiText(m.text)',
         'ansAgo(a.at)',
         'ansDay(a.done_at)',
-        'ansMd(m.text)',
         "ansSend(ansKey(a)) ? `T` : ''",
         'big',
         'boardCards(b.text)',

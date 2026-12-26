@@ -35,7 +35,7 @@ class MdRender(unittest.TestCase):
         s = open(os.path.join(ROOT, "share/office/team.html"), encoding="utf-8").read()
         a, b = s.index("function mdLite(text, base) {"), s.index("// the role a question came from")
         esc = s[s.index("const esc = s =>"):].split("\n")[0]
-        js = esc + "\n" + s[a:b] + "\nconsole.log(JSON.stringify(mdLite(%s, %s)));" % (json.dumps(text), json.dumps(base))
+        js = esc + "\nconst tr = (a, b) => b;\n" + s[a:b] + "\nconsole.log(JSON.stringify(mdLite(%s, %s)));" % (json.dumps(text), json.dumps(base))
         out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
         return json.loads(out)
 
@@ -55,6 +55,20 @@ class MdRender(unittest.TestCase):
         h = self.render('[x](https://a.b/"onmouseover=alert(1))\n<img src=x onerror=alert(1)>')
         self.assertNotIn("<img", h)
         self.assertNotIn('"onmouseover', h)
+
+    def test_path_code_marked_and_opens_in_drawer(self):
+        h = self.render("see `bin/hivemux-team` and `x.md` and `a b.md` and `v1.2` and `foo()`")
+        self.assertIn('<code class="path" data-act="qprev" data-p="bin/hivemux-team"', h)
+        self.assertIn('data-p="x.md"', h)
+        self.assertEqual(h.count('class="path"'), 2)
+        self.assertNotIn("ansMd", open(os.path.join(ROOT, "share/office/team.html"), encoding="utf-8").read())
+
+    def test_emphasis_never_enters_a_url(self):
+        h = self.render("[x](https://h/_a_/b) [y](https://h/**z**/q) and _it_")
+        self.assertIn('href="https://h/_a_/b"', h)
+        self.assertIn('href="https://h/**z**/q"', h)
+        self.assertNotIn("<i>a</i>", h)
+        self.assertIn("<i>it</i>", h)
 
     def test_old_behaviour_kept(self):
         h = self.render("- a\n- **b** `c`\n[막음] x")

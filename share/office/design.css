@@ -704,9 +704,10 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .answ .md { font: 400 14.5px/1.6 var(--f-body); color: var(--fg); overflow-wrap: anywhere; }
 .answ .md p { margin: 0 0 8px; } .answ .md p:last-child { margin-bottom: 0; }
 .answ .md ul, .answ .md ol { margin: 0 0 10px; padding-left: 22px; } .answ .md li { margin: 2px 0; }
-.answ .ic { font: 500 12.5px/1.4 var(--f-mono); background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--fg); word-break: break-all; }
-.answ .ic.path { color: var(--run-fg); }
-.answ .cb { margin: 4px 0 10px; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font: 400 12.5px/1.6 var(--f-mono); overflow-x: auto; white-space: pre; }
+.answ .md code { font: 500 12.5px/1.4 var(--f-mono); background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--fg); word-break: break-all; }
+.answ .md code.path { color: var(--run-fg); cursor: pointer; }
+.answ .md pre { margin: 4px 0 10px; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font: 400 12.5px/1.6 var(--f-mono); overflow-x: auto; white-space: pre; }
+.answ .md pre code { background: none; border: 0; padding: 0; color: inherit; word-break: normal; }
 .answ .clip { max-height: 168px; overflow: hidden; }
 .answ .cut { border-top: 1px dashed var(--edge); margin-top: 8px; padding-top: 6px; }
 .answ .cmp { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }

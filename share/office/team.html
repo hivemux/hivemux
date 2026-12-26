@@ -1502,14 +1502,17 @@ function mdLite(text, base) {
   const dir = (base || '').replace(/[^/]*$/, '');
   const rel = u => { const parts = (u[0] === '/' || u[0] === '~' ? u : dir + u).split('?')[0].split('#')[0].split('/'), o = [];
     for (const x of parts) { if (x === '..') { if (o.length > 1 || (o.length === 1 && o[0])) o.pop(); } else if (x !== '.') o.push(x); } return o.join('/'); };
+  // inline code that is a file path: marked, and opens in the preview drawer / 경로 같은 코드는 표시하고 미리보기로 연다
+  const pathLike = c => !/\s|\(|[<>&"']/.test(c) && /^[\w.~\/-]*\/[\w.\/-]+$|^[\w.-]+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv|py|js|css|toml|sh|rs)$/i.test(c);
   const inl = s => {
     const keep = [];
-    let h = esc(s).replace(/`([^`]+)`/g, (_, c) => { keep.push(`<code>${c}</code>`); return `\u0000${keep.length - 1}\u0000`; });
+    let h = esc(s).replace(/`([^`]+)`/g, (_, c) => { keep.push(pathLike(c) ? `<code class="path" data-act="qprev" data-p="${esc(c)}" title="${tr('미리보기', 'Preview')}">${c}</code>` : `<code>${c}</code>`); return `\u0000${keep.length - 1}\u0000`; });
     h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => {
       const raw = u.replace(/&amp;/g, '&');
-      if (/^(https?:|mailto:)/i.test(raw)) return `<a href="${esc(raw)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+      const stash = h => { keep.push(h); return `\u0000${keep.length - 1}\u0000`; };
+      if (/^(https?:|mailto:)/i.test(raw)) return stash(`<a href="${esc(raw)}" target="_blank" rel="noopener noreferrer">${t}</a>`);
       if (/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(raw)) return m;
-      return `<a href="#" data-act="qprev" data-p="${esc(rel(raw))}">${t}</a>`;
+      return stash(`<a href="#" data-act="qprev" data-p="${esc(rel(raw))}">${t}</a>`);
     });
     h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>')
       .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\s][^_]*?)_(?![_\w])/g, '$1<i>$2</i>')
@@ -2016,26 +2019,6 @@ function ansDay(at) {
   if (y.toDateString() === d.toDateString()) return tr(`어제 ${t}`, `Yesterday ${t}`);
   return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
-// an answer's short markdown: paragraphs, - and 1. lists, ``` code, **bold**, `code` (a path in it marked) / 답의 짧은 마크다운
-function ansMd(text) {
-  const path = c => !/\s|\(/.test(c) && (/\//.test(c) || /\.\w{1,5}$/.test(c));
-  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, (m, c) => `<span class="ic${path(c) ? ' path' : ''}">${c}</span>`);
-  let out = '', list = '', code = null;
-  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
-  for (const raw of String(text || '').split('\n')) {
-    if (code !== null) { if (/^\s*```/.test(raw)) { out += `<pre class="cb">${esc(code.join('\n'))}</pre>`; code = null; } else code.push(raw); continue; }
-    if (/^\s*```/.test(raw)) { close(); code = []; continue; }
-    const l = raw.trimEnd(), ul = l.match(/^\s*[-*]\s+(.*)/), ol = l.match(/^\s*\d+[.)]\s+(.*)/);
-    if (ul || ol) { const k = ul ? 'ul' : 'ol'; if (list !== k) { close(); out += `<${k}>`; list = k; } out += `<li>${inl((ul || ol)[1])}</li>`; continue; }
-    close();
-    if (!l.trim()) continue;
-    const h = l.match(/^#{1,6}\s+(.*)/);
-    out += h ? `<p><b>${inl(h[1])}</b></p>` : `<p>${inl(l)}</p>`;
-  }
-  if (code !== null) out += `<pre class="cb">${esc(code.join('\n'))}</pre>`;
-  close();
-  return out;
-}
 // this project's open answers come with the team's data; every project's and the past ones are asked for
 // 이 프로젝트의 열린 답은 팀 자료에 온다. 모든 프로젝트와 지난 답은 따로 묻는다
 function ansHere(t) {
@@ -2121,7 +2104,7 @@ function ansMsg(a, m, last, small) {
   const full = S.afull.has(k), more = Math.max(1, lines - (small ? 4 : 7));
   return `<div class="m"><span class="av${me ? ' me' : ''}">${esc(me ? tr('나', 'You') : ansIni(a.name))}</span><div style="min-width:0">
     <div class="mh"><b>${esc(me ? tr('나', 'You') : a.name)}</b>${small ? '' : `<span>→ ${esc(me ? a.name : tr('나', 'you'))}</span>`}<span class="mono">${hm(m.at)}</span>${last && !me ? `<span class="chip sm c-run">${tr('새 답', 'New')}</span>` : ''}</div>
-    ${me ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : `<div class="md${long && !full ? ' clip' : ''}">${ansMd(m.text)}</div>`}
+    ${me ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : `<div class="md${long && !full ? ' clip' : ''}">${mdLite(m.text)}</div>`}
     ${long && !full ? `<div class="cut"><button type="button" class="btn ghost small" data-act="afull" data-k="${esc(k)}">${tr(`전체 보기 · ${more}줄 더`, `Show all · ${more} more lines`)}</button></div>` : ''}</div></div>`;
 }
 // the thread: the first question as its title, the last three messages, the ones before folded / 대화: 첫 질문이 제목, 마지막 셋, 그 앞은 접힘
