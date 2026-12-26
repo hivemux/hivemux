@@ -76,6 +76,7 @@ the name the others message it by. After a reboot or an update hivemux resumes i
 """
 import hashlib, json, os, re, shlex, shutil, subprocess, sys, threading, time
 import hivemux_i18n          # the screen's language, one place for every helper / 화면 언어, 모든 도우미가 한곳에서
+import hivemux_session       # the newest id of a conversation (continued-in chain)
 import hivemux_ident         # the one live-pane reader / 칸 번호를 읽는 유일한 곳
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import hivemux_usage        # token usage index, kept after transcripts are deleted / 기록이 지워져도 남는 토큰 사용량 색인
@@ -1131,6 +1132,80 @@ def restart_changed(folder, rids):
     if hit:
         subprocess.Popen([os.path.join(HERE, "hivemux-claude-update"), "watch"], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _agent_rows(claude):
+    """The active sessions `claude agents --json` lists (a list of dicts), None when it cannot be told: a failure, or another
+    shape (a later claude) is never read as "not listed" / 활성 세션 목록, 알 수 없으면 None"""
+    try:
+        r = subprocess.run([claude, "agents", "--json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        rows = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return rows if isinstance(rows, list) and all(isinstance(x, dict) for x in rows) else None
+
+
+def _stop_bg_job(claude, sid):
+    """Stop the background job that holds conversation `sid`, or die. `claude stop` takes the short id that `claude --bg` prints
+    (the first 8 characters), not the full one; the job must be gone from `claude agents --json` before the caller resumes.
+    Not listed to begin with = already ended = nothing to stop / 배경 작업을 멈춘다. 짧은 id(앞 8자)로, 사라진 것을 확인"""
+    def cannot(why):
+        die(tr(f"배경 작업 {sid[:8]} 을 멈출 수 없습니다 ({why}): 그대로 이어 열면 한 대화에 Claude 가 둘이 됩니다",
+               f"cannot stop the background job {sid[:8]} ({why}): resuming now would run two Claudes on one conversation"))
+    rows = _agent_rows(claude)
+    if rows is None:
+        cannot("claude agents --json failed")
+    mine = [x for x in rows if x.get("sessionId") == sid]
+    if not mine:
+        return                                         # already ended
+    if mine[0].get("kind") != "background":
+        cannot("it is a running conversation, not a background job")
+    short = sid[:8]
+    if sum(1 for x in rows if str(x.get("sessionId", "")).startswith(short)) > 1:
+        cannot("the short id is ambiguous")
+    try:
+        r = subprocess.run([claude, "stop", short], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        cannot(f"claude stop could not run: {e}")
+    again = _agent_rows(claude)
+    if again is None:
+        cannot("claude agents --json failed after the stop")
+    if any(x.get("sessionId") == sid for x in again):
+        cannot(f"claude stop {short} rc {r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}")
+
+
+def reattach(session, rid, dry=False):
+    """Bring a role's Claude back after Claude Code moved its conversation into a background job: the job is stopped (only that
+    id), then the role's pane resumes the newest id of the conversation with the role's flags (the restart path of
+    bin/hivemux-claude-update, which ends in bin/hivemux-resume). Never from the pane it acts on; exactly one pane for the
+    role in this project, else it fails loud. Returns the steps, one per line"""
+    s, folder = project(session)
+    rows = [p for p in panes(s) if p["role"] == rid]
+    if len(rows) != 1:
+        die(tr(f"역할 {rid} 의 칸이 {len(rows)}개입니다: 하나여야 합니다", f"Role {rid} has {len(rows)} panes here: it needs exactly one"))
+    pane, sid = rows[0]["pane"], rows[0]["sid"]
+    if not sid:
+        die(tr("그 칸에 기록된 대화가 없습니다", "That pane has no recorded conversation"))
+    if _my_pane() == pane:
+        die(tr("그 칸 안에서는 할 수 없습니다 (이 명령이 자기 Claude 를 멈춥니다): 다른 칸이나 일반 셸에서 하십시오",
+               "Not from inside that pane (it would stop its own Claude): run it from another pane or a plain shell"))
+    newest = hivemux_session.newest_session(sid)
+    steps = []
+    if newest != sid:
+        steps.append(f"claude stop {newest[:8]}")
+    steps.append(f"{pane}: resume {newest} with the role's flags" + (f" (pane held {sid})" if newest != sid else ""))
+    if not dry:
+        if newest != sid:
+            claude = shutil.which("claude")
+            if not claude:
+                die(tr("claude 를 찾지 못해 배경 작업을 멈출 수 없습니다: 그대로 이어 열면 한 대화에 Claude 가 둘이 됩니다",
+                       "claude not found, so the background job cannot be stopped: resuming now would run two Claudes on one conversation"))
+            _stop_bg_job(claude, newest)
+            tmux("set", "-p", "-t", pane, "@claude_session", newest)
+        tmux("set", "-p", "-t", pane, "@claude_restart_pending", "1")
+        subprocess.Popen([os.path.join(HERE, "hivemux-claude-update"), "watch"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return steps
 
 
 def role_text(team, role):
@@ -7477,6 +7552,9 @@ def main(argv):
         n, b = prune_sessions(session, dry="--dry" in args)
         print(tr(f"{n}개 대화, {b / 2**30:.1f}GB " + ("지울 수 있음" if "--dry" in args else "지움"),
                  f"{n} conversations, {b / 2**30:.1f} GB " + ("could go" if "--dry" in args else "removed")))
+    elif cmd == "reattach" and [a for a in args if not a.startswith("-")]:
+        for line in reattach(session, [a for a in args if not a.startswith("-")][0], "--dry-run" in args):
+            print(("would: " if "--dry-run" in args else "") + line)
     elif cmd == "stop" and len(args) == 2:
         on_stop(*args)
     elif cmd == "start" and len(args) == 3:
