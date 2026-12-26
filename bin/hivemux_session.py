@@ -57,6 +57,11 @@ def newest_session(sid):
     return chain(sid)[-1] if sid else sid
 
 
+def in_chain(older, sid):
+    """True when sid is `older` itself or a later id of its chain (a pane that wrote `older` holds this conversation)"""
+    return bool(older) and sid in chain(older)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "newest":
         print(newest_session(sys.argv[2]))
