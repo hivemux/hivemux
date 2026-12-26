@@ -1573,7 +1573,7 @@ def notify_owner(main, row, text):
     if not row.get("role"):
         return
     try:
-        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", row["role"], text, "--fyi", "-s", project_name(main)],
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", row["role"], text, "--fyi", "-s", project_name(main), "--from", "hivemux"],
                        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass
@@ -1825,7 +1825,7 @@ def big_outside(limit=4):
 def tell_lead(main, text):
     """One action message to the lead of this project's team / 이 프로젝트 리드에게 한 줄"""
     try:
-        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", lead_of(os.path.join(main, ".hivemux")), text, "-s", project_name(main)],
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "hivemux-team"), "send", lead_of(os.path.join(main, ".hivemux")), text, "-s", project_name(main), "--from", "hivemux"],
                        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass
