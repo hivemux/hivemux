@@ -111,7 +111,7 @@ frame.addEventListener('load', () => { loaded = true; hand(); });
 // 페이지는 아무것도 못 부른다 (출처 없음, 네트워크 없음): 여기에 부탁하면 서버가 확장의 `act` 를 돌린다
 addEventListener('message', async e => {
   const m = e.data;
-  if (e.source === frame.contentWindow && m && m.type === 'hivemux-typed') { window.hmFrameTyped = !!m.typed; return; }   // text typed in the frame holds a reload (ext.js) / 프레임에 쓴 글은 다시 읽기를 붙든다
+  if (e.source === frame.contentWindow && m && m.type === 'hivemux-typed') { window.hmFrameTyped = !!m.typed; return; }   // text typed in the frame holds a reload (ext.js)
   if (e.source !== frame.contentWindow || !m || m.type !== 'hivemux-act' || typeof m.req !== 'object' || !m.req) return;
   let result = { ok: false };
   try { result = await (await fetch(`/x/${NAME}/act${MAC ? '?mac=' + encodeURIComponent(MAC) : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m.req) })).json(); } catch (x) {}

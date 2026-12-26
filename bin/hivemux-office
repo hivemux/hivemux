@@ -982,8 +982,7 @@ class Extensions(threading.Thread):
 
 # ── server / 서버 ────────────────────────────────────────────────────
 
-# tells the office page whether a box in this frame holds text the person typed, so the page does not reload over it
-# (share/office/ext.js typed(), ext.html) / 이 프레임의 칸에 사람이 쓴 글이 있는지 본부 페이지에 알린다: 그 위로 페이지를 다시 읽지 않게
+# tells the office page whether a box in this frame holds typed text, so the page does not reload over it (ext.js typed())
 TYPED_JS = ("<script id=\"hm-typed\">(function(){var ed=new WeakSet(),last=null;"
             "function t(){var a=document.activeElement,l=document.querySelectorAll('textarea,input,[contenteditable=\"true\"]');"
             "for(var i=0;i<l.length;i++){var e=l[i];if(e===a&&!/^(checkbox|radio|button|submit)$/.test(e.type||''))return true;"

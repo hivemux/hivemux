@@ -7,12 +7,11 @@
 // 더 묻는다: 서버는 페이지가 열려야 확장에 묻기 시작하므로 첫 답이 늦을 수 있다.
 'use strict';
 (() => {
-  // a page left open across a server restart (hivemux-office --restart) reloads itself once the server runs other code, but
-  // never over text the person has typed and not sent: it waits until the boxes are empty and unfocused
-  // 서버를 다시 띄운 뒤에도 열려 있던 페이지는 서버 코드가 바뀌면 스스로 다시 읽는다. 쓰고 안 보낸 글이 있으면 그 위로는 안 한다: 칸이 비고 포커스가 없을 때까지 기다린다
+  // the phone app's shell never shows an extension's entry: they run on the computer, not through the shell
+  if (new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell') return;
+  // a page open across a server restart reloads once the server runs other code, but never over typed text
   let seen = null;
-  // "typed" = a box the person edited (input event) that still holds text, or one with the cursor in it; boxes the page
-  // filled itself do not count / "쓴 글" = 사람이 고친 (input 이벤트) 칸에 글이 남아 있거나, 커서가 있는 칸. 페이지가 채운 칸은 아니다
+  // typed = a box the person edited that still holds text, or one with the cursor in it (not boxes the page filled)
   const edited = new WeakSet();
   addEventListener('input', e => edited.add(e.target), true);
   const typed = () => !!window.hmFrameTyped || [...document.querySelectorAll('textarea, input, [contenteditable="true"]')].some(e =>
@@ -22,13 +21,10 @@
     try {
       const b = (await (await fetch('/build', { cache: 'no-store' })).json()).build;
       if (seen === null) seen = b; else if (b !== seen && !typed()) return location.reload();
-    } catch (e) { /* server down for a moment / 서버가 잠깐 없다 */ }
+    } catch (e) { /* server down for a moment */ }
     setTimeout(watch, 10000);
   };
-  // not in the phone app's shell: its requests go through the relay / 폰 앱의 셸에서는 안 한다: 요청이 중계를 거친다
-  if (new URLSearchParams(location.search).get('shell') !== '1' && window.name !== 'hm-shell') watch();
-  // the phone app's shell never shows an extension's entry: they run on the computer, not through the shell
-  if (new URLSearchParams(location.search).get('shell') === '1' || window.name === 'hm-shell') return;
+  watch();
   const here = (location.pathname.match(/^\/x\/([a-z][a-z0-9-]*)$/) || [])[1];
   let tries = 0;
   // the entries seen last are drawn at once, so the menu does not change under the person's eyes on every page (the

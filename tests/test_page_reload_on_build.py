@@ -18,7 +18,7 @@ class BuildEndpoint(unittest.TestCase):
         js = (ROOT / "share" / "office" / "ext.js").read_text(encoding="utf-8")
         self.assertIn("fetch('/build'", js)
         self.assertIn("!typed()", js)
-        self.assertIn("get('shell') !== '1' && window.name !== 'hm-shell') watch();", js)   # no polling in the phone shell
+        self.assertLess(js.index("=== 'hm-shell') return;"), js.index("  watch();"))   # no polling in the phone shell
         self.assertIn("edited.add(e.target)", js)   # boxes the page filled itself do not hold the reload
         self.assertIn("hmFrameTyped", js)
         self.assertIn("hivemux-typed", (ROOT / "share" / "office" / "ext.html").read_text(encoding="utf-8"))
