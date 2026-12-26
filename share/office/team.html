@@ -122,7 +122,7 @@ body.hm-caps [data-ext], body.hm-caps .navlabel { display: none !important; }   
 /* ── the content: columns, each starting with the same 20px title row, so cards in a row start level
    내용: 열마다 같은 20px 제목 줄로 시작해서 한 줄의 카드가 같은 높이에서 시작한다 ── */
 main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
-.cols { display: grid; gap: 20px; align-items: start; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sec { margin: 0; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em; white-space: nowrap; min-width: 0; }
 .sec em { font-style: normal; margin-left: auto; font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
