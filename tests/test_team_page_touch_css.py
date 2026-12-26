@@ -20,6 +20,10 @@ class TouchCss(unittest.TestCase):
         self.assertTrue(m and "font-size: 16px" in m.group(1))
         self.assertIn("textarea#goal", m.group(0).split("{")[0])
 
+    def test_remote_class_hides_the_header_links(self):
+        m = re.search(r"\.hm-remote\s+#nav\s*\{([^}]*)\}", SRC)
+        self.assertTrue(m and "display: none" in m.group(1))
+
 
 if __name__ == "__main__":
     unittest.main()

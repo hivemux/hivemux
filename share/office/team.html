@@ -156,6 +156,8 @@ main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 40px; }
 }
 /* iOS zooms into a field under 16px: the touch shell's project picker and goal box are 16px */
 body.hm-touch select#project, body.hm-touch textarea#goal { font-size: 16px; }
+/* seam: the remote page sets hm-remote on the root; its own navigation replaces the header links */
+.hm-remote #nav { display: none; }
 /* wide tables scroll inside their own box, never the page */
 .card:has(> table), .rrow:has(> table) { overflow-x: auto; }
 
