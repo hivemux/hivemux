@@ -1,6 +1,7 @@
 # coding: utf-8
 """Main gate (bin/hivemux_gate.py + hivemux-team pass/go/gate): a reference-transaction hook keeps the base branch for qa-passed, lead-approved commits."""
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
+from unittest import mock
 import contextlib, importlib.machinery, importlib.util, io, os, shutil, subprocess, sys, tempfile, unittest
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(R, "bin")
@@ -17,7 +18,7 @@ def git(cwd, *a, check=True):
     return p
 
 
-class Gate(unittest.TestCase):
+class Base(unittest.TestCase):
     def make(self, name, chained=False, on=True):
         d = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
@@ -54,6 +55,7 @@ class Gate(unittest.TestCase):
     def head(self, main):
         return git(main, "rev-parse", "main").stdout.strip()
 
+class Gate(Base):
     def test_1_refused_without_pass(self):
         m = self.make("a")
         before = self.head(m)
@@ -115,6 +117,115 @@ class Gate(unittest.TestCase):
         self.assertEqual([r[1] for r in G.records(td)], ["bypass"])
 
 
+class Review(Base):
+    """lead review of 8de43b2: each case with real git"""
+    def test_case_variant_ref(self):
+        m = self.make("a")
+        h = self.commit_on(m, "bin/x")
+        p = git(m, "update-ref", "refs/heads/MAIN", h, check=False)
+        self.assertNotEqual(p.returncode, 0) if git(m, "config", "--type=bool", "core.ignorecase").stdout.strip() == "true" else None
+        self.assertNotEqual(git(m, "rev-parse", "main").stdout.strip(), h)
+
+    def test_pack_refs_gc_update_ref_without_old(self):
+        m = self.make("a")
+        for cmd in (("pack-refs", "--all"), ("gc", "-q")):
+            self.assertEqual(git(m, *cmd, check=False).returncode, 0, cmd)
+        tip = self.head(m)
+        self.assertEqual(git(m, "update-ref", "refs/heads/main", tip, check=False).returncode, 0)   # no move
+
+    def test_rename_out_of_bin_not_docs_only(self):
+        m = self.make("a")
+        git(m, "checkout", "-q", "-b", "r")
+        os.makedirs(os.path.join(m, "bin"))
+        with open(os.path.join(m, "bin", "x"), "w") as f:
+            f.write("same\n" * 20)
+        git(m, "add", "-A"); git(m, "commit", "-q", "-m", "x")
+        h0 = git(m, "rev-parse", "HEAD").stdout.strip()
+        G.add_record(os.path.join(m, ".hivemux"), "pass", h0, "qa"); G.add_record(os.path.join(m, ".hivemux"), "go", h0, "lead")
+        git(m, "checkout", "-q", "main"); self.assertEqual(self.ff(m, h0).returncode, 0)
+        git(m, "checkout", "-q", "-b", "r2")
+        git(m, "mv", "bin/x", "docs/x"); git(m, "commit", "-q", "-m", "mv")
+        h = git(m, "rev-parse", "HEAD").stdout.strip()
+        git(m, "checkout", "-q", "main")
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+    def test_non_ascii_docs_path_exempt(self):
+        m = self.make("a")
+        h = self.commit_on(m, "docs/\ud55c\uae00.md")
+        self.assertEqual(self.ff(m, h).returncode, 0)
+
+    def test_hooks_path_honoured(self):
+        m = self.make("a", on=False)
+        os.makedirs(os.path.join(m, ".husky"))
+        git(m, "config", "core.hooksPath", ".husky")
+        G.sync(os.path.join(m, ".hivemux"), m, {"main": True, "base": "main"})
+        self.assertTrue(G.active(os.path.join(m, ".hivemux"), m))
+        h = self.commit_on(m, "bin/x")
+        self.assertNotEqual(self.ff(m, h).returncode, 0)
+
+    def test_dead_interpreter_or_code_refuses_only_base(self):
+        m = self.make("a")
+        td = os.path.join(m, ".hivemux")
+        os.remove(os.path.join(td, "gate", "hivemux_gate.py"))
+        h = self.commit_on(m, "bin/x")                      # branch creation + commit on other refs still work
+        p = self.ff(m, h)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("gate sync", p.stderr)
+
+    def test_backward_reset_refused(self):
+        m = self.make("a")
+        old = self.head(m)
+        h = self.commit_on(m, "docs/n.md")
+        self.assertEqual(self.ff(m, h).returncode, 0)
+        p = git(m, "reset", "--hard", old, check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.head(m), h)
+
+    def test_corrupt_config_fails_loud(self):
+        m = self.make("a")
+        with open(os.path.join(m, ".hivemux", "gate", "on.json"), "w") as f:
+            f.write("{nope")
+        h = self.commit_on(m, "docs/n.md")
+        p = self.ff(m, h)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("cannot be read", p.stderr)
+
+    def test_patch_id_match_after_rebuild(self):
+        m = self.make("a")
+        td = os.path.join(m, ".hivemux")
+        h = self.commit_on(m, "bin/x", "1")
+        G.add_record(td, "pass", h, "qa"); G.add_record(td, "go", h, "lead")
+        git(m, "checkout", "-q", "-b", "q", "main")
+        git(m, "cherry-pick", h)
+        h2 = git(m, "rev-parse", "HEAD").stdout.strip()
+        git(m, "checkout", "-q", "main")
+        self.assertNotEqual(h2, h)
+        self.assertEqual(self.ff(m, h2).returncode, 0)
+
+    def test_many_records_fast(self):
+        import time
+        m = self.make("a")
+        td = os.path.join(m, ".hivemux")
+        for i in range(150):
+            G.add_record(td, "pass", "%040x" % i, "qa")
+        h = self.commit_on(m, "bin/x")
+        G.add_record(td, "pass", h, "qa"); G.add_record(td, "go", h, "lead")
+        t = time.time()
+        self.assertEqual(self.ff(m, h).returncode, 0)
+        self.assertLess(time.time() - t, 5)
+
+
+class GuardRules(unittest.TestCase):
+    def test_role_cannot_touch_gate(self):
+        import hivemux_guard as gd
+        for c in ("echo x >> .hivemux/gate/records.tsv", "rm /p/.hivemux/gate/on.json", "TMUX_PANE=%3 hivemux team pass abc", "git -c core.hooksPath=/dev/null merge x",
+                  "hivemux team gate bypass --reason x", "cp x .git/hooks/reference-transaction"):
+            self.assertIsNotNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=True), c)
+            self.assertIsNone(gd.judge_bash(c, "/p", "core", {}, {}, "/q", "/m", gate_on=False), c)
+        self.assertIsNotNone(gd.judge_write("/p/.hivemux/gate/on.json", "/p", "core", {}, gate_on=True))
+        self.assertIsNone(gd.judge_bash("hivemux team gate status", "/p", "core", {}, {}, "/q", "/m", gate_on=True))
+
+
 class Roles(unittest.TestCase):
     """pass only by qa, go only by the lead (3)"""
     def setUp(self):
@@ -152,7 +263,9 @@ class Roles(unittest.TestCase):
         self.assertEqual(self.run_cmd("lead", "go", self.h), 0)
         self.assertEqual({r[1] for r in G.records(os.path.join(self.d, ".hivemux"))}, {"pass", "go"})
         self.assertNotEqual(self.run_cmd("lead", "bypass", "--reason", "x"), 0)   # a role cannot lift the gate
-        self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)
+        self.assertNotEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)     # no terminal: not the person
+        with mock.patch.object(sys.stdin, "isatty", return_value=True):
+            self.assertEqual(self.run_cmd(None, "bypass", "--reason", "x"), 0)
 
 
 if __name__ == "__main__":

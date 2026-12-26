@@ -81,6 +81,18 @@ def owner_of(path, reg):
     return (best, reg[best]) if best else ("", "")
 
 
+GATE_PATH = re.compile(r"\.hivemux/gate\b|\.git/hooks\b|reference-transaction")
+FORGE = re.compile(r"\bTMUX(_PANE)?=|\benv\s+-u\s+TMUX|\bcore\.hooksPath\b|\bgate\s+bypass\b")
+
+
+def gate_deny(text, tr):
+    """The main gate's own files, its hook, the pane identity and core.hooksPath are not for a role's hands / 관문 파일, 훅, 칸 번호, hooksPath 는 역할이 건드리지 않는다"""
+    if GATE_PATH.search(text) or FORGE.search(text):
+        return deny(tr("메인 관문의 파일, 훅, 칸 번호, core.hooksPath 는 역할이 바꾸지 않습니다. 합치려면 qa 의 pass 와 리드의 go 를 받으십시오.",
+                       "The main gate's files, its hook, the pane identity and core.hooksPath are not changed by a role. To merge, get qa's pass and the lead's go."))
+    return None
+
+
 def deny(reason):
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
 
@@ -100,8 +112,12 @@ def bypassed(queue_dir, now=None):
         return False
 
 
-def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambda ko, en: en):
+def judge_bash(cmd, cwd, me, reg, cfg, queue_dir, mark_dir, lead=False, tr=lambda ko, en: en, gate_on=False):
     """A deny decision (dict) for a role's Bash command, else None. reg: {worktree path: owner role id}; cfg: the [queue] table"""
+    if gate_on:
+        d = gate_deny(cmd, tr)
+        if d:
+            return d
     gate = bool(cfg) and bool(cfg.get("merge_gate"))
     names = base_names(cfg.get("base")) if cfg else set()
     for w, step in segments(cmd):
@@ -151,10 +167,14 @@ def merge_gate(sub, args, d, names):
     return None
 
 
-def judge_write(path, cwd, me, reg, tr=lambda ko, en: en):
+def judge_write(path, cwd, me, reg, tr=lambda ko, en: en, gate_on=False):
     """A deny decision for a role's Edit/Write inside another role's registered worktree / 다른 역할의 작업 폴더 안 쓰기"""
     if not path:
         return None
+    if gate_on:
+        d = gate_deny(os.path.realpath(os.path.expanduser(path)) if os.path.isabs(os.path.expanduser(path)) else path, tr)
+        if d:
+            return d
     p = os.path.expanduser(path)
     p = p if os.path.isabs(p) else os.path.join(cwd, p)
     wt, owner = owner_of(os.path.dirname(os.path.realpath(p)) if not os.path.isdir(p) else p, reg)

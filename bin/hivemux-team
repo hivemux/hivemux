@@ -1552,6 +1552,12 @@ def up(session, only=None):
         die(tr(f"{session} 에는 팀이 없습니다. 먼저: hivemux team use web-app -s {session}",
                f"{session} has no team. First: hivemux team use web-app -s {session}"))
     team = load(team_dir(folder))
+    if (team.get("gate") or {}).get("main"):          # the hook follows team.toml / 훅은 team.toml 을 따른다
+        try:
+            import hivemux_gate
+            hivemux_gate.sync(team_dir(folder), folder, dict(team["gate"]))
+        except Exception as e:
+            print(tr(f"관문 훅을 맞추지 못했습니다: {e}", f"Gate hook not synced: {e}"))
     known = sessions(folder)
     have = {p["role"]: p for p in panes(session) if p["role"]}
     started = 0
@@ -3031,9 +3037,10 @@ def guard(pane, data):
     if data.get("tool_name") == "Bash":
         d = hivemux_guard.judge_bash(ti.get("command") or "", data.get("cwd") or cwd, role["id"], reg, dict(team.get("queue") or {}),
                                      os.path.join(team_dir(folder), "queue"), os.path.join(team_dir(folder), "run", "guard"),
-                                     lead=bool(role.get("lead")), tr=tr)
+                                     lead=bool(role.get("lead")), tr=tr, gate_on=bool((team.get("gate") or {}).get("main")))
     else:
-        d = hivemux_guard.judge_write(ti.get("file_path") or ti.get("notebook_path") or "", data.get("cwd") or cwd, role["id"], reg, tr=tr)
+        d = hivemux_guard.judge_write(ti.get("file_path") or ti.get("notebook_path") or "", data.get("cwd") or cwd, role["id"], reg, tr=tr,
+                                     gate_on=bool((team.get("gate") or {}).get("main")))
     if d:
         print(json.dumps(d, ensure_ascii=False))
 
@@ -3073,16 +3080,26 @@ def gate_cmd(session, args, sub=""):
     pane = _my_pane()
     found = role_of(pane) if pane else None
     if sub == "sync":
-        print(tr("관문 훅을 맞췄습니다", "Gate hook synced") if hivemux_gate.sync(td, folder, cfg) else tr("관문이 꺼져 있습니다", "Gate is off"))
+        on = bool(cfg.get("main"))
+        if hivemux_gate.sync(td, folder, cfg):
+            print(tr("관문 훅을 맞췄습니다", "Gate hook synced"))
+        elif on:
+            die(tr("관문이 켜져 있는데 훅을 깔지 못했습니다 (git 이 부를 훅 자리를 확인하십시오)", "Gate is on but the hook is not active: check where git looks for hooks"))
+        else:
+            print(tr("관문이 꺼져 있습니다", "Gate is off"))
         return
     if sub == "status":
-        c = hivemux_gate.config(td)
-        print(f"gate {'on ' + c['base'] if c else 'off'}" + (" bypassed" if hivemux_gate.bypassed(td) else ""))
+        try:
+            c = hivemux_gate.config(td)
+        except ValueError as e:
+            die(tr(f"관문 설정을 읽지 못합니다: {e}", f"Gate config unreadable: {e}"))
+        hook = hivemux_gate.active(td, folder)
+        print(f"gate {'on ' + c['base'] + ('' if hook else ' (HOOK NOT ACTIVE: run gate sync)') if c else 'off'}" + (" bypassed" if hivemux_gate.bypassed(td) else ""))
         for ts, k, h, by, text in hivemux_gate.records(td)[-8:]:
             print(f"{time.strftime('%m-%d %H:%M', time.localtime(ts))} {k} {h[:12]} {by} {text}")
         return
     if sub == "bypass":
-        if found:
+        if found or not sys.stdin.isatty():
             die(tr("관문은 사용자가 터미널에서만 풉니다", "Only the person at a terminal lifts the main gate"))
         reason = " ".join(args[args.index("--reason") + 1:]) if "--reason" in args and args.index("--reason") + 1 < len(args) else ""
         if not reason.strip():
