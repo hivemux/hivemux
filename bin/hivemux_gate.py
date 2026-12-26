@@ -129,9 +129,7 @@ def missing(team_dir, repo, old, new, c):
     ok_commits = _commits(repo, approved(team_dir))
     tips = remote_tips(repo, c.get("base") or "")
     if old != ZERO and _git(repo, "merge-base", "--is-ancestor", old, new)[0] != 0:
-        if new in ok_commits or any(_git(repo, "merge-base", "--is-ancestor", new, t)[0] == 0 for t in tips):
-            return []
-        return [new[:12] + " (not a fast-forward)"]
+        return [] if new in ok_commits else [new[:12] + " (not a fast-forward)"]
     args = ["rev-list", new] + (["^" + old] if old != ZERO else []) + ["^" + h for h in ok_commits + tips]
     rc, out = _git(repo, *args)
     todo = out.split() if rc == 0 else [new]

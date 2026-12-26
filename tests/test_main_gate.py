@@ -551,6 +551,18 @@ class Round4(Base):
         h = self.commit_on(m, "bin/mine")                         # a local commit is still judged
         self.assertNotEqual(self.ff(m, h).returncode, 0)
 
+    def test_reset_back_to_origin_is_refused(self):
+        m = self.make("a")
+        bare = os.path.join(os.path.dirname(m), "origin.git")
+        git(os.path.dirname(m), "clone", "-q", "--bare", m, bare)
+        git(m, "remote", "add", "origin", bare)
+        git(m, "fetch", "-q", "origin")
+        h = self.commit_on(m, "bin/mine")
+        G.add_record(self.td(m), "pass", h, "qa"); G.add_record(self.td(m), "go", h, "lead")
+        self.assertEqual(self.ff(m, h).returncode, 0)             # approved, ahead of origin
+        self.assertNotEqual(git(m, "reset", "--hard", "origin/main", check=False).returncode, 0)
+        self.assertEqual(self.head(m), h)
+
     def test_sync_with_corrupt_state_has_no_traceback_and_fixes_it(self):
         m = self.make("a")
         open(os.path.join(self.td(m), "gate", "on.json"), "w").write("{not json")
