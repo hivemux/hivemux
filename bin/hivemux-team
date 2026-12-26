@@ -3060,6 +3060,52 @@ def queue_bypass(session, reason):
     print(tr(f"합치기 관문을 {hivemux_guard.BYPASS_SECS // 60}분 풀었습니다: {reason.strip()}", f"Merge gate lifted for {hivemux_guard.BYPASS_SECS // 60} minutes: {reason.strip()}"))
 
 
+def gate_cmd(session, args, sub=""):
+    """pass <hash> <result> (qa), go <hash> (lead), bypass --reason R (the person at a terminal), sync, status: the main gate (bin/hivemux_gate.py)
+    통과(qa) / 허락(리드) 기록, 사용자만 푸는 우회, 훅 동기화, 상태"""
+    import hivemux_gate
+    sub = sub or (args[0] if args else "")
+    args = args if sub != (args[0] if args else None) else args[1:]
+    session, folder = project(session)
+    td = team_dir(folder)
+    team = load(td)
+    cfg = dict(team.get("gate") or {})
+    pane = _my_pane()
+    found = role_of(pane) if pane else None
+    if sub == "sync":
+        print(tr("관문 훅을 맞췄습니다", "Gate hook synced") if hivemux_gate.sync(td, folder, cfg) else tr("관문이 꺼져 있습니다", "Gate is off"))
+        return
+    if sub == "status":
+        c = hivemux_gate.config(td)
+        print(f"gate {'on ' + c['base'] if c else 'off'}" + (" bypassed" if hivemux_gate.bypassed(td) else ""))
+        for ts, k, h, by, text in hivemux_gate.records(td)[-8:]:
+            print(f"{time.strftime('%m-%d %H:%M', time.localtime(ts))} {k} {h[:12]} {by} {text}")
+        return
+    if sub == "bypass":
+        if found:
+            die(tr("관문은 사용자가 터미널에서만 풉니다", "Only the person at a terminal lifts the main gate"))
+        reason = " ".join(args[args.index("--reason") + 1:]) if "--reason" in args and args.index("--reason") + 1 < len(args) else ""
+        if not reason.strip():
+            die("hivemux-team gate bypass --reason <why>")
+        hivemux_gate.lift(td, "user", reason.strip())
+        print(tr(f"메인 관문을 {hivemux_gate.BYPASS_SECS // 60}분 풀었습니다", f"Main gate lifted for {hivemux_gate.BYPASS_SECS // 60} minutes"))
+        return
+    if sub not in ("pass", "go") or not args:
+        die("hivemux-team pass <hash> <result> | go <hash> | gate sync|status|bypass --reason R")
+    if not found:
+        die(tr(f"{sub} 는 역할 칸에서만 할 수 있습니다", f"{sub} can only be run from a role pane"))
+    rid = found[3]["id"]
+    if sub == "pass" and rid != (cfg.get("pass_role") or "qa"):
+        die(tr(f"pass 는 {cfg.get('pass_role') or 'qa'} 만 합니다", f"Only {cfg.get('pass_role') or 'qa'} records a pass"))
+    if sub == "go" and not found[3].get("lead"):
+        die(tr("go 는 리드만 합니다", "Only the lead records a go"))
+    h = hivemux_gate.full_hash(folder, args[0])
+    if not h:
+        die(tr(f"{args[0]} 는 이 저장소의 커밋이 아닙니다", f"{args[0]} is not a commit of this repository"))
+    hivemux_gate.add_record(td, sub, h, rid, " ".join(args[1:]))
+    print(f"{sub} {h[:12]} ({rid})")
+
+
 def bypass_lines(folder):
     """Recent merge-gate bypasses, for the board / 최근 합치기 관문 우회 (상황판용)"""
     out = []
@@ -7405,6 +7451,10 @@ def main(argv):
         print(hivemux_records.main(os.path.join(team_dir(project(session)[1]), "notes"), args))
     elif cmd == "board-done":
         print(board_done_line(*project(session)))
+    elif cmd in ("pass", "go") and args:
+        gate_cmd(session, args, cmd)
+    elif cmd == "gate":
+        gate_cmd(session, args)
     elif cmd == "ask":
         ask_cmd(session, args)
     elif cmd == "reply":
