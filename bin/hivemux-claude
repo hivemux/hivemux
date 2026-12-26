@@ -18,7 +18,7 @@ export PATH
 # Claude Code's agent view (<- on an empty prompt) moves the conversation into a background job with TMUX / TMUX_PANE
 # stripped: the pane then loses its Claude (state, messages, go/pass). Off for every Claude started here; allow it back with
 # HIVEMUX_AGENT_VIEW=on or the word "on" in $DATA/agent-view
-[ "${HIVEMUX_AGENT_VIEW:-$(cat "${XDG_DATA_HOME:-$HOME/.local/share}/hivemux/agent-view" 2>/dev/null)}" = on ] || export CLAUDE_CODE_DISABLE_AGENT_VIEW=1
+[ "${HIVEMUX_AGENT_VIEW:-$(cat "${XDG_DATA_HOME:-$HOME/.local/share}/hivemux/agent-view" 2>/dev/null)}" = on ] && unset CLAUDE_CODE_DISABLE_AGENT_VIEW || export CLAUDE_CODE_DISABLE_AGENT_VIEW=1
 # bin/hivemux-sdk is started on a Python that is seen to start, not left to "#!/usr/bin/env python3": that found
 # macOS's /usr/bin/python3, which once failed to start ("posix_spawn … Undefined error: 0") and left the pane at a
 # shell. Its own venv first (made by its install, on any computer), then a python3.x / python3 on PATH, wherever it is

@@ -29,6 +29,10 @@ class AgentViewOff(unittest.TestCase):
         r, _ = self.run_claude(HIVEMUX_AGENT_VIEW="on")
         self.assertEqual(r.stdout.strip(), "view=unset", r.stderr)
 
+    def test_knob_on_clears_an_inherited_disable(self):
+        r, _ = self.run_claude(HIVEMUX_AGENT_VIEW="on", CLAUDE_CODE_DISABLE_AGENT_VIEW="1")
+        self.assertEqual(r.stdout.strip(), "view=unset", r.stderr)
+
     def test_file_knob_allows_it_back(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "data", "hivemux"))
