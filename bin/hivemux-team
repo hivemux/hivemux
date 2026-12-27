@@ -4741,7 +4741,7 @@ def reply_new(session, text):
     session, folder = project(session)
     team = load(team_dir(folder))
     who = next((r for r in team["role"] if r.get("lead")), None)          # always the lead, as a 새 요청: it routes by the @role prefix kept in the text
-    if not text:
+    if not text or re.fullmatch(r"@[\w-]+", text):          # empty, or only an @role chip
         die(tr("보낼 글을 적으십시오", "Write a message"))
     if not who:
         die(tr("이 프로젝트에는 리드 역할이 없습니다", "This project has no lead role"))

@@ -135,7 +135,7 @@ class ChatThreads(unittest.TestCase):
         self.assertIn("@dev please look at the build", self.sent[0][2])
 
     def test_empty_or_bare_at_role_is_refused_and_nothing_is_kept(self):
-        for t in ("", "   "):
+        for t in ("", "   ", "@dev", "@dev  "):
             with self.assertRaises(SystemExit):
                 T.reply_new(None, t)
         self.assertEqual((T._replies(self.d)["items"], self.sent), ([], []))
