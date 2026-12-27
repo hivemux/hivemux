@@ -1418,8 +1418,8 @@ function bindGoal() {
   $('#goalform').onsubmit = async e => {
     e.preventDefault();
     const goal = (g.value || '').trim();
-    if (!goal) return toast(tr('목표를 입력하십시오', 'Please enter a goal.'));
-    // the phone shell may not call goal: its request goes by lead/message (same text rules) / 폰 셸은 goal 을 못 부르니 lead/message 로
+    if (!goal) return toast(tr('요청을 입력하십시오', 'Please enter a request.'));
+    // the phone shell may not call goal: it sends by lead/message
     const r = HM_SHELL ? await post('/team/lead/message', { ...P(), text: goal }) : await post('/team/goal', { ...P(), goal });
     toast(r.say || (r.ok ? tr('전달했습니다', 'Sent.') : tr('전달하지 못했습니다', 'Could not send.')));
     if (r.ok) { S.goal = ''; g.value = ''; S.sig = ''; load(); }
