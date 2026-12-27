@@ -58,7 +58,7 @@ PC_ONLY = "pc-only:"
 _NOT = r"[^\s,;()'\"`\]\[]"
 _TAIL = _NOT + r"*(?<![.:!?])"
 _ABS_PARTS = [r"(?:~|/(?:Users|home|private|Volumes))/" + _TAIL,
-              r"(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b"]
+              r"(?<!\w>)(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b"]
 
 
 def _bare_re(folder=""):
@@ -67,7 +67,7 @@ def _bare_re(folder=""):
     if folder:
         roots = sorted({os.path.abspath(folder), os.path.realpath(folder)}, key=len, reverse=True)
         parts.insert(0, "(?:" + "|".join(re.escape(r) for r in roots) + ")(?:/" + _TAIL + ")?")
-    return re.compile(r"(?<![\w.:/\]>-])(" + "|".join(parts) + ")", re.I)
+    return re.compile(r"(?<![\w.:/\]-])(" + "|".join(parts) + ")", re.I)
 
 
 _CODE = re.compile(r"(`[^`\n]*`)")
