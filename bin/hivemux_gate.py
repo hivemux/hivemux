@@ -201,7 +201,7 @@ def _base_tip(repo, base, fold):
     return ""
 
 
-def check(team_dir, repo, base, lines):
+def check(team_dir, repo, base, lines, hint=False):
     """Hook side: the refused message, or "" to let it through. Judged from ref state and the state files only (never the caller's
     command line, tty or environment). A gate that is installed but has no readable state refuses the base branch
     훅: 막는 말. ref 상태와 상태 파일만 본다. 훅이 깔려 있는데 상태를 읽지 못하면 기본 브랜치를 막는다"""
@@ -243,7 +243,8 @@ def check(team_dir, repo, base, lines):
         if bad:
             return (f"main gate: {base} cannot move to {new[:12]}: no qa pass + lead go for {', '.join(bad[:5])}"
                     f"{' ...' if len(bad) > 5 else ''}. qa: `hivemux team pass <hash> <result>`, lead: `hivemux team go <hash>`."
-                    f" If git already changed your files before this refusal, look at `git status`, then run `git reset --hard HEAD`.")
+                    + (" If git already changed your files before this refusal, look at `git status`, then run `git reset --hard HEAD`."
+                       if hint else ""))
     return ""
 
 
@@ -408,7 +409,7 @@ def sync(team_dir, repo, cfg, ack=False):
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "check":
-        msg = check(sys.argv[2], os.getcwd(), sys.argv[3], sys.stdin.read().splitlines())
+        msg = check(sys.argv[2], os.getcwd(), sys.argv[3], sys.stdin.read().splitlines(), hint=True)   # hook path only: the tree may have moved
         if msg:
             print(msg, file=sys.stderr)
             sys.exit(1)

@@ -21,6 +21,7 @@ class Pre(Base):
         self.assertIn(h[:12], d["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertFalse(os.path.exists(os.path.join(m, "bin", "x")))
         self.assertEqual(git(m, "status", "--porcelain").stdout.strip(), "")
+        self.assertNotIn("reset --hard", d["hookSpecificOutput"]["permissionDecisionReason"])   # nothing moved: no undo hint
 
     def test_reset_hard_to_an_unapproved_commit_is_refused_too(self):
         m = self.make("a")
