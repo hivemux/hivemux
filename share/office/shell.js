@@ -12,6 +12,9 @@
   setTimeout(show, 1500);      // whatever goes wrong below, the page shows / 아래에서 무엇이 잘못돼도 페이지는 보인다
   const L = () => root.lang || 'ko';
   const tr = (ko, en) => (globalThis.hmTr ? globalThis.hmTr(L(), ko, en) : L() === 'ko' ? ko : en);
+  // a page sets <html lang> once its data arrives (after the frame is built): redraw what the frame wrote in the old language
+  // 페이지가 자료가 온 뒤에 <html lang> 을 바꾼다 (틀을 만든 뒤): 옛 언어로 쓴 틀의 글을 다시 그린다
+  { let last = root.lang; new MutationObserver(() => { if (root.lang !== last) { last = root.lang; dispatchEvent(new Event('hm-lang')); } }).observe(root, { attributes: true, attributeFilter: ['lang'] }); }
   function build() {
     const head = document.querySelector('header.top');
     if (!head || document.querySelector('.hm-frame')) return show();

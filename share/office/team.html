@@ -1064,7 +1064,9 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
   for (const e of document.querySelectorAll('.hdr, .titlerow, .top, main')) new ResizeObserver(soon).observe(e);
   new MutationObserver(soon).observe($('#main'), { childList: true, subtree: true });
   // a newly picked item shows its detail when that sits under the list (stacked), right under the header
-  window.sdReveal = box => { if (!box) return; stick(); if (box.classList.contains('sd-stacked')) requestAnimationFrame(() => box.scrollIntoView({ block: 'start' })); };
+  // a detail beside its list that still hangs below the fold (the page is at the top, so it has not stuck yet) comes up too: its reply box and Send show
+  // 목록 옆 상세가 아직 안 붙어 화면 아래로 걸치면 그것도 끌어올린다: 답 칸과 보내기가 보이게
+  window.sdReveal = box => { if (!box) return; stick(); requestAnimationFrame(() => { const r = box.getBoundingClientRect(); if (box.classList.contains('sd-stacked') || r.bottom > innerHeight || r.top < parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick') || 0)) box.scrollIntoView({ block: 'start' }); }); };
   stick();
 }
 // What it gives up stays below it as margin, so the page is as long as before: else a page that scrolls only a
@@ -2113,7 +2115,12 @@ function renderAnswers(m) {
     <div id="a-body"></div></div>`;
   S.akey = null; S.ascroll = true;
   m.oninput = e => { const ta = e.target.closest('textarea[data-a]'); if (ta) S.adraft[ta.dataset.a] = ta.value; if (e.target.id === 'a-new') S.cdraft = e.target.value; const q = e.target.closest('#a-find'); if (q) { S.aq = q.value; S.amore = 20; S.akey = null; ansLive(team()); } };
-  m.onkeydown = e => {
+  m.onkeydown = ansKeys;
+}
+// J/K/E/R/W: also when focus fell to the page body (a redraw removed the clicked row), so they never go dead after a click
+// 다시 그려 누른 줄이 사라져 포커스가 body 로 떨어져도 키가 산다
+function ansKeys(e) {
+  {
     const ta = e.target.closest('textarea[data-a]');
     if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) ansAsk(ta.dataset.a); return; }
     if (e.target.id === 'a-new' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) ansNew(); return; }
@@ -2124,12 +2131,13 @@ function renderAnswers(m) {
     else if (k === 'e') { const b = $('#a-thread [data-act=adone]'); if (b) { e.preventDefault(); b.click(); } }
     else if (k === 'r') { const x = $('textarea[data-a]'); if (x) { e.preventDefault(); x.focus(); } }
     else if (k === 'w') { const b = $('#a-thread [data-act=goto]'); if (b) { e.preventDefault(); b.click(); } }
-  };
+  }
 }
+document.addEventListener('keydown', e => { if (S.tab === 'answers' && (e.target === document.body || e.target === document.documentElement) && $('.answ')) ansKeys(e); });
 function ansStep(d) {
   const its = ansOpen(team() || {}); if (!its.length) return;
   const i = Math.max(0, its.findIndex(a => ansKey(a) === S.asel)), n = its[Math.min(its.length - 1, Math.max(0, i + d))];
-  S.asel = ansKey(n); ansSeen(n); ansLive(team());
+  S.asel = ansKey(n); ansSeen(n); ansLive(team()); if (!NARROW.matches) sdReveal($('#a-thread'));
 }
 // the list's own button: one tap marks every open answer done (the same path as one; no confirm)
 function ansAllBtn(narrow) {

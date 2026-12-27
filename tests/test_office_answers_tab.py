@@ -128,6 +128,24 @@ class ChatList(unittest.TestCase):
         self.assertIn("S.akey = null", body)
         self.assertIn("ansUnread(a) ? 1 : 0", self.html)   # unread state is part of the redraw key
 
+    def test_keys_live_after_a_click_moved_focus_to_the_body(self):
+        # a redraw removes the clicked row, focus falls to <body>: J/K must still step (QA 12-28)
+        self.assertIn("m.onkeydown = ansKeys;", self.html)
+        self.assertIn("e.target === document.body", self.html)
+        self.assertIn("ansKeys(e)", self.html)
+
+    def test_a_detail_below_the_fold_is_brought_up_and_send_sticks(self):
+        # shared sdReveal (My turn, Answers, Config) pulls up a detail that hangs below the viewport; the reply box sticks to the thread's bottom
+        self.assertIn("r.bottom > innerHeight", self.html)
+        self.assertIn(".answ .athread:not(.sd-stacked) .cmp { position: sticky;", read("share", "office", "design.css"))
+
+    def test_the_frame_is_redrawn_when_the_page_sets_its_language(self):
+        # the page sets <html lang> after the frame (밝게/어둡게, 더보기) is built
+        js = read("share", "office", "shell.js")
+        self.assertIn("new MutationObserver", js)
+        self.assertIn("attributeFilter: ['lang']", js)
+        self.assertIn("dispatchEvent(new Event('hm-lang'))", js)
+
     def test_a_bare_at_role_is_not_sent(self):
         self.assertIn("/^@[\\w-]+$/.test(text)", self.html)
 
