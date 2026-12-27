@@ -114,6 +114,23 @@ class ChatList(unittest.TestCase):
     def setUp(self):
         self.html = read("share", "office", "team.html")
 
+    def test_thread_pane_fits_beside_the_list_at_1280(self):
+        # 400 list + 24 gap + thread basis must stay under the 936px a 1280 window leaves, else the thread wraps below
+        css = read("share", "office", "design.css")
+        import re
+        basis = int(re.search(r"\.answ \.athread \{ flex: 1 1 (\d+)px", css).group(1))
+        self.assertLessEqual(400 + 24 + basis, 936)
+
+    def test_opening_a_thread_updates_the_sources_and_the_redraw_key(self):
+        i = self.html.index("function ansSeen(a)")
+        body = self.html[i:i + 700]
+        self.assertIn("(team() || {}).replies", body)      # the copy ansHere makes is not the only one marked
+        self.assertIn("S.akey = null", body)
+        self.assertIn("ansUnread(a) ? 1 : 0", self.html)   # unread state is part of the redraw key
+
+    def test_a_bare_at_role_is_not_sent(self):
+        self.assertIn("/^@[\\w-]+$/.test(text)", self.html)
+
     def test_rows_do_not_shrink_in_the_scrolling_list(self):
         # flex children of the capped list must keep their height, else rows overlap at 390
         css = read("share", "office", "design.css")

@@ -2067,7 +2067,9 @@ function ansDayLabel(at) {
 // 대화를 열면 역할이 한 말은 본 것이 된다 (서버가 기억하고, 나중에 온 답은 다시 안 읽음)
 function ansSeen(a) {
   if (!a || !ansUnread(a)) return;
-  a.seen_at = Math.floor(Date.now() / 1000);
+  const at = Math.floor(Date.now() / 1000);
+  [a, ...((team() || {}).replies || []), ...(ANS.all || [])].forEach(x => { if (x.id === a.id && (!x.project || !a.project || x.project === a.project)) x.seen_at = at; });   // the copies ansHere makes and the sources / ansHere가 만든 사본과 원본
+  S.akey = null;
   post('/team/reply/seen', { ...ansWho(a), id: a.id }).catch(() => {});
 }
 // the list: day lines, one line where the unread start, one row for each thread (its replies live in the thread)
@@ -2092,7 +2094,7 @@ function ansCompose() {
 }
 async function ansNew() {
   const text = (S.cdraft || '').trim();
-  if (!text) return toast(tr('보낼 글을 적으십시오', 'Write a message.'));
+  if (!text || /^@[\w-]+$/.test(text)) return toast(tr('보낼 글을 적으십시오', 'Write a message.'));
   if (S.anew && S.anew.st === 'sending') return;
   S.anew = { st: 'sending' }; S.akey = null; ansLive(team());
   let r; try { r = await post('/team/reply/new', { ...P(), text }); } catch (e) { r = { ok: false }; }
@@ -2144,7 +2146,7 @@ function ansLive(t) {
   if (S.apast) return ansPastLive();
   if (!its.some(a => ansKey(a) === S.asel)) { const f = its.find(ansUnread) || its[its.length - 1]; S.asel = f ? ansKey(f) : ''; }
   const sel = its.find(a => ansKey(a) === S.asel);
-  const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), Object.entries(S.sends).filter(([k, v]) => v.kind).map(([k, v]) => k + v.st).join(','), Math.floor(Date.now() / 60000)].join('#');
+  const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at + ':' + (ansUnread(a) ? 1 : 0)).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), Object.entries(S.sends).filter(([k, v]) => v.kind).map(([k, v]) => k + v.st).join(','), Math.floor(Date.now() / 60000)].join('#');
   if (S.akey === key) return;
   S.akey = key;
   const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]'), cfocus = document.activeElement && document.activeElement.id === 'a-new';
