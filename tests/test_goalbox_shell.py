@@ -29,6 +29,13 @@ class GoalBox(unittest.TestCase):
             self.assertIn(f"bindSend($('{f}')", HTML)
         self.assertNotRegex(HTML, r'<button[^>]*type="submit"')
 
+    def test_every_bindsend_has_a_send_button_that_exists(self):
+        calls = re.findall(r"bindSend\(\$\('#(\w+)'\), (\$\('#(\w+)'\)|null)", HTML)
+        self.assertEqual(len(calls), 3)
+        for form, _, btn in calls:
+            self.assertTrue(btn, form + " needs a send button: a click must send")
+            self.assertRegex(HTML, r'<button[^>]*id="%s"[^>]*type="button"|<button[^>]*type="button"[^>]*id="%s"' % (btn, btn))
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)
