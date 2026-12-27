@@ -44,6 +44,12 @@ class GoalBox(unittest.TestCase):
         js = open(os.path.join(ROOT, "share", "office", "shell.js"), encoding="utf-8").read()
         self.assertIn("t.value = t.placeholder", js)   # WebKit leaves the placeholder out of scrollHeight
 
+    def test_mdlite_words_the_pc_only_marker_not_a_chip(self):
+        # in-project link -> chip (qprev); outside-project marker from the seam -> visible text, never an empty target
+        self.assertIn("raw === 'pc-only:'", HTML)
+        self.assertLess(HTML.index("raw === 'pc-only:'"), HTML.index('data-act="qprev" data-p="${esc(rel(raw))}"'))
+        self.assertEqual(seam.PC_ONLY, "pc-only:")
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)

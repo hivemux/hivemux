@@ -52,12 +52,18 @@ def _rel(value, folder):
     return ""
 
 
+PC_ONLY = "pc-only:"
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
 
 def _links(text, folder):
-    """The target of a markdown link `[name](path)` in a question or answer body: an absolute path becomes project-relative or empty (the label stays)"""
-    return _LINK.sub(lambda m: "[%s](%s)" % (m.group(1), _rel(m.group(2).strip(), folder)), text)
+    """The target of a markdown link `[name](path)` in a question or answer body: an absolute path becomes project-relative, or outside the project the PC_ONLY marker (the label stays)"""
+    def one(m):
+        raw = m.group(2).strip()
+        rel = _rel(raw, folder)
+        # outside the project: the label stays with a marker the page words ("PC only"); the file is never served
+        return "[%s](%s)" % (m.group(1), rel or PC_ONLY) if raw else m.group(0)
+    return _LINK.sub(one, text)
 
 
 def _walk(x, folder, key=""):

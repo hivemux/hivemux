@@ -152,10 +152,10 @@ class RemoteApi(unittest.TestCase):
                 self.assertEqual(self.call("post", action, json.dumps(req)), same, (action, req))
         self.assertEqual(self.posted, [])
 
-    def test_a_question_link_keeps_its_label_but_no_absolute_path(self):
+    def test_a_question_link_outside_the_project_keeps_its_label_with_a_pc_only_marker(self):
         self.state["project"]["team"]["questions"][0]["body"] = f"see [note]({self.a}/note.md), [x](/etc/passwd), [y](https://e.com/p) and [z](~/k)"
         body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
-        self.assertEqual(body, "see [note](note.md), [x](), [y](https://e.com/p) and [z]()")
+        self.assertEqual(body, "see [note](note.md), [x](pc-only:), [y](https://e.com/p) and [z](pc-only:)")
 
     def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
         called = []

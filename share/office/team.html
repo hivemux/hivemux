@@ -1520,6 +1520,7 @@ function mdLite(text, base) {
       const raw = u.replace(/&amp;/g, '&');
       const stash = h => { keep.push(h); return `\u0000${keep.length - 1}\u0000`; };
       if (/^(https?:|mailto:)/i.test(raw)) return stash(`<a href="${esc(raw)}" target="_blank" rel="noopener noreferrer">${t}</a>`);
+      if (raw === 'pc-only:') return stash(`${t} <span class="pc-only">(${tr('PC에서만 열 수 있습니다', 'Open on the PC only')})</span>`);   // a link outside the project: seam kept the label only
       if (/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(raw)) return m;
       return stash(`<a href="#" data-act="qprev" data-p="${esc(rel(raw))}">${t}</a>`);
     });
