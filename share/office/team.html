@@ -694,7 +694,7 @@ body.hm-caps #tab-setup, body.hm-caps #tab-report, body.hm-caps [data-ext-tab], 
   <header><b id="aititle"></b><button class="btn small" id="aiclose" type="button"></button></header>
   <div class="ailog" id="ailog" aria-live="polite"></div>
   <div class="aichips" id="aichips"></div>
-  <form class="aiform" id="aiform"><textarea id="aiinput" rows="1"></textarea><button class="btn primary" id="aisend" type="submit"></button></form>
+  <form class="aiform" id="aiform"><textarea id="aiinput" rows="1"></textarea><button class="btn primary" id="aisend" type="button"></button></form>
 </aside>
 <script src="/i18n.js"></script>
 <script src="/ext.js"></script>
@@ -872,6 +872,12 @@ async function post(path, body) {
     const r = await hmNet('POST', path, body);
     return await r.json();
   } catch (e) { return { ok: false, say: tr('hivemux 에 연결할 수 없습니다', 'Could not connect to hivemux.') }; }
+}
+// A sandboxed frame blocks native form submit (Chromium), so forms send from the button click and Enter, never the submit event
+function bindSend(form, btn, fn) {
+  form.onsubmit = e => e.preventDefault();
+  if (btn) btn.onclick = () => fn();
+  form.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('input,textarea')) { e.preventDefault(); fn(); } };
 }
 const team = () => D && D.project && D.project.team;
 const role = id => team() && team().roles.find(r => r.id === id);
@@ -1195,8 +1201,7 @@ function aiOpen(mode = 'team', seed = '') {
   $('#aiinput').focus();
 }
 $('#aiclose').onclick = () => { AI.open = false; aiDraw(); };
-$('#aiform').onsubmit = e => { e.preventDefault(); aiAsk($('#aiinput').value); };
-$('#aiinput').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiAsk($('#aiinput').value); } };
+bindSend($('#aiform'), $('#aisend'), () => aiAsk($('#aiinput').value));
 $('#aiinput').oninput = e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; };
 hmProject.onchange(p => { if (D && p.name && (p.name !== S.project || p.ssh !== S.ssh) && D.projects.some(x => x.name === p.name && (x.ssh || '') === p.ssh)) { S.project = p.name; S.ssh = p.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); } });   // picked on another page / 다른 페이지에서 골랐다
 $('#project').addEventListener('change', e => { const p = D.projects[+e.target.value] || {}; S.project = p.name || ''; S.ssh = p.ssh || ''; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); });
@@ -1403,7 +1408,7 @@ function goalCard(t) {
   return `<form class="card goal" id="goalform">
     <div class="in"><label class="lbl glbl" for="goal">${/^(리드|lead)$/i.test(lead.name) ? tr('리드에게 새 요청', 'A new request for the lead') : tr(`${esc(lead.name)}(리드)에게 새 요청`, `A new request for ${esc(lead.name)} (lead)`)}</label>
       <textarea id="goal" rows="1" placeholder="${tr('원하는 결과를 한두 줄로 입력하십시오 (Enter 보내기, Shift+Enter 줄바꿈)', 'Describe the result you want in a line or two (Enter sends, Shift+Enter breaks the line)')}">${esc(S.goal)}</textarea>
-      <button class="btn primary" type="submit">${tr(`${esc(lead.name)}에게 보내기`, `Send to ${esc(lead.name)}`)}</button></div>
+      <button class="btn primary" id="goalsend" type="button">${tr(`${esc(lead.name)}에게 보내기`, `Send to ${esc(lead.name)}`)}</button></div>
     ${starters.length ? `<div class="starters">${starters.map((s, i) => `<button type="button" data-start="${i}">${esc(s)}</button>`).join('')}</div>` : ''}
   </form>`;
 }
@@ -1411,19 +1416,16 @@ function bindGoal() {
   const t = team(), starters = startersOf(t), g = $('#goal');
   if (!g) return;
   g.oninput = () => { S.goal = g.value; };
-  // Enter sends, Shift+Enter breaks the line / Enter 는 전달, Shift+Enter 는 줄바꿈
-  g.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#goalform').requestSubmit(); } };
   document.querySelectorAll('[data-start]').forEach(b => b.onmousedown = e => e.preventDefault());
   document.querySelectorAll('[data-start]').forEach(b => b.onclick = () => { S.goal = starters[+b.dataset.start]; g.value = S.goal; g.focus(); });
-  $('#goalform').onsubmit = async e => {
-    e.preventDefault();
+  bindSend($('#goalform'), $('#goalsend'), async () => {      // Enter sends, Shift+Enter breaks the line
     const goal = (g.value || '').trim();
     if (!goal) return toast(tr('요청을 입력하십시오', 'Please enter a request.'));
     // the phone shell may not call goal: it sends by lead/message
     const r = HM_SHELL ? await post('/team/lead/message', { ...P(), text: goal }) : await post('/team/goal', { ...P(), goal });
     toast(r.say || (r.ok ? tr('전달했습니다', 'Sent.') : tr('전달하지 못했습니다', 'Could not send.')));
     if (r.ok) { S.goal = ''; g.value = ''; S.sig = ''; load(); }
-  };
+  });
 }
 // a hand-off's time: minutes ago, then the clock / 넘긴 시각: 몇 분 전, 그 뒤로는 시계
 function when(at) {
@@ -2407,15 +2409,14 @@ function bindAdd(t) {
   let idTyped = false;
   $('#addname').oninput = () => { if (!idTyped) { const g = slugOf($('#addname').value); $('#addid').value = g && !t.roles.some(r => r.id === g) ? g : ''; addHint(); } };
   $('#addid').oninput = e => { idTyped = !!e.target.value; e.target.value = e.target.value.toLowerCase(); addHint(); };
-  $('#addform').onsubmit = async e => {
-    e.preventDefault();
+  bindSend($('#addform'), null, async () => {
     const name = $('#addname').value.trim(); if (!name) return $('#addname').focus();
     if (addHint()) return $('#addid').focus();
     const id = $('#addid').value.trim();
     const r = await post('/team/role/add', { ...P(), name, ...(id ? { id } : {}) });
     if (!r.ok) return toast(r.say);
     S.sel = r.id; S.adding = false; S.sig = ''; load();
-  };
+  });
 }
 
 function drawDetail() {

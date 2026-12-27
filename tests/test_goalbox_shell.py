@@ -21,6 +21,14 @@ class GoalBox(unittest.TestCase):
         self.assertIn("text: goal", m.group(1))
         self.assertIn("...P()", m.group(1))             # the project always rides along: no other team is reached
 
+    def test_forms_send_from_click_and_enter_not_the_submit_event(self):
+        # a sandboxed frame (Chromium phone shell) blocks native form submit before onsubmit runs
+        self.assertNotRegex(HTML, r"#(goal|ai|add)form'\)\.onsubmit")
+        self.assertNotIn("requestSubmit", HTML)
+        for f in ("#goalform", "#aiform", "#addform"):
+            self.assertIn(f"bindSend($('{f}')", HTML)
+        self.assertNotRegex(HTML, r'<button[^>]*type="submit"')
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)
