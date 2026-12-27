@@ -50,6 +50,9 @@ class GoalBox(unittest.TestCase):
         self.assertLess(HTML.index("raw === 'pc-only:'"), HTML.index('data-act="qprev" data-p="${esc(rel(raw))}"'))
         self.assertEqual(seam.PC_ONLY, "pc-only:")
 
+    def test_qshort_leaves_a_link_target_whole(self):
+        self.assertIn("p[0] === ']' ? p :", HTML)
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)

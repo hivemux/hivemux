@@ -164,6 +164,17 @@ class RemoteApi(unittest.TestCase):
         self.assertEqual(body, "open note.md or sub/b.html, not [x.txt](pc-only:); [c](c.png) [o](pc-only:)")
         self.assertNotIn(self.a, body)
 
+    def test_no_text_field_hands_the_phone_a_mac_path(self):
+        t = self.state["project"]["team"]
+        t["replies"] = [{"thread": [{"text": f"saw {self.a}/note.md and /Users/x/other/plan.md, dir ~/work/proj"}]}]
+        t["past"] = [{"body": f"folder {self.a} and /Users/x/work/proj."}]
+        t["roles"] = [{"notes": {"full": f"/Users/x/n.md in {self.a}/sub/", "text": "~/w/a.txt"}}]
+        out = json.dumps(self.call("state", "alpha"))
+        for bad in ("/Users/", "~/", self.a):
+            self.assertNotIn(bad, out)
+        self.assertIn("saw note.md and [plan.md](pc-only:)", out)
+        self.assertIn("folder . and [proj](pc-only:).", out)
+
     def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
         called = []
         saved = O.teams.lead_message

@@ -15,6 +15,8 @@ REMOTE_VOLATILE = {"checked", "now", "ago", "age", "elapsed", "call", "call_id",
 # Text the people on the team wrote: kept as written (core cannot know what a note means)
 FREE = {"body", "full", "text", "head", "title", "summary", "note", "say", "desc", "description", "message", "goal", "prompt",
         "label", "reason", "why", "name", "question", "answer", "reply", "detail", "last", "status", "role", "id", "kind", "model"}
+# Text fields the phone gets: any path in them is project-relative or the name with the PC-only marker
+TEXT = FREE - {"id", "kind", "model", "status", "role", "name"}
 # Allow-list of `post` actions under --remote: a new verb stays closed until it is listed here
 POST_ALLOW = {"question/answer", "question/done", "reply/ask", "reply/done", "reply/reopen", "watch/stop", "deploy/close", "notify", "lead/message"}
 _ABS = re.compile(r"(?<![\w.])(?:/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr)|~)/[^\s'\"`)\]>,;]*")
@@ -53,7 +55,9 @@ def _rel(value, folder):
 
 
 PC_ONLY = "pc-only:"
-_BARE = re.compile(r"`?(?<![\w.:/\]])((?:~/|/)[^\s,;()'\"`\]\[<>]+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv))\b`?", re.I)
+_NOT = r"[^\s,;()'\"`\]\[<>]"
+_BARE = re.compile(r"`?(?<![\w.:/\]])((?:~|/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr))/" + _NOT + r"*(?<![.:!?])"
+                   r"|(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b)`?", re.I)
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
 
@@ -68,7 +72,7 @@ def _links(text, folder):
     # a bare absolute path in the text (chips come from these too): project-relative, or the name with the marker
     def bare(m):
         rel = _rel(m.group(1), folder)
-        return rel if rel else "[%s](%s)" % (os.path.basename(m.group(1)), PC_ONLY)
+        return rel if rel else "[%s](%s)" % (os.path.basename(m.group(1).rstrip("/")) or "folder", PC_ONLY)
     return _BARE.sub(bare, text)
 
 
@@ -77,7 +81,7 @@ def _walk(x, folder, key=""):
         return {k: _walk(v, folder, k) for k, v in x.items() if k not in DROP}
     if isinstance(x, list):
         return [_walk(v, folder, key) for v in x]
-    if isinstance(x, str) and key == "body":
+    if isinstance(x, str) and key in TEXT:
         return _links(x, folder)
     if isinstance(x, str) and key not in FREE:
         return _rel(x, folder)

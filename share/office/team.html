@@ -1597,7 +1597,8 @@ function qLinks(text) {
   return out;
 }
 // the question text with paths shortened to their names / 경로는 이름만 남긴 질문 글
-const qShort = text => String(text || '').replace(PATH_RE, p => '`' + p.split('/').pop() + '`');
+// a markdown link's target stays whole (mdLite reads it); only the paths in the words are shortened
+const qShort = text => String(text || '').replace(new RegExp('\\]\\([^)\\n]*\\)|' + PATH_RE.source, 'gi'), p => p[0] === ']' ? p : '`' + p.split('/').pop() + '`');
 function qParse(body) {
   // an option line: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …"; they count only as a run A, B, C… in order
   // 선택지 줄: "A. …", "A) …", "- A (추천) …", "**B** …", "(추천) C. …". A, B, C… 순서로 이어질 때만 선택지로 본다
