@@ -62,11 +62,11 @@ _ABS_PARTS = [r"(?:~|/(?:Users|home|private|Volumes))/" + _TAIL,
 
 
 def _bare_re(folder=""):
-    """Absolute paths in free text: the home and volume roots, any file with a document extension, and the project's own folder"""
+    """Absolute paths in free text: the home and volume folders, any file with a document extension, and the project's own folder"""
     parts = list(_ABS_PARTS)
     if folder:
-        roots = sorted({os.path.abspath(folder), os.path.realpath(folder)}, key=len, reverse=True)
-        parts.insert(0, "(?:" + "|".join(re.escape(r) for r in roots) + ")(?:/" + _TAIL + ")?")
+        tops = sorted({os.path.abspath(folder), os.path.realpath(folder)}, key=len, reverse=True)
+        parts.insert(0, "(?:" + "|".join(re.escape(r) for r in tops) + ")(?:/" + _TAIL + ")?")
     return re.compile(r"(?<![\w.:/\]-])(" + "|".join(parts) + ")", re.I)
 
 
