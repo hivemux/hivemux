@@ -64,5 +64,27 @@ class AnswersTab(unittest.TestCase):
         self.assertIn("classList.remove('ans-thread')", tab)
 
 
+class MarkAllDone(unittest.TestCase):
+    """The list carries its own "mark all done": wide and narrow, no confirm, the same reply/done path as one answer"""
+    def setUp(self):
+        self.html = read("share", "office", "team.html")
+
+    def test_the_button_sits_in_the_list_in_both_layouts(self):
+        live = self.html[self.html.index("function ansLive(t)"):self.html.index("function ansEmptyHtml")]
+        self.assertEqual(live.count('class="alist"'.replace('class="alist"', 'card alist')), 2)
+        self.assertIn('<div class="alhead">${ansAllBtn(true)}</div><div class="al">', live)       # narrow list
+        self.assertIn("<span>${tr('최신순', 'Newest first')}</span>${ansAllBtn(false)}", live)     # wide list
+        self.assertNotIn("its.length > 1 && !narrow", live)                                      # no longer hidden at 390
+
+    def test_it_marks_every_open_answer_without_asking(self):
+        act = re.search(r"adoneall: \(\) => \{.*?\},\n", self.html).group(0)
+        self.assertIn("ansOpen(team() || {})", act)
+        self.assertIn("ansDone(its)", act)
+        self.assertNotIn("ask(", act)
+        done = self.html[self.html.index("async function ansDone("):]
+        done = done[:done.index("\n}\n")]
+        self.assertIn("list.map(a => post('/team/reply/done'", done)    # the path of one answer, once per answer
+
+
 if __name__ == "__main__":
     unittest.main()

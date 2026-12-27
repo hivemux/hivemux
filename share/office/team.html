@@ -285,6 +285,8 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 @media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
 .phoneslot { display: contents; }
+.alhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.alist > .alhead:first-child { padding: 10px 12px 0; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .moderow > b { font-size: 14px; }
 .moderow .seg { width: 300px; max-width: 100%; }
@@ -2078,13 +2080,16 @@ function ansStep(d) {
   const i = Math.max(0, its.findIndex(a => ansKey(a) === S.asel)), n = its[Math.min(its.length - 1, Math.max(0, i + d))];
   S.asel = ansKey(n); ansLive(team());
 }
+// the list's own button: one tap marks every open answer done (the same path as one; no confirm)
+function ansAllBtn(narrow) {
+  return `<button type="button" class="btn small" data-act="adoneall">${tr('모두 확인 완료', 'Mark all done')}${narrow ? '' : ' <kbd>⇧E</kbd>'}</button>`;
+}
 function ansLive(t) {
   if (!$('#a-body')) return;
   ansFetch();
   const here = (t.replies || []).length, alln = Math.max(ansAllN(), here), its = ansOpen(t), narrow = NARROW.matches;
   const seg = (k, on, label) => `<button type="button" data-act="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
   put('#a-row', `<div class="segb" role="group" aria-label="${tr('보기', 'View')}">${seg('aopen', !S.apast, tr(`열린 답 ${its.length}`, `Open ${its.length}`))}${seg('apast', S.apast, tr('지난 답 보기', 'Show past answers'))}</div><span style="flex:1"></span>`
-    + (!S.apast && its.length > 1 && !narrow ? `<button type="button" class="btn small" data-act="adoneall">${tr('모두 확인 완료', 'Mark all done')} <kbd>⇧E</kbd></button>` : '')
     + (narrow ? '' : `<div class="segb" role="group" aria-label="${tr('프로젝트 범위', 'Project scope')}">${seg('aone', S.ascope !== 'all', tr(`이 프로젝트 ${here}`, `This project ${here}`))}${seg('aall', S.ascope === 'all', tr(`모든 프로젝트 ${alln}`, `All projects ${alln}`))}</div>`));
   document.documentElement.classList.toggle('ans-thread', narrow && !S.apast && !!S.asel && S.aview === 'thread' && its.some(a => ansKey(a) === S.asel));
   if (S.apast) return ansPastLive();
@@ -2096,8 +2101,8 @@ function ansLive(t) {
   const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]');
   if (!its.length) return put('#a-body', ansEmptyHtml(t));
   if (narrow && S.aview === 'thread' && sel) { put('#a-body', ansNarrowThread(sel, its)); const th = $('.a-thr'); if (th) th.scrollTop = th.scrollHeight; return; }
-  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="al">${its.map(ansRow).join('')}</div></section>`);
-  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl">${tr('최신순', 'Newest first')}</div><div class="al">${its.map(ansRow).join('')}</div>
+  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="alhead">${ansAllBtn(true)}</div><div class="al">${its.map(ansRow).join('')}</div></section>`);
+  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl alhead"><span>${tr('최신순', 'Newest first')}</span>${ansAllBtn(false)}</div><div class="al">${its.map(ansRow).join('')}</div>
       <div class="akeys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인 완료', 'Mark done')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
     <section class="card athread sdetail" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
   if (draft) { const x = $(`textarea[data-a="${CSS.escape(draft.dataset.a)}"]`); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
