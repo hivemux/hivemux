@@ -284,6 +284,7 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 @media (max-width: 767px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
+.phoneslot { display: contents; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .moderow > b { font-size: 14px; }
 .moderow .seg { width: 300px; max-width: 100%; }
@@ -2314,8 +2315,12 @@ window.addEventListener('pagehide', () => {
 function phoneRow() {
   if (S.ssh || HM_SHELL) return '';
   const p = S.phone;
-  if (!p || p.project !== S.project) { phoneLoad(); return ''; }
-  if (p.none) return '';
+  if (!p || p.project !== S.project) phoneLoad();
+  return `<div class="phoneslot" id="phoneslot">${phoneInner()}</div>`;
+}
+function phoneInner() {
+  const p = S.phone;
+  if (!p || p.project !== S.project || p.none) return '';
   return `<div class="moderow" id="phonerow"><b>${tr('폰', 'Phone')}</b>
           <div class="seg" role="group" aria-label="${tr('폰에서 이 프로젝트 보기', 'Show this project on the phone')}">${[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([k, ko, en]) => `<button type="button" data-act="phone" data-v="${esc(k)}" aria-pressed="${p.on === (k === 'on')}">${tr(ko, en)}</button>`).join('')}</div></div>`;
 }
@@ -2326,7 +2331,8 @@ async function phoneLoad() {
   try { r = await (await hmNet('GET', '/team/phone?' + QS())).json(); } catch (e) {}
   S.phoneBusy = '';
   S.phone = r.ok ? { project: pr, on: !!r.on } : { project: pr, none: true };
-  if (pr === S.project) { S.sig = ''; load(); }
+  const slot = document.getElementById('phoneslot');
+  if (pr === S.project && slot) slot.innerHTML = phoneInner();
 }
 function renderSetup(m) {
   const t = team();
