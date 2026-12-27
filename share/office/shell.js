@@ -87,7 +87,7 @@
       if (!n) return;
       const cur = hmProject.get(), here = list.filter(x => x.name === cur.name && (x.ssh || '') === cur.ssh).reduce((a, x) => a + +x.ans, 0);
       ans.textContent = ''; const c = document.createElement('b'); c.className = 'c'; c.textContent = n;
-      const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('내 질문의 답', 'Answers');
+      const t = document.createElement('span'); t.className = 't'; const tb = document.createElement('b'); tb.textContent = tr('대화', 'Conversations');
       const ts = document.createElement('span'); ts.textContent = tr(`여기 ${here} · 다른 곳 ${n - here}`, `${here} here · ${n - here} elsewhere`); t.append(tb, ts); ans.append(c, t);
       ans.title = w.map(x => x.name + ' ' + x.ans).join(' \u00b7 ');
       ans.onclick = () => openTab('answers', w, 'ans', here);

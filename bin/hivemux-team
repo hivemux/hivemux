@@ -1403,8 +1403,8 @@ def build_prompt(session, folder, team, role):
                  "hivemux closes a question only when the user answers it on the team page; when the user writes in your window, only you know whether it answers one: "
                  "if it does, write it down as above; if not (a new question, a remark), leave the question open. "
                  "When you mention waiting questions to the user, say they are on the team page's My turn tab (with the heading); never point them to a file.")
-    lines.append("hivemux keeps your answer to what the user types in your window on the team page's Answers tab until they mark it done (your window's text scrolls away as other work comes in); you need not do anything for that. "
-                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the Answers tab: answer in your window, and run "
+    lines.append("hivemux keeps your answer to what the user types in your window on the team page's Conversations tab until they mark it done (your window's text scrolls away as other work comes in); you need not do anything for that. "
+                 "A message that starts with `[reply <id>]` is the user's follow-up on such an answer from the Conversations tab: answer in your window, and run "
                  "`hivemux team reply --to <id> '<your answer, short: the conclusion and the file path for more>'` so it joins the same thread (short markdown and line breaks are kept).")
     if role["readonly"]:
         lines.append(f"You are a read-only role: do not change the project's files; hand what needs fixing to the role that owns it. "
@@ -4770,7 +4770,7 @@ def reply_cmd(session, args):
                   "thread": [{"who": "user", "text": clean(text[0]), "at": now}, {"who": "role", "text": clean(text[1]), "at": now}]}
             d["items"].append(it)
         _replies_put(folder, d)
-    print(tr("답을 내 질문의 답에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept in Answers (until marked done)"))
+    print(tr("답을 대화 탭에 남겼습니다 (확인 완료를 누를 때까지)", "Answer kept in Conversations (until marked done)"))
 
 
 def worth_a_card(q, ans):
@@ -5036,7 +5036,7 @@ def reply_ask(session, rid, text):
         it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
         _replies_put(folder, d)
     log_prompt(folder, who["id"] if who else "", "ask", text)
-    type_in(pane, ai(f"[reply {rid}] 사용자가 내 질문의 답에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Answers tab: ") + " ".join(text.split()))
+    type_in(pane, ai(f"[reply {rid}] 사용자가 대화 탭에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Conversations tab: ") + " ".join(text.split()))
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
 

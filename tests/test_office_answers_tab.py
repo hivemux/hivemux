@@ -36,7 +36,7 @@ class AnswersTab(unittest.TestCase):
         self.assertIn('action == "reply/reopen"', read("bin", "hivemux-office"))
 
     def test_past_and_empty_views(self):
-        for s in ("지난 답에서 찾기 (역할, 내용, 파일 이름)", "남은 답이 없습니다", "다시 열기", "앞선 대화 ${p.early.length}개 보기"):
+        for s in ("지난 대화에서 찾기 (역할, 내용, 파일 이름)", "남은 대화가 없습니다", "다시 열기", "앞선 대화 ${p.early.length}개 보기"):
             self.assertIn(s, self.html)
 
     def test_narrow_thread_fills_the_screen(self):
@@ -62,6 +62,29 @@ class AnswersTab(unittest.TestCase):
     def test_leaving_answers_shows_the_tabs_again_qa_12_19(self):
         tab = self.html[self.html.index("function setTab(tab)"):self.html.index("function setTab(tab)") + 400]
         self.assertIn("classList.remove('ans-thread')", tab)
+
+
+class TabName(unittest.TestCase):
+    """The tab is called 대화 / Conversations on every screen that names it; ids stay (tab-answers, replies)"""
+    FILES = [("share", "office", "team.html"), ("share", "office", "shell.js"), ("bin", "hivemux-team")]
+
+    def test_no_screen_text_still_says_the_old_name(self):
+        for f in self.FILES:
+            for line in read(*f).splitlines():
+                if re.match(r"\s*(//|#|/\*)", line):
+                    continue                                    # comments are not screen text
+                self.assertNotRegex(line, r"(tr\(|data-t=|ai\()[^\n]*(내 질문의 답|Answers tab|'Answers'|\"Answers\"|in Answers)", f)
+
+    def test_the_names(self):
+        h = read("share", "office", "team.html")
+        self.assertIn('id="tab-answers" data-tab="answers" aria-controls="main" data-t="대화|Conversations">대화</button>', h)
+        self.assertIn("tr('대화', 'Conversations') + (na", h)
+        self.assertIn("tr(`대화 목록으로, 열린 대화 ${its.length}개`, `Back to conversations, ${its.length} open`)", h)
+        self.assertIn("${tr('대화', 'Conversations')}<em>${its.length}</em>", h)
+        self.assertIn("tr('열린 대화 목록', 'Open conversations')", h)
+        self.assertIn("tr('남은 대화가 없습니다', 'No conversations left')", h)
+        self.assertIn("tr('대화', 'Conversations')", read("share", "office", "shell.js"))
+        self.assertIn("Conversations tab", read("bin", "hivemux-team"))
 
 
 class MarkAllDone(unittest.TestCase):

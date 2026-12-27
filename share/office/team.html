@@ -683,7 +683,7 @@ body.hm-caps #tab-setup, body.hm-caps #tab-report, body.hm-caps [data-ext-tab], 
   <div class="ttl" id="ttl"><h1>&nbsp;</h1><p data-t="불러오는 중…|Loading…">불러오는 중…</p></div>
   <div class="tabs" role="tablist" id="tabs" hidden>
     <button class="tab" role="tab" type="button" id="tab-turn" data-tab="turn" aria-controls="main" data-t="내 차례|My turn">내 차례</button>
-    <button class="tab" role="tab" type="button" id="tab-answers" data-tab="answers" aria-controls="main" data-t="내 질문의 답|Answers">내 질문의 답</button>
+    <button class="tab" role="tab" type="button" id="tab-answers" data-tab="answers" aria-controls="main" data-t="대화|Conversations">대화</button>
     <button class="tab" role="tab" type="button" id="tab-status" data-tab="status" aria-controls="main" data-t="현황|Status">현황</button>
     <button class="tab" role="tab" type="button" id="tab-board" data-tab="board" aria-controls="main" data-t="상황판|Board">상황판</button>
     <button class="tab" role="tab" type="button" id="tab-setup" data-tab="setup" aria-controls="main" data-t="구성|Setup">구성</button>
@@ -965,7 +965,7 @@ function render() {
   $('#tabs').setAttribute('aria-label', tr('팀 화면', 'Team page'));
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
   { const nq = t ? (t.questions || []).length : 0, tt = $('#tab-turn'); if (tt) tt.innerHTML = tr('내 차례', 'My turn') + (nq ? ` <span class="chip lead">${nq}</span>` : ''); }
-  { const na = t ? (t.replies || []).length : 0, ta = $('#tab-answers'); if (ta) ta.innerHTML = tr('내 질문의 답', 'Answers') + (na ? ` <span class="chip lead eb">${na}</span>` : ''); }
+  { const na = t ? (t.replies || []).length : 0, ta = $('#tab-answers'); if (ta) ta.innerHTML = tr('대화', 'Conversations') + (na ? ` <span class="chip lead eb">${na}</span>` : ''); }
   m.setAttribute('role', t ? 'tabpanel' : 'region'); m.setAttribute('aria-labelledby', t ? 'tab-' + S.tab : 'ttl');
   drawTop(); drawTitle();
   if (!D.projects.length) {
@@ -2089,7 +2089,7 @@ function ansLive(t) {
   ansFetch();
   const here = (t.replies || []).length, alln = Math.max(ansAllN(), here), its = ansOpen(t), narrow = NARROW.matches;
   const seg = (k, on, label) => `<button type="button" data-act="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
-  put('#a-row', `<div class="segb" role="group" aria-label="${tr('보기', 'View')}">${seg('aopen', !S.apast, tr(`열린 답 ${its.length}`, `Open ${its.length}`))}${seg('apast', S.apast, tr('지난 답 보기', 'Show past answers'))}</div><span style="flex:1"></span>`
+  put('#a-row', `<div class="segb" role="group" aria-label="${tr('보기', 'View')}">${seg('aopen', !S.apast, tr(`열린 대화 ${its.length}`, `Open ${its.length}`))}${seg('apast', S.apast, tr('지난 대화 보기', 'Show past conversations'))}</div><span style="flex:1"></span>`
     + (narrow ? '' : `<div class="segb" role="group" aria-label="${tr('프로젝트 범위', 'Project scope')}">${seg('aone', S.ascope !== 'all', tr(`이 프로젝트 ${here}`, `This project ${here}`))}${seg('aall', S.ascope === 'all', tr(`모든 프로젝트 ${alln}`, `All projects ${alln}`))}</div>`));
   document.documentElement.classList.toggle('ans-thread', narrow && !S.apast && !!S.asel && S.aview === 'thread' && its.some(a => ansKey(a) === S.asel));
   if (S.apast) return ansPastLive();
@@ -2101,8 +2101,8 @@ function ansLive(t) {
   const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]');
   if (!its.length) return put('#a-body', ansEmptyHtml(t));
   if (narrow && S.aview === 'thread' && sel) { put('#a-body', ansNarrowThread(sel, its)); const th = $('.a-thr'); if (th) th.scrollTop = th.scrollHeight; return; }
-  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="alhead">${ansAllBtn(true)}</div><div class="al">${its.map(ansRow).join('')}</div></section>`);
-  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 답 목록', 'Open answers')}"><div class="lbl alhead"><span>${tr('최신순', 'Newest first')}</span>${ansAllBtn(false)}</div><div class="al">${its.map(ansRow).join('')}</div>
+  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 대화 목록', 'Open conversations')}"><div class="alhead">${ansAllBtn(true)}</div><div class="al">${its.map(ansRow).join('')}</div></section>`);
+  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 대화 목록', 'Open conversations')}"><div class="lbl alhead"><span>${tr('최신순', 'Newest first')}</span>${ansAllBtn(false)}</div><div class="al">${its.map(ansRow).join('')}</div>
       <div class="akeys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인 완료', 'Mark done')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
     <section class="card athread sdetail" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
   if (draft) { const x = $(`textarea[data-a="${CSS.escape(draft.dataset.a)}"]`); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
@@ -2144,7 +2144,7 @@ function ansThread(a, its) {
 // 좁은 화면: 답 하나가 화면 전체, 위에 목록으로 돌아가기, 아래 막대 위에 더 물어보기
 function ansNarrowThread(a, its) {
   const p = ansParts(a), q = ansFirst(a);
-  return `<div class="a-mview"><div class="a-mtop"><button type="button" class="backb" data-act="aback" aria-label="${tr(`내 질문의 답 목록으로, 열린 답 ${its.length}개`, `Back to answers, ${its.length} open`)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>${tr('답', 'Answers')}<em>${its.length}</em></button><span style="flex:1"></span><button type="button" class="btn small" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')}</button></div>
+  return `<div class="a-mview"><div class="a-mtop"><button type="button" class="backb" data-act="aback" aria-label="${tr(`대화 목록으로, 열린 대화 ${its.length}개`, `Back to conversations, ${its.length} open`)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>${tr('대화', 'Conversations')}<em>${its.length}</em></button><span style="flex:1"></span><button type="button" class="btn small" data-act="adone" data-k="${esc(ansKey(a))}">${tr('확인 완료', 'Mark done')}</button></div>
     <div class="a-meta"><div class="who"><span class="chip sm c-run">${tr('답', 'Answer')}</span>${esc(a.name)} → ${tr('나', 'you')} · ${esc(a.project)} · ${ansAgo(a.at)}</div><div class="q">${esc(ansPlain(q.text))}</div>
       ${p.early.length ? `<div class="row"><span class="who">${tr(`말 ${a.thread.length}개 · 앞선 ${p.early.length}개 접힘`, `${a.thread.length} messages · ${p.early.length} earlier hidden`)}</span><button type="button" class="btn ghost small" data-act="aearly" data-k="${esc(ansKey(a))}" aria-expanded="false">${tr('펼치기', 'Expand')}</button></div>` : ''}</div>
     <div class="a-thr"><div class="msgs">${p.shown.map((m, i) => ansMsg(a, m, i === p.shown.length - 1, true)).join('')}</div></div>
@@ -2154,9 +2154,9 @@ function ansNarrowThread(a, its) {
 function ansEmptyHtml(t) {
   const pn = ANS.past ? ANS.past.length : 0, tn = (t.questions || []).length;
   return `<section class="card aempty" aria-label="${tr('빈 상태', 'Empty')}"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="var(--done)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16.2 9.6"/></svg>
-    <div class="et">${tr('남은 답이 없습니다', 'No answers left')}</div>
-    <p>${tr('역할 창에서 물어본 것에 답이 오면 여기에 모입니다.', 'When a role answers something you asked in its window, it shows up here.')}${pn ? ' ' + tr(`확인 완료한 답 ${pn}개는 지난 답에서 다시 볼 수 있습니다.`, `The ${pn} answers you marked done are in past answers.`) : ''}</p>
-    <div class="row"><button type="button" class="btn" data-act="apast">${tr('지난 답 보기', 'Show past answers')}</button>${tn ? `<a class="btn ghost" href="#turn">${tr(`내 차례 ${tn}개 보기`, `See My turn (${tn})`)}</a>` : ''}</div></section>`;
+    <div class="et">${tr('남은 대화가 없습니다', 'No conversations left')}</div>
+    <p>${tr('역할 창에서 물어본 것에 답이 오면 여기에 모입니다.', 'When a role answers something you asked in its window, it shows up here.')}${pn ? ' ' + tr(`확인 완료한 대화 ${pn}개는 지난 대화에서 다시 볼 수 있습니다.`, `The ${pn} conversations you marked done are in past conversations.`) : ''}</p>
+    <div class="row"><button type="button" class="btn" data-act="apast">${tr('지난 대화 보기', 'Show past conversations')}</button>${tn ? `<a class="btn ghost" href="#turn">${tr(`내 차례 ${tn}개 보기`, `See My turn (${tn})`)}</a>` : ''}</div></section>`;
 }
 function ansPastLive() {
   const all = ANS.past || [], q = (S.aq || '').toLowerCase();
@@ -2165,12 +2165,12 @@ function ansPastLive() {
   if (S.akey === key) return;
   S.akey = key;
   const box = $('#a-body'), focus = document.activeElement && document.activeElement.id === 'a-find';
-  const head = `<div class="row apsearch"><label for="a-find" class="sr">${tr('지난 답에서 찾기 (역할, 내용, 파일 이름)', 'Search past answers (role, text, file name)')}</label><input id="a-find" type="search" value="${esc(S.aq || '')}" placeholder="${tr('지난 답에서 찾기 (역할, 내용, 파일 이름)', 'Search past answers (role, text, file name)')}"><span class="who">${tr(`확인 완료한 답 ${hit.length}개 · 최신순`, `${hit.length} answers marked done · newest first`)}</span></div>`;
+  const head = `<div class="row apsearch"><label for="a-find" class="sr">${tr('지난 대화에서 찾기 (역할, 내용, 파일 이름)', 'Search past conversations (role, text, file name)')}</label><input id="a-find" type="search" value="${esc(S.aq || '')}" placeholder="${tr('지난 대화에서 찾기 (역할, 내용, 파일 이름)', 'Search past conversations (role, text, file name)')}"><span class="who">${tr(`확인 완료한 대화 ${hit.length}개 · 최신순`, `${hit.length} conversations marked done · newest first`)}</span></div>`;
   const rows = shown.map(a => `<div class="pr"><div class="pl"><span class="ai-h"><span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span></span>
       <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span><span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span></div>
       <div class="r"><span class="chip sm c-done">${tr('확인 완료', 'Done')} · ${ansDay(a.done_at)}</span><button type="button" class="btn small" data-act="areopen" data-k="${esc(ansKey(a))}">${tr('다시 열기', 'Reopen')}</button></div></div>`).join('');
-  if (box.querySelector('.apsearch') && focus) { box.querySelector('.apsearch .who').textContent = tr(`확인 완료한 답 ${hit.length}개 · 최신순`, `${hit.length} answers marked done · newest first`); put(box.querySelector('.aplist'), rows + ansPastMore(hit)); return; }
-  put('#a-body', `<div class="apast">${head}<section class="card aplist" aria-label="${tr('지난 답 목록', 'Past answers')}">${ANS.past ? rows + ansPastMore(hit) : ''}</section></div>`);
+  if (box.querySelector('.apsearch') && focus) { box.querySelector('.apsearch .who').textContent = tr(`확인 완료한 대화 ${hit.length}개 · 최신순`, `${hit.length} conversations marked done · newest first`); put(box.querySelector('.aplist'), rows + ansPastMore(hit)); return; }
+  put('#a-body', `<div class="apast">${head}<section class="card aplist" aria-label="${tr('지난 대화 목록', 'Past conversations')}">${ANS.past ? rows + ansPastMore(hit) : ''}</section></div>`);
 }
 const ansPastMore = hit => hit.length > S.amore ? `<div class="akeys amorep"><button type="button" class="btn ghost small" data-act="amorep">${tr(`${Math.min(20, hit.length - S.amore)}개 더 보기`, `Show ${Math.min(20, hit.length - S.amore)} more`)}</button></div>` : '';
 const ansFind = k => [...ansOpen(team() || {}), ...(ANS.past || [])].find(a => ansKey(a) === k);
