@@ -40,6 +40,10 @@ class GoalBox(unittest.TestCase):
         m = re.search(r"@media \(max-width: 520px\) \{ \.goal textarea \{ min-height: (\d+)px", HTML)
         self.assertTrue(m and int(m.group(1)) >= 60)
 
+    def test_grow_measures_the_placeholder_of_an_empty_box(self):
+        js = open(os.path.join(ROOT, "share", "office", "shell.js"), encoding="utf-8").read()
+        self.assertIn("t.value = t.placeholder", js)   # WebKit leaves the placeholder out of scrollHeight
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)

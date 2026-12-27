@@ -214,7 +214,10 @@
     if (!t.isConnected || t.classList.contains('prompt')) return;
     t.style.height = 'auto';
     const z = (globalThis.hmScale && !root.classList.contains('hm-ext') ? hmScale.get() : 1) || 1;
-    const max = Math.round(innerHeight * 0.45 / z), h = t.scrollHeight + (t.offsetHeight - t.clientHeight);
+    // an empty box is as tall as its wrapped placeholder (WebKit leaves the placeholder out of scrollHeight)
+    const ph = !t.value && t.placeholder; if (ph) t.value = t.placeholder;
+    const sh = t.scrollHeight; if (ph) t.value = '';
+    const max = Math.round(innerHeight * 0.45 / z), h = sh + (t.offsetHeight - t.clientHeight);
     t.style.height = Math.min(h, max) + 'px';
     t.style.overflowY = h > max ? 'auto' : 'hidden';
   };
