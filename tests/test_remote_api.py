@@ -161,7 +161,7 @@ class RemoteApi(unittest.TestCase):
         self.state["project"]["team"]["questions"][0]["body"] = (
             f"open {self.a}/note.md or `{self.a}/sub/b.html`, not /etc/x.txt; [c]({self.a}/c.png) [o](/etc/passwd)")
         body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
-        self.assertEqual(body, "open note.md or sub/b.html, not [x.txt](pc-only:); [c](c.png) [o](pc-only:)")
+        self.assertEqual(body, "open note.md or `sub/b.html`, not [x.txt](pc-only:); [c](c.png) [o](pc-only:)")
         self.assertNotIn(self.a, body)
 
     def test_no_text_field_hands_the_phone_a_mac_path(self):

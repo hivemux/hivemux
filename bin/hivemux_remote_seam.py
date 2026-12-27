@@ -56,8 +56,20 @@ def _rel(value, folder):
 
 PC_ONLY = "pc-only:"
 _NOT = r"[^\s,;()'\"`\]\[]"
-_BARE = re.compile(r"(?<![\w.:/\]])((?:~|/(?:Users|home|private|Volumes))/" + _NOT + r"*(?<![.:!?])"
-                   r"|(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b)", re.I)
+_TAIL = _NOT + r"*(?<![.:!?])"
+_ABS_PARTS = [r"(?:~|/(?:Users|home|private|Volumes))/" + _TAIL,
+              r"(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b"]
+
+
+def _bare_re(folder=""):
+    """Absolute paths in free text: the home and volume roots, any file with a document extension, and the project's own folder"""
+    parts = list(_ABS_PARTS)
+    if folder:
+        roots = sorted({os.path.abspath(folder), os.path.realpath(folder)}, key=len, reverse=True)
+        parts.insert(0, "(?:" + "|".join(re.escape(r) for r in roots) + ")(?:/" + _TAIL + ")?")
+    return re.compile(r"(?<![\w.:/\]])(" + "|".join(parts) + ")", re.I)
+
+
 _CODE = re.compile(r"(`[^`\n]*`)")
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
@@ -76,7 +88,8 @@ def _links(text, folder):
         rel = _rel(m.group(1), folder)
         name = os.path.basename(m.group(1).rstrip("/")) or "folder"
         return rel if rel else (name if code else "[%s](%s)" % (name, PC_ONLY))
-    return "".join(_BARE.sub(lambda m: bare(m, True), p) if p.startswith("`") and len(p) > 1 else _BARE.sub(bare, p)
+    pat = _bare_re(folder)
+    return "".join(pat.sub(lambda m: bare(m, True), p) if p.startswith("`") and len(p) > 1 else pat.sub(bare, p)
                    for p in _CODE.split(text))
 
 
