@@ -1401,7 +1401,7 @@ function goalCard(t) {
   if (waiting.length) return `<div class="card goal"><span class="muted">${tr(`${esc(waiting.map(r => r.name).join(', '))}이(가) 이 폴더를 신뢰할지 확인을 기다립니다. 확인하면 목표를 전달할 수 있습니다.`, `${esc(waiting.map(r => r.name).join(', '))} wait for you to trust this folder; then you can send a goal.`)}</span>
     <div><button class="btn primary" type="button" data-act="trust">${tr('이 폴더를 신뢰하고 시작', 'Trust it and start')}</button></div></div>`;
   return `<form class="card goal" id="goalform">
-    <div class="in"><label class="lbl glbl" for="goal">${/^(리드|lead)$/i.test(lead.name) ? tr('리드에게 목표', 'A goal for the lead') : tr(`${esc(lead.name)}(리드)에게 목표`, `A goal for ${esc(lead.name)} (lead)`)}</label>
+    <div class="in"><label class="lbl glbl" for="goal">${/^(리드|lead)$/i.test(lead.name) ? tr('리드에게 새 요청', 'A new request for the lead') : tr(`${esc(lead.name)}(리드)에게 새 요청`, `A new request for ${esc(lead.name)} (lead)`)}</label>
       <textarea id="goal" rows="1" placeholder="${tr('원하는 결과를 한두 줄로 입력하십시오 (Enter 보내기, Shift+Enter 줄바꿈)', 'Describe the result you want in a line or two (Enter sends, Shift+Enter breaks the line)')}">${esc(S.goal)}</textarea>
       <button class="btn primary" type="submit">${tr(`${esc(lead.name)}에게 보내기`, `Send to ${esc(lead.name)}`)}</button></div>
     ${starters.length ? `<div class="starters">${starters.map((s, i) => `<button type="button" data-start="${i}">${esc(s)}</button>`).join('')}</div>` : ''}
@@ -1419,7 +1419,8 @@ function bindGoal() {
     e.preventDefault();
     const goal = (g.value || '').trim();
     if (!goal) return toast(tr('목표를 입력하십시오', 'Please enter a goal.'));
-    const r = await post('/team/goal', { ...P(), goal });
+    // the phone shell may not call goal: its request goes by lead/message (same text rules) / 폰 셸은 goal 을 못 부르니 lead/message 로
+    const r = HM_SHELL ? await post('/team/lead/message', { ...P(), text: goal }) : await post('/team/goal', { ...P(), goal });
     toast(r.say || (r.ok ? tr('전달했습니다', 'Sent.') : tr('전달하지 못했습니다', 'Could not send.')));
     if (r.ok) { S.goal = ''; g.value = ''; S.sig = ''; load(); }
   };

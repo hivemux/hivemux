@@ -1,0 +1,30 @@
+# coding: utf-8
+"""The request box on the team page (Progress tab): in the phone shell it goes by lead/message (goal is not allowed there);
+both screens call it a new request for the lead"""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
+import os, re, sys, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+import hivemux_remote_seam as seam
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HTML = open(os.path.join(ROOT, "share", "office", "team.html"), encoding="utf-8").read()
+
+
+class GoalBox(unittest.TestCase):
+    def test_goal_is_not_phone_allowed_but_lead_message_is(self):
+        self.assertNotIn("goal", seam.POST_ALLOW)
+        self.assertIn("lead/message", seam.POST_ALLOW)
+
+    def test_shell_submit_posts_lead_message_and_plain_page_posts_goal(self):
+        m = re.search(r"const r = (HM_SHELL \? await post\('/team/lead/message'.*?: await post\('/team/goal'.*?\));", HTML)
+        self.assertTrue(m, "submit must pick lead/message in the shell and goal otherwise")
+        self.assertIn("text: goal", m.group(1))
+        self.assertIn("...P()", m.group(1))             # the project always rides along: no other team is reached
+
+    def test_label_reads_new_request_for_the_lead(self):
+        self.assertIn("A new request for the lead", HTML)
+        self.assertNotIn("A goal for the lead'", HTML)
+
+
+if __name__ == "__main__":
+    unittest.main()
