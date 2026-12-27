@@ -183,7 +183,7 @@ body.hm-touch select#project, body.hm-touch textarea#goal { font-size: 16px; }
 .goal .in { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
 .goal textarea { flex: 1 1 320px; min-width: 0; font-size: 15px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--edge); background: var(--panel);
   min-height: 44px; height: 44px; resize: vertical; line-height: 1.4; }
-@media (max-width: 520px) { .goal textarea { min-height: 66px; height: 66px; } }   /* the placeholder wraps to two lines on a phone */
+@media (max-width: 520px) { .goal textarea { min-height: 92px; height: 92px; } }   /* the placeholder wraps to three lines on a phone (the phone shell has no shell.js to grow it) */
 .starters { display: flex; flex-wrap: wrap; gap: 6px; }
 /* folded to the one-line box until it is focused or filled / 입력하기 전에는 한 줄만 */
 .goal:not(:focus-within):not(:hover) .starters { display: none; }

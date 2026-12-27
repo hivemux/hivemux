@@ -38,7 +38,7 @@ class GoalBox(unittest.TestCase):
 
     def test_request_box_is_tall_enough_for_the_wrapped_placeholder_on_a_phone(self):
         m = re.search(r"@media \(max-width: 520px\) \{ \.goal textarea \{ min-height: (\d+)px", HTML)
-        self.assertTrue(m and int(m.group(1)) >= 60)
+        self.assertTrue(m and int(m.group(1)) >= 90)
 
     def test_grow_measures_the_placeholder_of_an_empty_box(self):
         js = open(os.path.join(ROOT, "share", "office", "shell.js"), encoding="utf-8").read()
