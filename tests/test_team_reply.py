@@ -102,7 +102,7 @@ class Reply(unittest.TestCase):
 
 
 class ChatThreads(unittest.TestCase):
-    """The Chat tab: a new message is a new thread root (to the lead, or the @role it starts with); opening a thread marks what the
+    """The Chat tab: a new message is a new thread root (always to the lead); opening a thread marks what the
     role said as seen, a later answer is unread again"""
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -127,17 +127,15 @@ class ChatThreads(unittest.TestCase):
         self.assertIn(f"[reply {r['id']}]", text)
         self.assertEqual(r["queued"], False)
 
-    def test_an_at_role_start_picks_the_role_and_is_not_part_of_the_text(self):
-        r = T.reply_new(None, "@dev please look at the build")
+    def test_an_at_role_start_stays_in_the_text_and_goes_to_the_lead(self):
+        T.reply_new(None, "@dev please look at the build")
         it = T._replies(self.d)["items"][0]
-        self.assertEqual((it["role"], it["thread"][0]["text"]), ("dev", "please look at the build"))
-        self.assertEqual(self.sent[0][0], "dev")
-        T.reply_new(None, "@nobody hello")     # not a role: the whole text goes to the lead
-        it2 = T._replies(self.d)["items"][1]
-        self.assertEqual((it2["role"], it2["thread"][0]["text"]), ("lead", "@nobody hello"))
+        self.assertEqual((it["role"], it["thread"][0]["text"]), ("lead", "@dev please look at the build"))
+        self.assertEqual(self.sent[0][0], "lead")
+        self.assertIn("@dev please look at the build", self.sent[0][2])
 
     def test_empty_or_bare_at_role_is_refused_and_nothing_is_kept(self):
-        for t in ("", "   ", "@dev "):
+        for t in ("", "   "):
             with self.assertRaises(SystemExit):
                 T.reply_new(None, t)
         self.assertEqual((T._replies(self.d)["items"], self.sent), ([], []))

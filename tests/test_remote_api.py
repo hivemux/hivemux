@@ -320,5 +320,56 @@ class PostFields(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.f, ".hivemux", "remote-rid.json")))
 
 
+class ChatIsolation(unittest.TestCase):
+    """reply/new and reply/seen on project alpha never write beta's replies.json nor message beta's roles; the office post path
+    and the Remote seam path both"""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.f = {n: os.path.join(self.d, n) for n in ("alpha", "beta")}
+        for f in self.f.values():
+            os.makedirs(os.path.join(f, ".hivemux"))
+        T = O.teams
+        names = ("project", "load", "lang", "send_msg")
+        saved = {n: getattr(T, n) for n in names}
+        self.addCleanup(lambda: [setattr(T, n, v) for n, v in saved.items()])
+        self.sent = []
+        T.project = lambda s: (s, self.f[s])
+        T.load = lambda d, **k: {"role": [{"id": "lead", "lead": True}, {"id": "dev"}]}
+        T.lang = lambda: "en"
+        T.send_msg = lambda s, to, text, frm="", kind="action", at=0: (self.sent.append((s, to)) or (7, True))
+        T.folders = lambda: dict(self.f)
+        self.T = T
+        T.reply_new("beta", "beta's own thread")
+        self.sent.clear()
+        self.beta = open(T.replies_path(self.f["beta"])).read()
+        self.bid = json.loads(self.beta)["items"][0]["id"]
+
+    def assert_beta_untouched(self):
+        self.assertEqual(open(self.T.replies_path(self.f["beta"])).read(), self.beta)
+        self.assertTrue(all(s == "alpha" for s, _ in self.sent), self.sent)
+
+    def test_office_post_new_and_seen_stay_in_their_project(self):
+        r = O._team_post("reply/new", {"project": "alpha", "text": "@dev hello"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.sent, [("alpha", "lead")])
+        O._team_post("reply/seen", {"project": "alpha", "id": self.bid})      # beta's id through alpha: nothing
+        self.assert_beta_untouched()
+        self.assertEqual(len(json.loads(open(self.T.replies_path(self.f["alpha"])).read())["items"]), 1)
+
+    def test_seam_post_for_a_project_not_enabled_writes_nothing(self):
+        for act, req in (("reply/new", {"text": "x"}), ("reply/seen", {"id": self.bid})):
+            got = O.remote_api(["post", act, json.dumps({"project": "beta", "via": "remote", **req})], ["alpha"])
+            self.assertEqual(got, {"ok": False, "say": "No such project"}, act)
+        self.assertEqual(self.sent, [])
+        self.assert_beta_untouched()
+
+    def test_seam_post_for_alpha_with_betas_id_changes_nothing_of_beta(self):
+        got = O.remote_api(["post", "reply/new", json.dumps({"project": "alpha", "via": "remote", "text": "hi"})], ["alpha"])
+        self.assertTrue(got.get("ok"), got)
+        O.remote_api(["post", "reply/seen", json.dumps({"project": "alpha", "via": "remote", "id": self.bid})], ["alpha"])
+        self.assert_beta_untouched()
+
+
 if __name__ == "__main__":
     unittest.main()

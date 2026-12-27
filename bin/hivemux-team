@@ -4734,18 +4734,13 @@ def reply_seen(session, rid):
 
 
 def reply_new(session, text):
-    """The Chat tab's compose box: a new thread with the person's words as its root, sent to the role (an `@role ` prefix picks it,
-    else the lead) the way the follow-up goes: the role answers with `hivemux team reply --to <id>`; {"id", "queued"}
-    채팅 탭의 입력창: 내 말이 뿌리인 새 대화를 만들어 역할에게 보낸다 (`@역할 ` 로 고르고, 없으면 리드)"""
+    """The Chat tab's compose box: a new thread with the person's words as its root, always sent to the lead like a new request
+    (an `@role ` prefix stays in the text, the lead routes it); the lead answers with `hivemux team reply --to <id>`; {"id", "queued"}
+    채팅 탭의 입력창: 내 말이 뿌리인 새 대화. 새 요청처럼 늘 리드에게 가고 `@역할 ` 은 글에 남겨 리드가 나눈다"""
     text = _CTRL.sub("", str(text or "")).strip()[:PHONE_MAX].strip()
     session, folder = project(session)
     team = load(team_dir(folder))
-    m = re.match(r"@([\w-]+)\s+", text + " ")
-    who = next((r for r in team["role"] if m and r["id"] == m.group(1)), None)
-    if who:
-        text = text[m.end() - 1:].strip()
-    else:
-        who = next((r for r in team["role"] if r.get("lead")), None)
+    who = next((r for r in team["role"] if r.get("lead")), None)          # always the lead, as a 새 요청: it routes by the @role prefix kept in the text
     if not text:
         die(tr("보낼 글을 적으십시오", "Write a message"))
     if not who:

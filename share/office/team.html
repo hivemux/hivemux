@@ -2082,7 +2082,7 @@ function ansFeed(its) {
   });
   return out;
 }
-// the compose box: a new thread to a role (an @role start picks it, else the lead), sent like the follow-up
+// the compose box: a new thread to the lead (an @role start stays in the text, the lead routes it), sent like the follow-up
 // 입력창: 역할에게 새 대화 (@역할 로 시작하면 그 역할, 없으면 리드)
 function ansCompose() {
   const rs = (team() || {}).roles || [], lead = rs.find(r => r.lead) || rs[0], sending = S.anew && S.anew.st === 'sending';
