@@ -53,6 +53,7 @@ def _rel(value, folder):
 
 
 PC_ONLY = "pc-only:"
+_BARE = re.compile(r"`?(?<![\w.:/\]])((?:~/|/)[^\s,;()'\"`\]\[<>]+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv))\b`?", re.I)
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
 
@@ -63,7 +64,12 @@ def _links(text, folder):
         rel = _rel(raw, folder)
         # outside the project: the label stays with a marker the page words ("PC only"); the file is never served
         return "[%s](%s)" % (m.group(1), rel or PC_ONLY) if raw else m.group(0)
-    return _LINK.sub(one, text)
+    text = _LINK.sub(one, text)
+    # a bare absolute path in the text (chips come from these too): project-relative, or the name with the marker
+    def bare(m):
+        rel = _rel(m.group(1), folder)
+        return rel if rel else "[%s](%s)" % (os.path.basename(m.group(1)), PC_ONLY)
+    return _BARE.sub(bare, text)
 
 
 def _walk(x, folder, key=""):

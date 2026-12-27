@@ -157,6 +157,13 @@ class RemoteApi(unittest.TestCase):
         body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
         self.assertEqual(body, "see [note](note.md), [x](pc-only:), [y](https://e.com/p) and [z](pc-only:)")
 
+    def test_every_path_in_a_question_body_is_project_relative_or_pc_only(self):
+        self.state["project"]["team"]["questions"][0]["body"] = (
+            f"open {self.a}/note.md or `{self.a}/sub/b.html`, not /etc/x.txt; [c]({self.a}/c.png) [o](/etc/passwd)")
+        body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
+        self.assertEqual(body, "open note.md or sub/b.html, not [x.txt](pc-only:); [c](c.png) [o](pc-only:)")
+        self.assertNotIn(self.a, body)
+
     def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
         called = []
         saved = O.teams.lead_message
