@@ -18,7 +18,7 @@ FREE = {"now", "next", "body", "full", "text", "head", "title", "summary", "note
 # Text fields the phone gets: any path in them is project-relative or the name with the PC-only marker
 TEXT = FREE - {"id", "kind", "model", "status", "role", "name"}
 # Allow-list of `post` actions under --remote: a new verb stays closed until it is listed here
-POST_ALLOW = {"question/answer", "question/done", "reply/ask", "reply/done", "reply/reopen", "watch/stop", "deploy/close", "notify", "lead/message"}
+POST_ALLOW = {"question/answer", "question/done", "reply/ask", "reply/done", "reply/seen", "reply/new", "reply/reopen", "watch/stop", "deploy/close", "notify", "lead/message"}
 _ABS = re.compile(r"(?<![\w.])(?:/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr)|~)/[^\s'\"`)\]>,;]*")
 
 

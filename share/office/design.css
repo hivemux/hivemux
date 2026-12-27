@@ -676,6 +676,19 @@ html:is([data-skin="b"], [data-skin="c"], [data-skin="g"]) .rail .foot .hm-theme
 .answ .ai { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 12px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
 .answ .ai:hover { background: var(--hover); }
 .answ .ai.on { background: var(--run-bg); }
+/* the chat list: day lines, the unread line, a compose box at the bottom / 채팅 목록: 날짜 줄, 안 읽음 줄, 아래 입력창 */
+.answ .alist .al { overflow-y: auto; overscroll-behavior: contain; max-height: max(260px, calc(100vh - 560px)); }
+.answ .alist .al > * { flex: none; }
+.answ .aday, .answ .aunr { display: flex; align-items: center; gap: 10px; margin: 10px 8px 2px; font: 600 11.5px/1 var(--f-body); color: var(--muted); }
+.answ .aday::before, .answ .aday::after, .answ .aunr::before, .answ .aunr::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.answ .aunr { color: var(--alert); } .answ .aunr::before, .answ .aunr::after { border-top-color: var(--alert-line); }
+.answ .ai-m .rc { color: var(--accent); font-weight: 600; }
+.answ .ai-m:empty { display: none; }
+.answ .acmp { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.answ .acmpbox { margin-top: 14px; }
+.answ .arole { display: flex; gap: 6px; flex-wrap: wrap; }
+.answ .arole .chip { cursor: pointer; border: 0; min-height: 28px; }
+.answ .acmp .row { align-items: flex-end; flex-wrap: nowrap; } .answ .acmp .ta { flex: 1; min-width: 0; min-height: 48px; resize: none; }
 .answ .ai-h { display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 12.5px/1.2 var(--f-body); color: var(--muted); }
 .answ .ai-h b { font: 600 13.5px/1.2 var(--f-body); color: var(--fg); white-space: nowrap; }
 .answ .ai-h .pj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

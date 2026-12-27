@@ -4716,9 +4716,51 @@ def answers_list(folder, past=False, team=None):
         names = {}
     cut = time.time() - REPLY_DAYS * 86400
     out = [{"id": i.get("id"), "role": i.get("role", ""), "name": names.get(i.get("role", ""), i.get("role", "")), "at": i.get("at", 0),
-            "done_at": i.get("done_at", 0), "thread": i.get("thread", [])}
+            "done_at": i.get("done_at", 0), "seen_at": i.get("seen_at", 0), "thread": i.get("thread", [])}
            for i in _replies(folder)["items"] if i.get("state") == ("done" if past else "open") and (not past or i.get("done_at", 0) >= cut)]
     return sorted(out, key=lambda x: -(x["done_at"] if past else x["at"]))
+
+
+def reply_seen(session, rid):
+    """The Chat tab opened a thread: what the role said so far counts as read (a later answer makes it unread again)
+    채팅 탭이 대화를 열었다: 지금까지 역할이 한 말은 읽은 것 (나중에 온 답은 다시 안 읽음)"""
+    session, folder = project(session)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        it = next((x for x in d["items"] if x.get("id") == rid and x.get("state") == "open"), None)
+        if it:
+            it["seen_at"] = int(time.time())
+            _replies_put(folder, d)
+
+
+def reply_new(session, text):
+    """The Chat tab's compose box: a new thread with the person's words as its root, sent to the role (an `@role ` prefix picks it,
+    else the lead) the way the follow-up goes: the role answers with `hivemux team reply --to <id>`; {"id", "queued"}
+    채팅 탭의 입력창: 내 말이 뿌리인 새 대화를 만들어 역할에게 보낸다 (`@역할 ` 로 고르고, 없으면 리드)"""
+    text = _CTRL.sub("", str(text or "")).strip()[:PHONE_MAX].strip()
+    session, folder = project(session)
+    team = load(team_dir(folder))
+    m = re.match(r"@([\w-]+)\s+", text + " ")
+    who = next((r for r in team["role"] if m and r["id"] == m.group(1)), None)
+    if who:
+        text = text[m.end() - 1:].strip()
+    else:
+        who = next((r for r in team["role"] if r.get("lead")), None)
+    if not text:
+        die(tr("보낼 글을 적으십시오", "Write a message"))
+    if not who:
+        die(tr("이 프로젝트에는 리드 역할이 없습니다", "This project has no lead role"))
+    now = int(time.time())
+    os.makedirs(team_dir(folder), exist_ok=True)
+    with locked(replies_path(folder)):
+        d = _replies(folder)
+        rid = f"r{now}{len(d['items']) % 100:02d}"
+        while any(x.get("id") == rid for x in d["items"]):
+            rid += "x"
+        d["items"].append({"id": rid, "role": who["id"], "at": now, "seen_at": now, "state": "open", "thread": [{"who": "user", "text": reply_text(text), "at": now}]})
+        _replies_put(folder, d)
+    mid, got = send_msg(session, who["id"], ai(f"[reply {rid}] 사용자가 채팅 탭에 새로 썼습니다: ", f"[reply {rid}] The user wrote this in the Chat tab: ") + " ".join(text.split()), "user", "action")
+    return {"id": rid, "mid": f"m{mid}", "queued": not got}
 
 
 def reply_reopen(session, rid):
@@ -5011,7 +5053,7 @@ def reply_done(session, rid):
         if not it:
             die(tr("그 답을 찾을 수 없습니다 (이미 확인했습니다)", "That answer was not found (already marked read)"))
         it["state"] = "done"
-        it["done_at"] = int(time.time())
+        it["done_at"] = it["seen_at"] = int(time.time())
         _replies_put(folder, d)
 
 
@@ -5034,6 +5076,7 @@ def reply_ask(session, rid, text):
             die(tr(f"{label(who) if who else '?'}: 돌고 있지 않거나 입력창에 쓰던 글이 있어 보내지 못했습니다",
                    f"{label(who) if who else '?'}: not running or has text in its prompt; not sent"))
         it["thread"].append({"who": "user", "text": text, "at": int(time.time())})
+        it["seen_at"] = int(time.time())
         _replies_put(folder, d)
     log_prompt(folder, who["id"] if who else "", "ask", text)
     type_in(pane, ai(f"[reply {rid}] 사용자가 채팅 탭에서 이어서 물었습니다: ", f"[reply {rid}] The user asks more from the Chat tab: ") + " ".join(text.split()))

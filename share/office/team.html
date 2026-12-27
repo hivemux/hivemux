@@ -782,7 +782,7 @@ try { last = (!q0.get('project') && JSON.parse(hmLocal.get('hivemux-team-last') 
 const picked = hmProject.get();   // the project picked on any office page / 어느 본부 페이지에서든 고른 프로젝트
 const S = { project: q0.get('project') || picked.name || last.project || '', ssh: q0.get('project') ? q0.get('ssh') || '' : picked.name ? picked.ssh : last.ssh || '', date: q0.get('date') || '',
   tab: location.pathname === '/report' ? 'report' : TABS.includes(oldTab(location.hash.slice(1))) ? oldTab(location.hash.slice(1)) : TABS.includes(oldTab(last.tab)) ? oldTab(last.tab) : 'status',
-  ascope: 'one', apast: false, asel: '', aview: '', aearly: new Set(), afull: new Set(), adraft: {}, aq: '', amore: 20, akey: null,
+  ascope: 'one', apast: false, asel: '', aview: '', aearly: new Set(), afull: new Set(), adraft: {}, cdraft: '', anew: null, ascroll: false, aq: '', amore: 20, akey: null,
   sel: '', dtab: 'basic', ptab: 'mine', edited: {}, wiz: null, sig: '', adding: false, goal: '', zoom: 1, table: false };
 // the list seen last fills the picker at once, so it is not empty until the page's data arrives / 마지막에 본 목록이 고르개를 바로 채운다: 자료가 올 때까지 비어 있지 않게
 try {
@@ -2052,7 +2052,55 @@ async function ansFetch(force) {
   ANS.busy = false;
   if (S.tab === 'answers' && team()) ansLive(team());
 }
-const ansOpen = t => S.ascope === 'all' ? (ANS.all || ansHere(t)) : ansHere(t);
+// the chat reads downwards: threads by the time of their first message; unread = the role spoke last and after the thread was last seen
+// 채팅은 아래로 읽는다: 대화는 첫 말의 시각순. 안 읽음 = 역할이 마지막으로 말했고 마지막으로 본 뒤에 온 것
+const ansRoot = a => ansFirst(a).at || a.at;
+const ansUnread = a => !ansWaiting(a) && (a.seen_at || 0) < (ansLastRole(a).at || 0);
+const ansOpen = t => (S.ascope === 'all' ? (ANS.all || ansHere(t)) : ansHere(t)).slice().sort((a, b) => ansRoot(a) - ansRoot(b) || a.at - b.at);
+function ansDayLabel(at) {
+  const d = new Date(at * 1000), y = new Date(Date.now() - 864e5);
+  if (new Date().toDateString() === d.toDateString()) return tr('오늘', 'Today');
+  if (y.toDateString() === d.toDateString()) return tr('어제', 'Yesterday');
+  return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// opening a thread marks what the role said as seen (the server keeps it; a later answer is unread again)
+// 대화를 열면 역할이 한 말은 본 것이 된다 (서버가 기억하고, 나중에 온 답은 다시 안 읽음)
+function ansSeen(a) {
+  if (!a || !ansUnread(a)) return;
+  a.seen_at = Math.floor(Date.now() / 1000);
+  post('/team/reply/seen', { ...ansWho(a), id: a.id }).catch(() => {});
+}
+// the list: day lines, one line where the unread start, one row for each thread (its replies live in the thread)
+// 목록: 날짜 줄, 안 읽은 것이 시작되는 줄, 대화마다 한 줄 (답글은 대화 안에)
+function ansFeed(its) {
+  let day = '', mark = false, n = its.filter(ansUnread).length, out = '';
+  its.forEach(a => {
+    const dl = ansDayLabel(ansRoot(a));
+    if (dl !== day) { day = dl; out += `<div class="aday">${esc(dl)}</div>`; }
+    if (!mark && ansUnread(a)) { mark = true; out += `<div class="aunr" id="a-unr">${tr(`안 읽은 것 ${n} · 여기서부터`, `${n} unread · from here`)}</div>`; }
+    out += ansRow(a);
+  });
+  return out;
+}
+// the compose box: a new thread to a role (an @role start picks it, else the lead), sent like the follow-up
+// 입력창: 역할에게 새 대화 (@역할 로 시작하면 그 역할, 없으면 리드)
+function ansCompose() {
+  const rs = (team() || {}).roles || [], lead = rs.find(r => r.lead) || rs[0], sending = S.anew && S.anew.st === 'sending';
+  return `<div class="acmp"><div class="arole" role="group" aria-label="${tr('보낼 역할', 'Send to')}">${rs.map(r => `<button type="button" class="chip${lead && r.id === lead.id ? ' lead' : ''}" data-act="arole" data-r="${esc(r.id)}">@${esc(r.id)}</button>`).join('')}</div>
+    <div class="row"><label for="a-new" class="sr">${tr('새 채팅 쓰기', 'Write a new chat')}</label><textarea id="a-new" class="ta" rows="2" placeholder="${tr(`@${esc(lead ? lead.id : 'lead')} 새 글 쓰기 (⌘Enter로 보내기)`, `@${esc(lead ? lead.id : 'lead')} New message (⌘Enter to send)`)}">${esc(S.cdraft || '')}</textarea>
+      <button type="button" class="btn primary" data-act="anew"${sending ? ' disabled' : ''}>${tr('보내기', 'Send')} <kbd>⌘↵</kbd></button></div></div>`;
+}
+async function ansNew() {
+  const text = (S.cdraft || '').trim();
+  if (!text) return toast(tr('보낼 글을 적으십시오', 'Write a message.'));
+  if (S.anew && S.anew.st === 'sending') return;
+  S.anew = { st: 'sending' }; S.akey = null; ansLive(team());
+  let r; try { r = await post('/team/reply/new', { ...P(), text }); } catch (e) { r = { ok: false }; }
+  S.anew = null;
+  if (r.ok) { S.cdraft = ''; S.asel = ''; S.ascroll = 'end'; ANS.allAt = 0; toast(r.queued ? tr('보냈습니다. 역할이 쉬는 중이라 깨어나면 전달됩니다', 'Sent. It is delivered when the role wakes.') : tr('보냈습니다', 'Sent.')); }
+  else toast(r.say || tr('보내지 못했습니다. 쓴 글은 그대로 있습니다', 'Could not send. What you wrote is still there.'));
+  S.akey = null; ansLive(team()); load();
+}
 const ansEmpty = () => { const t = team(); return !!t && !S.apast && !ansOpen(t).length; };
 function renderAnswers(m) {
   m.className = 'cols';
@@ -2061,11 +2109,12 @@ function renderAnswers(m) {
       <div class="adir"><span class="way"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/></svg>${tr('나 → 역할 → 나', 'You → role → you')}</span><span>${tr('역할이 나에게 묻는 질문은 내 차례에 있습니다.', 'Questions that roles ask you are in My turn.')}</span><a href="#turn">${tr('내 차례로', 'Go to My turn')}</a></div>
       <div class="arow" id="a-row"></div></div>
     <div id="a-body"></div></div>`;
-  S.akey = null;
-  m.oninput = e => { const ta = e.target.closest('textarea[data-a]'); if (ta) S.adraft[ta.dataset.a] = ta.value; const q = e.target.closest('#a-find'); if (q) { S.aq = q.value; S.amore = 20; S.akey = null; ansLive(team()); } };
+  S.akey = null; S.ascroll = true;
+  m.oninput = e => { const ta = e.target.closest('textarea[data-a]'); if (ta) S.adraft[ta.dataset.a] = ta.value; if (e.target.id === 'a-new') S.cdraft = e.target.value; const q = e.target.closest('#a-find'); if (q) { S.aq = q.value; S.amore = 20; S.akey = null; ansLive(team()); } };
   m.onkeydown = e => {
     const ta = e.target.closest('textarea[data-a]');
     if (ta && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) ansAsk(ta.dataset.a); return; }
+    if (e.target.id === 'a-new' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) ansNew(); return; }
     if (/^(TEXTAREA|INPUT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey || S.apast) return;
     const k = e.key.toLowerCase();
     if (k === 'j' || k === 'k') { e.preventDefault(); ansStep(k === 'j' ? 1 : -1); }
@@ -2078,7 +2127,7 @@ function renderAnswers(m) {
 function ansStep(d) {
   const its = ansOpen(team() || {}); if (!its.length) return;
   const i = Math.max(0, its.findIndex(a => ansKey(a) === S.asel)), n = its[Math.min(its.length - 1, Math.max(0, i + d))];
-  S.asel = ansKey(n); ansLive(team());
+  S.asel = ansKey(n); ansSeen(n); ansLive(team());
 }
 // the list's own button: one tap marks every open answer done (the same path as one; no confirm)
 function ansAllBtn(narrow) {
@@ -2093,27 +2142,41 @@ function ansLive(t) {
     + (narrow ? '' : `<div class="segb" role="group" aria-label="${tr('프로젝트 범위', 'Project scope')}">${seg('aone', S.ascope !== 'all', tr(`이 프로젝트 ${here}`, `This project ${here}`))}${seg('aall', S.ascope === 'all', tr(`모든 프로젝트 ${alln}`, `All projects ${alln}`))}</div>`));
   document.documentElement.classList.toggle('ans-thread', narrow && !S.apast && !!S.asel && S.aview === 'thread' && its.some(a => ansKey(a) === S.asel));
   if (S.apast) return ansPastLive();
-  if (!its.some(a => ansKey(a) === S.asel)) S.asel = its[0] ? ansKey(its[0]) : '';
+  if (!its.some(a => ansKey(a) === S.asel)) { const f = its.find(ansUnread) || its[its.length - 1]; S.asel = f ? ansKey(f) : ''; }
   const sel = its.find(a => ansKey(a) === S.asel);
   const key = [S.ascope, narrow, S.aview, its.map(a => ansKey(a) + ':' + a.thread.length + ':' + a.at).join(','), S.asel, [...S.aearly].join(','), [...S.afull].join(','), Object.entries(S.sends).filter(([k, v]) => v.kind).map(([k, v]) => k + v.st).join(','), Math.floor(Date.now() / 60000)].join('#');
   if (S.akey === key) return;
   S.akey = key;
-  const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]');
-  if (!its.length) return put('#a-body', ansEmptyHtml(t));
+  const draft = document.activeElement && document.activeElement.closest && document.activeElement.closest('textarea[data-a]'), cfocus = document.activeElement && document.activeElement.id === 'a-new';
+  if (!its.length) return put('#a-body', ansEmptyHtml(t) + `<section class="card acmpbox">${ansCompose()}</section>`);
   if (narrow && S.aview === 'thread' && sel) { put('#a-body', ansNarrowThread(sel, its)); const th = $('.a-thr'); if (th) th.scrollTop = th.scrollHeight; return; }
-  if (narrow) return put('#a-body', `<section class="card alist" aria-label="${tr('열린 채팅 목록', 'Open chats')}"><div class="alhead">${ansAllBtn(true)}</div><div class="al">${its.map(ansRow).join('')}</div></section>`);
-  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 채팅 목록', 'Open chats')}"><div class="lbl alhead"><span>${tr('최신순', 'Newest first')}</span>${ansAllBtn(false)}</div><div class="al">${its.map(ansRow).join('')}</div>
+  { const al0 = $('.answ .al'); S.aoff = al0 ? al0.scrollTop : 0; }   // a redraw keeps the list where it was / 다시 그려도 목록은 있던 자리
+  const un = its.filter(ansUnread).length, head = tr(`안 읽은 것 ${un}`, `${un} unread`);
+  if (narrow) { put('#a-body', `<section class="card alist" aria-label="${tr('열린 채팅 목록', 'Open chats')}"><div class="alhead"><span class="who">${head}</span>${ansAllBtn(true)}</div><div class="al">${ansFeed(its)}</div>${ansCompose()}</section>`); ansScroll(); return ansRefocus(cfocus); }
+  put('#a-body', `<div class="agrid sdgrid"><section class="card alist" aria-label="${tr('열린 채팅 목록', 'Open chats')}"><div class="alhead"><span class="who">${head}</span>${ansAllBtn(false)}</div><div class="al">${ansFeed(its)}</div>${ansCompose()}
       <div class="akeys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인 완료', 'Mark done')}</span><span><kbd>R</kbd> ${tr('더 물어보기', 'Ask more')}</span></div></section>
     <section class="card athread sdetail" id="a-thread" aria-label="${tr('대화', 'Conversation')}">${sel ? ansThread(sel, its) : ''}</section></div>`);
   if (draft) { const x = $(`textarea[data-a="${CSS.escape(draft.dataset.a)}"]`); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
+  ansScroll(); ansRefocus(cfocus);
+}
+function ansRefocus(on) { const x = on && $('#a-new'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }
+// entering the tab: the list shows the first unread at its top; with none read, the newest at the bottom
+// 탭에 들어오면 목록은 첫 안 읽은 것이 위에 오게. 안 읽은 게 없으면 가장 새것이 아래에
+function ansScroll() {
+  if (!S.ascroll) { const a0 = $('.answ .al'); if (a0 && S.aoff && !NARROW.matches) a0.scrollTop = S.aoff; return; }
+  const al = $('.answ .al'), u = $('#a-unr'), end = S.ascroll === 'end'; S.ascroll = false;
+  if (!al) return;
+  if (!NARROW.matches) al.scrollTop = u && !end ? al.scrollTop + u.getBoundingClientRect().top - al.getBoundingClientRect().top - 8 : al.scrollHeight;
+  else if (u && !end) u.scrollIntoView({ block: 'start' });
+  else al.lastElementChild && al.lastElementChild.scrollIntoView({ block: 'end' });
 }
 function ansRow(a) {
   const on = ansKey(a) === S.asel, wait = ansWaiting(a);
   return `<button type="button" class="ai${on ? ' on' : ''}" aria-pressed="${on}" data-act="asel" data-k="${esc(ansKey(a))}">
-    <span class="ai-h">${wait ? '' : `<span class="dot run" aria-label="${tr('안 읽음', 'Unread')}"></span>`}<span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span><span class="tm">${ansAgo(a.at)}</span></span>
+    <span class="ai-h">${ansUnread(a) ? `<span class="dot run" aria-label="${tr('안 읽음', 'Unread')}"></span>` : ''}<span class="rb">${esc(ansIni(a.name))}</span><b>${esc(a.name)}</b><span class="pj">· ${esc(a.project)}</span><span class="tm">${ansAgo(a.at)}</span></span>
     <span class="ai-q"><span class="qm">${tr('나', 'You')}</span>${esc(ansPlain(ansFirst(a).text))}</span>
     <span class="ai-a">${esc(ansLead(ansLastRole(a).text))}</span>
-    <span class="ai-m">${ansSend(ansKey(a)) ? `<span class="sst s-${esc(ansSend(ansKey(a)).st)}">${esc(sendLine(null, null, ansSend(ansKey(a))))}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}<span>${tr(`말 ${a.thread.length}개`, `${a.thread.length} messages`)}</span></span></button>`;
+    <span class="ai-m">${ansSend(ansKey(a)) ? `<span class="sst s-${esc(ansSend(ansKey(a)).st)}">${esc(sendLine(null, null, ansSend(ansKey(a))))}</span>` : ''}${wait ? `<span class="chip sm idle">${tr('더 물어봄 · 답 기다림', 'Asked more · waiting')}</span>` : ''}${a.thread.length > 2 ? `<span class="rc">${tr(`답글 ${a.thread.length - 2} · 마지막 ${hm(a.thread[a.thread.length - 1].at)}`, `${a.thread.length - 2} replies · last ${hm(a.thread[a.thread.length - 1].at)}`)}</span>` : ''}</span></button>`;
 }
 // one message: the role's as markdown (a long one cut, with "show all"), the person's in a bubble / 말 하나: 역할은 마크다운 (길면 잘림), 나는 말풍선
 function ansMsg(a, m, last, small) {
@@ -2805,7 +2868,7 @@ document.addEventListener('keydown', e => { const d = $('#ndrawer'); if (d && !d
 document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.rtbl tbody tr[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ACT[r.dataset.act](r, e); } });
 document.addEventListener('mousedown', e => { const d = $('#ndrawer'); if (d && !d.hidden && !d.contains(e.target) && !e.target.closest('.broles .card.clk')) d.hidden = true; });
 const ACT = {
-  asel: b => { S.asel = b.dataset.k; S.aview = 'thread'; S.akey = null; ansLive(team()); if (!NARROW.matches) sdReveal($('#a-thread')); else window.scrollTo(0, 0); },
+  asel: b => { S.asel = b.dataset.k; S.aview = 'thread'; S.akey = null; ansSeen(ansFind(S.asel)); ansLive(team()); if (!NARROW.matches) sdReveal($('#a-thread')); else window.scrollTo(0, 0); },
   aback: () => { S.aview = ''; S.akey = null; ansLive(team()); window.scrollTo(0, 0); },
   aopen: () => { S.apast = false; S.akey = null; ansLive(team()); },
   apast: () => { S.apast = true; S.aview = ''; S.akey = null; ANS.pastKey = ''; ansLive(team()); },
@@ -2814,6 +2877,8 @@ const ACT = {
   aearly: b => { S.aearly.add(b.dataset.k); S.akey = null; ansLive(team()); },
   afull: b => { S.afull.add(b.dataset.k); S.akey = null; ansLive(team()); },
   aask: b => ansAsk(b.dataset.k),
+  anew: () => ansNew(),
+  arole: b => { const x = $('#a-new'), v = (S.cdraft || '').replace(/^@[\w-]+\s*/, ''); S.cdraft = '@' + b.dataset.r + ' ' + v; if (x) { x.value = S.cdraft; x.focus(); x.setSelectionRange(x.value.length, x.value.length); } },
   aundo: b => ansUndo(b.dataset.k),
   adone: b => { const a = ansFind(b.dataset.k); if (a) { b.disabled = true; ansDone([a]); } },
   adoneall: () => { const its = ansOpen(team() || {}); if (its.length) ansDone(its); },

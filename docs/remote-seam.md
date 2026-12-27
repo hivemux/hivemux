@@ -82,7 +82,7 @@ In the page, `dev` and `via` (and every field of `remote.log`) are rendered as t
 
 ## 4. Verbs
 
-Stage 2 allow-list (connector side; written here so both sides agree): `question/answer`, `question/done`, `reply/ask`, `reply/done`, `reply/reopen`, `watch/stop`, `deploy/close`, `notify`, `lead/message`.
+Stage 2 allow-list (connector side; written here so both sides agree): `question/answer`, `question/done`, `reply/ask`, `reply/done`, `reply/seen`, `reply/new`, `reply/reopen`, `watch/stop`, `deploy/close`, `notify`, `lead/message`.
 Never in the first version: `disband`, `role/delete`, `role/add`, `role`, `mode`, `goal`, `trust`, `diet`, `assist*`, `use`, `rename`, `order`, `up`, `down`, `pages`, `orphans/close`, `summary`, `save`, `file/open`, `question/wake`, `question/refresh`.
 
 `lead/message` is built by core: `post lead/message '{"project":"p","text":"..."}'`, text 1..2000 characters. Control characters are stripped (newline kept) and the text cut at 2000 before it is sent or typed; ESC, `\r` and tmux key names arrive literally.

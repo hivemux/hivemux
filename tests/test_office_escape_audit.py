@@ -185,6 +185,11 @@ class EscapeAudit(unittest.TestCase):
         'aiText(m.text)',
         'ansAllBtn(false)',
         'ansAllBtn(true)',
+        'ansCompose()',                              # Chat compose box: role ids go through esc(), the draft through esc()
+        'ansFeed(its)',                              # day lines (esc), the unread line (numbers), rows (ansRow)
+        "rs.map(r => `T`).join('')",                 # @role chips: esc(r.id)
+        "ansUnread(a) ? `T` : ''",                   # the unread dot, no data
+        "a.thread.length > 2 ? `T` : ''",                   # reply count and a time: numbers
         'ansAgo(a.at)',
         'ansDay(a.done_at)',
         "ansSend(ansKey(a)) ? `T` : ''",

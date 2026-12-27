@@ -1939,6 +1939,11 @@ def _team_post(action, req):
         ok, msg = team_call(teams.deploy_close, project, str(req.get("lane") or ""), str(req.get("id") or ""))
     elif action == "reply/done":
         ok, msg = team_call(teams.reply_done, project, str(req.get("id") or ""))
+    elif action == "reply/seen":
+        ok, msg = team_call(teams.reply_seen, project, str(req.get("id") or ""))
+    elif action == "reply/new":
+        ok, msg = team_call(teams.reply_new, project, req.get("text"))
+        return {"ok": True, **msg} if ok else {"ok": False, "say": msg}
     elif action == "reply/reopen":
         ok, msg = team_call(teams.reply_reopen, project, str(req.get("id") or ""))
     elif action == "reply/ask":
