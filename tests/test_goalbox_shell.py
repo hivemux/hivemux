@@ -36,6 +36,10 @@ class GoalBox(unittest.TestCase):
             self.assertTrue(btn, form + " needs a send button: a click must send")
             self.assertRegex(HTML, r'<button[^>]*id="%s"[^>]*type="button"|<button[^>]*type="button"[^>]*id="%s"' % (btn, btn))
 
+    def test_request_box_is_tall_enough_for_the_wrapped_placeholder_on_a_phone(self):
+        m = re.search(r"@media \(max-width: 520px\) \{ \.goal textarea \{ min-height: (\d+)px", HTML)
+        self.assertTrue(m and int(m.group(1)) >= 60)
+
     def test_label_reads_new_request_for_the_lead(self):
         self.assertIn("A new request for the lead", HTML)
         self.assertNotIn("A goal for the lead'", HTML)
