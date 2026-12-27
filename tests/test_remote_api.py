@@ -168,12 +168,15 @@ class RemoteApi(unittest.TestCase):
         t = self.state["project"]["team"]
         t["replies"] = [{"thread": [{"text": f"saw {self.a}/note.md and /Users/x/other/plan.md, dir ~/work/proj"}]}]
         t["past"] = [{"body": f"folder {self.a} and /Users/x/work/proj."}]
-        t["roles"] = [{"notes": {"full": f"/Users/x/n.md in {self.a}/sub/", "text": "~/w/a.txt"}}]
+        t["roles"] = [{"notes": {"full": f"/Users/x/n.md in {self.a}/sub/ and `cat /Users/x/k.log` or /Users/x/qa/<task>-<hash>/r.md; PATH=/usr/bin:/bin", "text": "~/w/a.txt", "now": "~/w/b.txt", "next": "/Users/x/c.md"}}]
         out = json.dumps(self.call("state", "alpha"))
         for bad in ("/Users/", "~/", self.a):
             self.assertNotIn(bad, out)
         self.assertIn("saw note.md and [plan.md](pc-only:)", out)
         self.assertIn("folder . and [proj](pc-only:).", out)
+        self.assertIn("`cat k.log`", out)             # inside a code span: the name only, never a literal link
+        self.assertIn("[r.md](pc-only:)", out)        # a <placeholder> in the path does not cut it
+        self.assertIn("PATH=/usr/bin:/bin", out)
 
     def test_a_post_without_a_project_never_falls_back_to_the_caller(self):
         called = []

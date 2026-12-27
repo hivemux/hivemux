@@ -13,7 +13,7 @@ import hivemux_logs
 DROP = {"folder", "ssh", "nav", "marks"}
 REMOTE_VOLATILE = {"checked", "now", "ago", "age", "elapsed", "call", "call_id", "ts"}
 # Text the people on the team wrote: kept as written (core cannot know what a note means)
-FREE = {"body", "full", "text", "head", "title", "summary", "note", "say", "desc", "description", "message", "goal", "prompt",
+FREE = {"now", "next", "body", "full", "text", "head", "title", "summary", "note", "say", "desc", "description", "message", "goal", "prompt",
         "label", "reason", "why", "name", "question", "answer", "reply", "detail", "last", "status", "role", "id", "kind", "model"}
 # Text fields the phone gets: any path in them is project-relative or the name with the PC-only marker
 TEXT = FREE - {"id", "kind", "model", "status", "role", "name"}
@@ -55,9 +55,10 @@ def _rel(value, folder):
 
 
 PC_ONLY = "pc-only:"
-_NOT = r"[^\s,;()'\"`\]\[<>]"
-_BARE = re.compile(r"`?(?<![\w.:/\]])((?:~|/(?:Users|home|private|var|tmp|opt|Volumes|etc|usr))/" + _NOT + r"*(?<![.:!?])"
-                   r"|(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b)`?", re.I)
+_NOT = r"[^\s,;()'\"`\]\[]"
+_BARE = re.compile(r"(?<![\w.:/\]])((?:~|/(?:Users|home|private|Volumes))/" + _NOT + r"*(?<![.:!?])"
+                   r"|(?:~/|/)" + _NOT + r"+\.(?:html?|md|png|jpe?g|gif|webp|svg|pdf|txt|json|csv)\b)", re.I)
+_CODE = re.compile(r"(`[^`\n]*`)")
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
 
@@ -69,11 +70,14 @@ def _links(text, folder):
         # outside the project: the label stays with a marker the page words ("PC only"); the file is never served
         return "[%s](%s)" % (m.group(1), rel or PC_ONLY) if raw else m.group(0)
     text = _LINK.sub(one, text)
-    # a bare absolute path in the text (chips come from these too): project-relative, or the name with the marker
-    def bare(m):
+    # a bare absolute path in the text (chips come from these too): project-relative, or the name with the marker;
+    # inside a `code span` the marker link would show as literal text, so there the name alone stays
+    def bare(m, code=False):
         rel = _rel(m.group(1), folder)
-        return rel if rel else "[%s](%s)" % (os.path.basename(m.group(1).rstrip("/")) or "folder", PC_ONLY)
-    return _BARE.sub(bare, text)
+        name = os.path.basename(m.group(1).rstrip("/")) or "folder"
+        return rel if rel else (name if code else "[%s](%s)" % (name, PC_ONLY))
+    return "".join(_BARE.sub(lambda m: bare(m, True), p) if p.startswith("`") and len(p) > 1 else _BARE.sub(bare, p)
+                   for p in _CODE.split(text))
 
 
 def _walk(x, folder, key=""):
