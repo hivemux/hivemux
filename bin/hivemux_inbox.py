@@ -66,7 +66,7 @@ class Inbox:
         return os.path.join(self.dir(role), f"{mid}.{ext}")
 
     # ── send ──
-    def send(self, to, frm, body, kind="action", at=0):
+    def send(self, to, frm, body, kind="action", at=0, thread=""):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", to):
             raise ValueError("role: letters, digits, . _ -")
         if kind not in ("action", "fyi"):
@@ -74,7 +74,7 @@ class Inbox:
         mid = format(int(time.time() * 1000), "x")          # sorts by time / 시간순
         while os.path.exists(self.path(to, mid, "msg")):
             mid = format(int(mid, 16) + 1, "x")
-        _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n" + (f"not_before: {int(at)}\n" if at else "") + f"---\n{body.strip()}\n")
+        _write(self.path(to, mid, "msg"), f"from: {frm}\nkind: {kind}\nat: {int(time.time())}\n" + (f"thread: {thread}\n" if thread else "") + (f"not_before: {int(at)}\n" if at else "") + f"---\n{body.strip()}\n")
         return mid
 
     def _commits(self, body):
@@ -164,7 +164,7 @@ class Inbox:
             return None
         h = dict(l.split(": ", 1) for l in head.splitlines() if ": " in l)
         return {"id": mid, "from": h.get("from", "?"), "kind": h.get("kind", "action"), "at": int(h.get("at", 0) or 0),
-                "not_before": int(h.get("not_before", 0) or 0), "body": body.strip()}
+                "not_before": int(h.get("not_before", 0) or 0), "thread": h.get("thread", ""), "body": body.strip()}
 
     def ids(self, role):
         return sorted(n[:-4] for n in os.listdir(self.dir(role)) if n.endswith(".msg"))

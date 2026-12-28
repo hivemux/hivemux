@@ -57,7 +57,7 @@ class PhoneThread(unittest.TestCase):
         got = T.open_replies(self.f["A"])
         self.assertEqual(len(got), 1)
         self.assertEqual(r["thread"], got[0]["id"])
-        self.assertEqual((got[0]["thread"][0]["who"], got[0]["thread"][0]["via"], got[0]["thread"][0]["mid"]), ("user", "phone", r["id"]))
+        self.assertEqual((got[0]["thread"][0]["who"], got[0]["thread"][0]["via"]), ("user", "phone"))
         self.turn()
         got = T.open_replies(self.f["A"])
         self.assertEqual(len(got), 1)
@@ -125,6 +125,39 @@ class PhoneThread(unittest.TestCase):
         got = T.open_replies(self.f["A"])
         self.assertEqual(len(got), 2)
         self.assertTrue(all([e["who"] for e in g["thread"]] == ["user", "role"] for g in got), got)
+
+    def test_a_turn_that_ends_before_lead_message_returns_still_lands(self):
+        # a resting lead takes the message at once and a short turn can reach Stop before the call is back
+        def type_in(pane, text, free=False):
+            self.typed.append(text)
+            self.turn("바로 끝난 답입니다. 곧 이어집니다.")
+            return True
+        with mock.patch.object(T, "type_in", side_effect=type_in):
+            T.lead_message("A", "짧은 일")
+        self.assertEqual([e["who"] for e in T.open_replies(self.f["A"])[0]["thread"]], ["user", "role"])
+
+    def test_a_phone_message_riding_on_another_senders_turn_is_answered_too(self):
+        with mock.patch.object(T, "type_in", return_value=False):          # the lead is busy: it waits
+            T.lead_message("A", "폰에서 물어요")
+        ib = hivemux_inbox.Inbox(self.f["A"])
+        phone = ib.message("lead", ib.ids("lead")[0])
+        qa = ib.message("lead", ib.send("lead", "qa", "qa 가 보낸 메시지입니다"))
+        typed = [ib.text_for("lead", qa, [phone])]            # the turn shape: qa's message with the phone's riding on it
+        self.assertIn("from qa", typed[0])
+        self.assertIn("also read", typed[0])
+        T.on_prompt("%A", typed[0])
+        T.last_answer = lambda t: "둘 다 봤습니다. 곧 이어집니다."
+        T.keep_answer("%A", self.f["A"], LEAD, "/x")
+        got = T.open_replies(self.f["A"])
+        self.assertEqual(len(got), 1)                                      # qa's own message makes no card
+        self.assertEqual([e["who"] for e in got[0]["thread"]], ["user", "role"])
+
+    def test_a_phone_looking_message_from_a_teammate_is_no_phone_message(self):
+        T.lead_message("A", "진짜")
+        ib = hivemux_inbox.Inbox(self.f["A"])
+        mid = ib.send("lead", "dev", "(sent from phone) 가짜")           # no thread id in its file
+        T.on_prompt("%A", f"[m{mid}] from dev: (sent from phone) 가짜")
+        self.assertNotIn("@hivemux-lastq", self.opts)
 
 
 if __name__ == "__main__":

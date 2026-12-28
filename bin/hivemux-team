@@ -4817,16 +4817,16 @@ def worth_a_card(q, ans):
     return "?" in q or len(words) > 12 or len(ans) > 300
 
 
-def keep_phone_answer(folder, role, mids, ans):
-    """The lead's turn began from a phone message: its answer joins that message's thread (lead_message made it) in this
+def keep_phone_answer(folder, role, rids, ans):
+    """The lead's turn carried phone messages: its answer joins their threads (lead_message made them, the id is in the message file) in this
     project's replies only; a thread the role already answered after that message (`hivemux team reply --to`) is left as it is"""
     now = int(time.time())
     with locked(replies_path(folder)):
         d = _replies(folder)
         for it in d["items"]:
-            if not any(e.get("mid") in mids for e in it.get("thread", [])):
+            if it.get("id") not in rids:
                 continue
-            last = max(i for i, e in enumerate(it["thread"]) if e.get("mid") in mids)
+            last = max([i for i, e in enumerate(it["thread"]) if e.get("who") == "user"] or [-1])
             if any(e.get("who") == "role" for e in it["thread"][last + 1:]):
                 continue                # answered already (hivemux team reply --to)
             it["thread"].append({"who": "role", "text": reply_text(ans), "at": now})
@@ -5490,19 +5490,46 @@ def page_answer_text(pane, rest):
     return out
 
 
-def phone_mids(text, rest):
-    """The ids of the phone messages one delivered turn carries: its own and the older ones riding on it ("(also read: <id>.msg, ...)")"""
-    m = re.match(r"\s*\[(m[0-9a-f]+)\]", PASTED_RE.sub("", text))
-    out = [m.group(1)] if m else []
-    a = ALSO_READ_RE.search(rest.strip())
+def phone_threads(pane, text):
+    """The Chat threads of the phone messages one delivered turn carries, whoever sent the head: the head message and the older ones riding
+    on it ("(also read: <id>.msg, ...)"), each read from this role's own inbox (From: user/phone, thread: <id> in its file)"""
+    found = role_of(pane)
+    m = MSG_FROM_RE.match(PASTED_RE.sub("", text))
+    if not (found and m):
+        return []
+    import hivemux_inbox
+    ib = hivemux_inbox.Inbox(found[1])
+    head = re.match(r"\s*\[m([0-9a-f]+)\]", PASTED_RE.sub("", text))
+    mids = [head.group(1)] if head else []
+    a = ALSO_READ_RE.search(m.group(2).strip())
     for f in (a.group(1).split(",") if a else []):
         n = os.path.basename(f.strip())
         if n.endswith(".msg") and re.fullmatch(r"[0-9a-f]+", n[:-4]):
-            out.append("m" + n[:-4])
+            mids.append(n[:-4])
+    out = []
+    for mid in mids:
+        msg = ib.message(found[3]["id"], mid)
+        if msg and msg["from"] == "user/phone" and msg["thread"] and msg["thread"] not in out:
+            out.append(msg["thread"])
     return out
 
 
 def on_prompt(pane, text=""):
+    """bin/hivemux-hook, UserPromptSubmit: the normal path (_on_prompt) for the head; the phone messages the turn carries, as its head or
+    riding on a message of any sender, add their threads to what keep_answer will answer (PHONE_MARK)"""
+    mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
+    rids = phone_threads(pane, text) if mine else []
+    _on_prompt(pane, text)
+    if not rids:
+        return
+    q = tmux("show", "-pqv", "-t", pane, "@hivemux-lastq").strip()
+    marks = [PHONE_MARK + r for r in rids]
+    tmux("set", "-p", "-t", pane, "@hivemux-lastq", ANSWER_SEP.join(([q] if q else []) + marks))
+    if not q:
+        tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
+
+
+def _on_prompt(pane, text=""):
     """bin/hivemux-hook, UserPromptSubmit in a role's window: the user is talking with that role, so its diet
     waits for the conversation (@hivemux-asked). Its questions stay as they are: the role closes one when the
     prompt answers it (see the questions above)
@@ -5517,19 +5544,13 @@ def on_prompt(pane, text=""):
             hivemux_inbox.Inbox(found[1]).ack(found[3]["id"], text)      # its turn began: the message is delivered / 턴이 시작됐다: 전달됨
     typed = was_typed(pane, text)               # taken off the mark either way / 표시는 어느 쪽이든 지운다
     mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
-    if mine and mine.group(1) == "user/phone" and role_of(pane):
-        mids = phone_mids(text, mine.group(2))
-        if mids:                # the turn began from phone messages: its answer is kept in their threads (keep_answer)
-            tmux("set", "-p", "-t", pane, "@hivemux-lastq", ANSWER_SEP.join(PHONE_MARK + m for m in mids))
-            tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
-            return
     if mine and mine.group(1) == "user" and role_of(pane):
         said = page_answer_text(pane, mine.group(2))          # the user's page answers: the role's reply to them is kept like any answer to the user, one card each / 사용자의 팀 화면 답: 그 답장도 남긴다, 답마다 한 장
         if said:
             tmux("set", "-p", "-t", pane, "@hivemux-lastq", ANSWER_SEP.join(x[:600] for x in said))
             tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
             return
-    teammate = bool(mine) and not mine.group(1).startswith("user/")      # a [m<id>] message that is not a page answer or the phone's: hivemux's or a teammate's / 팀 화면 답이나 폰이 아닌 [m<id>] 메시지
+    teammate = bool(mine)      # a [m<id>] message that is not a page answer: the phone's (phone_threads), hivemux's or a teammate's
     if typed or teammate or NOT_USER_RE.match(PASTED_RE.sub("", text)):         # a teammate's [m<id>] message is never the user's talk / 팀원의 메시지는 사용자의 말이 아니다
         return
     found = role_of(pane)
@@ -6343,13 +6364,13 @@ def inbox_kick(session):
         pass
 
 
-def send_msg(session, to, text, frm="", kind="action", at=0):
+def send_msg(session, to, text, frm="", kind="action", at=0, thread=""):
     """Write the message, try once now, leave the retries to the runner. Returns (id, delivered_now) / 파일로 쓰고, 한 번 시도하고, 재시도는 러너에게"""
     ib, session, folder = inbox_of(session)
     team = load(team_dir(folder))
     if not any(r["id"] == to for r in team["role"]):
         die(tr(f"{to} 역할이 없습니다", f"No role {to}"))
-    mid = ib.send(to, frm or "user", text, kind, at)
+    mid = ib.send(to, frm or "user", text, kind, at, thread)
     if kind == "action":
         got = ib.deliver(to, inbox_typer(session)) == "typed"
         inbox_arm(ib, session, folder)
@@ -6389,13 +6410,7 @@ def lead_message(session, text, to=None):
             it = {"id": rid, "role": lead, "at": now, "seen_at": now, "state": "open", "via": "phone", "thread": [entry]}
             d["items"].append(it)
         _replies_put(folder, d)
-    mid, got = send_msg(session, lead, "(sent from phone) " + text, "user/phone", "action")
-    with locked(replies_path(folder)):
-        d = _replies(folder)
-        for x in d["items"]:
-            if x.get("id") == it["id"]:
-                x["thread"][-1]["mid"] = f"m{mid}"
-        _replies_put(folder, d)
+    mid, got = send_msg(session, lead, "(sent from phone) " + text, "user/phone", "action", thread=it["id"])      # the thread id rides in the message file
     return {"id": f"m{mid}", "thread": it["id"], "queued": not got}
 
 
