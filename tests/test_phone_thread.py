@@ -152,6 +152,18 @@ class PhoneThread(unittest.TestCase):
         self.assertEqual(len(got), 1)                                      # qa's own message makes no card
         self.assertEqual([e["who"] for e in got[0]["thread"]], ["user", "role"])
 
+    def test_a_turn_that_never_stopped_does_not_hand_its_phone_mark_to_the_next_turn(self):
+        T.lead_message("A", "폰 질문")
+        T.on_prompt("%A", self.typed[-1])                  # no Stop: Esc or an API error
+        self.assertIn("@hivemux-lastq", self.opts)
+        ib = hivemux_inbox.Inbox(self.f["A"])
+        mid = ib.send("lead", "dev", "tests are green")
+        T.on_prompt("%A", f"[m{mid}] from dev: tests are green")
+        self.assertNotIn("@hivemux-lastq", self.opts)
+        T.last_answer = lambda t: "고맙습니다, 확인했습니다. 곧 이어집니다."
+        T.keep_answer("%A", self.f["A"], LEAD, "/x")
+        self.assertEqual([e["who"] for e in T.open_replies(self.f["A"])[0]["thread"]], ["user"])
+
     def test_a_phone_looking_message_from_a_teammate_is_no_phone_message(self):
         T.lead_message("A", "진짜")
         ib = hivemux_inbox.Inbox(self.f["A"])

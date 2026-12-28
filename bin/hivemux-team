@@ -5519,6 +5519,8 @@ def on_prompt(pane, text=""):
     riding on a message of any sender, add their threads to what keep_answer will answer (PHONE_MARK)"""
     mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
     rids = phone_threads(pane, text) if mine else []
+    tmux("set", "-pu", "-t", pane, "@hivemux-lastq")        # a turn that never stopped must not hand its question to this turn's answer
+    tmux("set", "-pu", "-t", pane, "@hivemux-lastq-at")
     _on_prompt(pane, text)
     if not rids:
         return
