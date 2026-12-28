@@ -139,6 +139,11 @@ class ChatList(unittest.TestCase):
         self.assertIn("r.bottom > innerHeight", self.html)
         self.assertIn(".answ .athread:not(.sd-stacked) .cmp { position: sticky;", read("share", "office", "design.css"))
 
+    def test_picking_a_shorter_detail_keeps_the_scroll_place(self):
+        # a shorter page cut the scroll back and the list jumped (QA 12-28): the pick's scroll is kept
+        self.assertIn("pickY = scrollY", self.html)
+        self.assertIn("scrollTo(0, y0)", self.html)
+
     def test_the_frame_is_redrawn_when_the_page_sets_its_language(self):
         # the page sets <html lang> after the frame (밝게/어둡게, 더보기) is built
         js = read("share", "office", "shell.js")
