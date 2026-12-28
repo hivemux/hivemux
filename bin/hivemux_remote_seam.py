@@ -41,6 +41,8 @@ def refuse(say="No such project"):
 
 def _rel(value, folder):
     """An absolute path inside the project folder as a relative one; any other absolute path is removed"""
+    if isinstance(value, str) and value.startswith("file://"):
+        value = value[7:]
     if not (isinstance(value, str) and (value.startswith("/") or value == "~" or value.startswith("~/"))):
         return value
     value = os.path.expanduser(value)
@@ -70,12 +72,14 @@ def _bare_re(folder=""):
     return re.compile(r"(?<![\w.:/\]-])(" + "|".join(parts) + ")", re.I)
 
 
+_SCHEME = re.compile(r"(?<![\w/])(?:file://(?=/|~/)|(?:file|image):(?=/(?:Users|home|private|Volumes)/|~/))", re.I)     # file:///p, image:/p: the path alone goes on to the scrub
 _CODE = re.compile(r"(`[^`\n]*`)")
 _LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\n]*)\)")
 
 
 def _links(text, folder):
     """The target of a markdown link `[name](path)` in a question or answer body: an absolute path becomes project-relative, or outside the project the PC_ONLY marker (the label stays)"""
+    text = _SCHEME.sub("", text)
     def one(m):
         raw = m.group(2).strip()
         rel = _rel(raw, folder)

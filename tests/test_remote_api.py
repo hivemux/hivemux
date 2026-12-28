@@ -164,6 +164,19 @@ class RemoteApi(unittest.TestCase):
         self.assertEqual(body, "open note.md or `sub/b.html`, not [x.txt](pc-only:); [c](c.png) [o](pc-only:)")
         self.assertNotIn(self.a, body)
 
+    def test_file_and_image_scheme_paths_are_scrubbed_like_bare_ones(self):
+        # file:///p and image:/p came through unchanged (the scrub skips a path right after ":" or "/"); the other project's folder is outside this one
+        t = self.state["project"]["team"]
+        t["questions"][0]["body"] = (f"a file://{self.a}/note.md b file://{self.b}/x.txt c file:///Users/x/o/y.txt d image:/Users/x/o/secret.png "
+                                     f"e [l](file:///Users/x/o/z.md) f [m](file://{self.a}/note.md) g `file://{self.b}/k.txt` h http://e.com/Users/x")
+        t["watches"][0]["result"] = f"file://{self.b}/r.txt"
+        out = json.dumps(self.call("state", "alpha"))
+        for bad in ("file:", "image:/", "/Users/x/o", self.a, self.b):
+            self.assertNotIn(bad, out)
+        body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
+        self.assertIn("a note.md b [x.txt](pc-only:) c [y.txt](pc-only:) d [secret.png](pc-only:)", body)
+        self.assertIn("e [l](pc-only:) f [m](note.md) g `k.txt` h http://e.com/Users/x", body)
+
     def test_no_text_field_hands_the_phone_a_mac_path(self):
         t = self.state["project"]["team"]
         t["replies"] = [{"thread": [{"text": f"saw {self.a}/note.md and /Users/x/other/plan.md, dir ~/work/proj"}]}]
