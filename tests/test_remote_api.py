@@ -177,6 +177,19 @@ class RemoteApi(unittest.TestCase):
         self.assertIn("a note.md b [x.txt](pc-only:) c [y.txt](pc-only:) d [secret.png](pc-only:)", body)
         self.assertIn("e [l](pc-only:) f [m](note.md) g `k.txt` h http://e.com/Users/x", body)
 
+    def test_other_file_url_forms_are_scrubbed_too(self):
+        # file://localhost/p, image:///p, image://Users/p, x:file:///p, file:/tmp/p passed a Mac path (QA 12-28)
+        t = self.state["project"]["team"]
+        t["questions"][0]["body"] = ("a file://localhost/Users/x/o/y.txt b image:///Users/x/o/a.png c image://Users/x/o/b.png d x:file:///Users/x/o/z "
+                                     "e file:/tmp/q/x.txt f [i](file://localhost/Users/x/o/a.png) g [j](image:/Users/x/o/a.png)")
+        t["watches"][0]["result"] = "image:/Users/x/o/r.png"
+        out = json.dumps(self.call("state", "alpha"))
+        for bad in ("/Users", "/tmp", "localhost", "file:", "image:"):
+            self.assertNotIn(bad, out)
+        body = self.call("state", "alpha")["project"]["team"]["questions"][0]["body"]
+        self.assertIn("a [y.txt](pc-only:) b [a.png](pc-only:) c [b.png](pc-only:)", body)
+        self.assertIn("e [x.txt](pc-only:) f [i](pc-only:) g [j](pc-only:)", body)
+
     def test_no_text_field_hands_the_phone_a_mac_path(self):
         t = self.state["project"]["team"]
         t["replies"] = [{"thread": [{"text": f"saw {self.a}/note.md and /Users/x/other/plan.md, dir ~/work/proj"}]}]
