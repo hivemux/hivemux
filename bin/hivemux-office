@@ -1951,7 +1951,7 @@ def _team_post(action, req):
     elif action == "save":
         ok, msg = team_call(teams.save, str(req.get("id", "")), project)
     elif action == "lead/message":
-        ok, msg = team_call(teams.lead_message, project, req.get("text"))
+        ok, msg = team_call(teams.lead_message, project, req.get("text"), str(req.get("to") or "") or None)
         return {"ok": True, **msg} if ok else {"ok": False, "say": msg}
     else:
         return {"ok": False, "say": "?"}
