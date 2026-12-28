@@ -143,6 +143,9 @@ class ChatList(unittest.TestCase):
         # a shorter page cut the scroll back and the list jumped (QA 12-28): the pick's scroll is kept
         self.assertIn("pickY = scrollY", self.html)
         self.assertIn("scrollTo(0, y0)", self.html)
+        # the kept height goes on the app frame too, else an empty band showed under the sidebar (QA 12-28)
+        self.assertIn("querySelector('.hm-frame')", self.html)
+        self.assertNotIn("de.style.minHeight", self.html)
 
     def test_the_frame_is_redrawn_when_the_page_sets_its_language(self):
         # the page sets <html lang> after the frame (밝게/어둡게, 더보기) is built

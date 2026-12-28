@@ -1068,11 +1068,13 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
   // 목록 옆 상세가 아직 안 붙어 화면 아래로 걸치면 그것도 끌어올린다: 답 칸과 보내기가 보이게
   // a shorter detail cuts the scroll back and the list jumps: keep the scroll place of the pick
   let pickY = null;
-  addEventListener('scroll', () => { if (!scrollY) document.documentElement.style.minHeight = ''; }, { passive: true });
+  // the pinned page height goes on the app frame, so the sidebar and cards fill it: on html alone an empty band showed under the frame
+  const pinH = h => { for (const e of [document.documentElement, document.querySelector('.hm-frame')]) if (e) e.style.minHeight = h; };
+  addEventListener('scroll', () => { if (!scrollY) pinH(''); }, { passive: true });
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { pickY = scrollY; }, true);
   window.sdReveal = box => { if (!box) return; stick(); requestAnimationFrame(() => { const y0 = pickY; pickY = null;
-    if (y0 && scrollY < y0) { const de = document.documentElement; de.style.minHeight = (y0 + innerHeight) + 'px'; scrollTo(0, y0); }
-    else if (!scrollY) document.documentElement.style.minHeight = ''; const r = box.getBoundingClientRect(); if (box.classList.contains('sd-stacked') || r.bottom > innerHeight || r.top < parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick') || 0)) box.scrollIntoView({ block: 'start' }); }); };
+    if (y0 && scrollY < y0) { pinH((y0 + innerHeight) + 'px'); scrollTo(0, y0); }
+    else if (!scrollY) pinH(''); const r = box.getBoundingClientRect(); if (box.classList.contains('sd-stacked') || r.bottom > innerHeight || r.top < parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick') || 0)) box.scrollIntoView({ block: 'start' }); }); };
   stick();
 }
 // What it gives up stays below it as margin, so the page is as long as before: else a page that scrolls only a
