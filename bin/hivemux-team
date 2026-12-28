@@ -4819,8 +4819,7 @@ def worth_a_card(q, ans):
 
 def keep_phone_answer(folder, role, mids, ans):
     """The lead's turn began from a phone message: its answer joins that message's thread (lead_message made it) in this
-    project's replies only; a thread the role already answered after that message (`hivemux team reply --to`) is left as it is
-    폰 메시지로 시작한 턴의 답은 그 메시지의 대화에 붙는다 (이 프로젝트의 것만). 역할이 이미 답한 대화는 그대로"""
+    project's replies only; a thread the role already answered after that message (`hivemux team reply --to`) is left as it is"""
     now = int(time.time())
     with locked(replies_path(folder)):
         d = _replies(folder)
@@ -4829,7 +4828,7 @@ def keep_phone_answer(folder, role, mids, ans):
                 continue
             last = max(i for i, e in enumerate(it["thread"]) if e.get("mid") in mids)
             if any(e.get("who") == "role" for e in it["thread"][last + 1:]):
-                continue                # answered already (hivemux team reply --to) / 이미 답했다
+                continue                # answered already (hivemux team reply --to)
             it["thread"].append({"who": "role", "text": reply_text(ans), "at": now})
             it["state"], it["at"] = "open", now
             it.pop("done_at", None)
@@ -5455,7 +5454,7 @@ MSG_FROM_RE = re.compile(r"\s*\[m[0-9a-f]+\] from ([^\s:]+): (.*)", re.S)
 
 
 ALSO_READ_RE = re.compile(r"\s*\(also read: ([^)]*)\)\s*$")
-PHONE_MARK = "\u241ephone:"      # @hivemux-lastq entry: a phone message's id, its thread gets the answer / 폰 메시지 id: 그 대화가 답을 받는다
+PHONE_MARK = "\u241ephone:"      # @hivemux-lastq entry: a phone message's id, its thread gets the answer
 ANSWER_SEP = "\u241f"          # between the user's answers kept from one turn (@hivemux-lastq) / 한 턴에서 남길 답들 사이
 
 
@@ -5492,8 +5491,7 @@ def page_answer_text(pane, rest):
 
 
 def phone_mids(text, rest):
-    """The ids of the phone messages one delivered turn carries: its own and the older ones riding on it ("(also read: <id>.msg, ...)")
-    한 턴에 실려 온 폰 메시지들의 id: 턴의 메시지와 함께 실려 온 이전 것들"""
+    """The ids of the phone messages one delivered turn carries: its own and the older ones riding on it ("(also read: <id>.msg, ...)")"""
     m = re.match(r"\s*\[(m[0-9a-f]+)\]", PASTED_RE.sub("", text))
     out = [m.group(1)] if m else []
     a = ALSO_READ_RE.search(rest.strip())
@@ -5521,7 +5519,7 @@ def on_prompt(pane, text=""):
     mine = MSG_FROM_RE.match(PASTED_RE.sub("", text))
     if mine and mine.group(1) == "user/phone" and role_of(pane):
         mids = phone_mids(text, mine.group(2))
-        if mids:                # the turn began from phone messages: its answer is kept in their threads (keep_answer) / 폰 메시지로 시작한 턴
+        if mids:                # the turn began from phone messages: its answer is kept in their threads (keep_answer)
             tmux("set", "-p", "-t", pane, "@hivemux-lastq", ANSWER_SEP.join(PHONE_MARK + m for m in mids))
             tmux("set", "-p", "-t", pane, "@hivemux-lastq-at", str(int(time.time())))
             return
