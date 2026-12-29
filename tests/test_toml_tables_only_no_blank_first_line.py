@@ -1,4 +1,5 @@
 """A team.toml rewrite holding only tables must not start with a blank line."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import importlib.machinery, importlib.util, os, sys, unittest
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")

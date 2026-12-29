@@ -1,4 +1,5 @@
 """The live office reads only its own ports from its port file: a preview's 47500 written there must not be used."""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import tests  # tmux guard also when run alone
 import os, subprocess, sys, tempfile, unittest
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "hivemux-office")
 CODE = ("import importlib.machinery as m, importlib.util as u, os, sys; sys.path.insert(0, os.path.dirname(sys.argv[1])); "
