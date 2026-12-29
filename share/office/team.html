@@ -1694,7 +1694,8 @@ const sendOf = q => S.sends[qKey(q)];
 const sendLocked = s => !!s && s.st !== 'failed';
 const qCompose = q => {
   const k = qKey(q), pick = S.picks[k], c = (S.drafts[k] || '').trim();
-  return pick ? tr(`선택 ${pick}`, `Choice ${pick}`) + (c ? ` — ${c}` : '') : c;
+  const o = pick && qParse(q.body).opts.find(x => x.k === pick), name = o ? o.text.split(' — ')[0].trim().slice(0, 60) : '';   // the option's own text rides with its letter
+  return pick ? tr(`선택 ${pick}`, `Choice ${pick}`) + (name ? ` · ${name}` : '') + (c ? ` — ${c}` : '') : c;
 };
 S.picks = {};
 const FILE_ICON = { html: '🖼', htm: '🖼', png: '🖼', jpg: '🖼', jpeg: '🖼', gif: '🖼', webp: '🖼', svg: '🖼', pdf: '📕', md: '📝' };

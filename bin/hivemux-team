@@ -5101,6 +5101,29 @@ def reply_ask(session, rid, text):
     print(tr(f"{label(who)}에게 보냈습니다", f"Sent to {label(who)}"))
 
 
+# an option that starts with its own letter label ("B 지키는", "안 C", "A.") clashes with the auto letter: the answer "Choice E" is then read as that label
+OPT_PUNCT_RE = re.compile(r"^\(?[A-Za-z]\s*[.):：]|^[A-Za-z]안(?![가-힣])")
+OPT_WORD_RE = re.compile(r"^(?:(?:안|옵션|선택)\s*|(?:option|choice|plan)\s+)([A-Za-z])\b", re.I)    # a Latin word needs a space, else "Options" reads as "Option s"
+OPT_ARTICLE_RE = re.compile(r"\s+(?:[a-z]|\d)")
+
+
+def option_label_clash(text):
+    """The option text when it opens with a lone letter label ("B Keep it", "B.", "A안", "Option B"), else ''.
+    An article ("A new plan", "a 1-line fix", "I think") is fine."""
+    t = " ".join(str(text).split())
+    if OPT_PUNCT_RE.match(t):
+        return t
+    m = re.match(r"^([A-Za-z])(?=\s|$)", t)
+    if m:
+        art = m.group(1) in "AaIi" and OPT_ARTICLE_RE.match(t[1:])
+        return "" if art else t
+    m = OPT_WORD_RE.match(t)
+    if m:
+        art = m.group(1) in "AaIi" and re.match(r"\s+[a-z]", t[m.end():])
+        return "" if art else t
+    return ""
+
+
 def ask_body(question, opts, rec, links):
     """The lines under a question's heading, the one shape the Board tab reads / 질문 제목 밑의 줄, 상황판이 읽는 한 가지 모양"""
     body = ["", question, ""]
@@ -5301,6 +5324,10 @@ def ask_cmd(session, args):
         die(tr("질문이 비었습니다", "The question is empty"))
     if opts and not 2 <= len(opts) <= 6:
         die(tr("선택지는 2~6개입니다 (고를 것이 없으면 --option 없이 질문만)", "Give 2 to 6 choices (none for an open question)"))
+    for o in opts:
+        if option_label_clash(o):
+            die(tr(f"선택지 글이 글자 이름으로 시작합니다: '{o[:30]}'. 글자(A, B …)는 hivemux 가 붙입니다. 글자 없이 이름으로 시작하십시오",
+                   f"An option starts with its own letter label: '{o[:30]}'. hivemux adds the A, B ... letters; start with the name"))
     if rec and (not opts or not "A" <= rec < chr(ord("A") + len(opts))):
         die(tr("--recommend 는 선택지 글자 (A, B …) 입니다", "--recommend is a choice's letter (A, B ...)"))
     if "--update" in mark:
