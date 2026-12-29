@@ -9,7 +9,7 @@ import subprocess
 import hivemux_phone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")        # a pair id / device id goes into argv: no leading dash, no spaces
+_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,63}$")      # a pair id / device id goes into argv after `--` (so a leading - or _ is fine); no spaces
 _INVITE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$")
 PAIR_STATES = {"waiting": "waiting", "claimed": "sas", "approved": "done", "denied": "denied", "expired": "expired",
                "cancelled": "denied", "refused": "failed"}          # the add-on's names -> the page's (hq-keeper-seam-proposal §3)
@@ -18,11 +18,12 @@ ACTIONS = ("keeper/on", "keeper/off", "keeper/pair-start", "keeper/pair-poll", "
            "keeper/pair-cancel", "keeper/revoke")
 
 
-def _call(args, timeout=15):
+def _call(args, timeout=15, ids=()):
     """(ok, the JSON object or None, the message to show, the code). The add-on answers one JSON object: {"ok":true,...} or
-    {"ok":false,"code","msg"}; exit 69 = its connector is not running. Never raises, never waits past `timeout`"""
+    {"ok":false,"code","msg"}; exit 69 = its connector is not running. Never raises, never waits past `timeout`.
+    `ids` go last after a bare `--` (the add-on reads everything after it as plain arguments, so an id may start with -)"""
     try:
-        r = subprocess.run([os.path.join(HERE, "hivemux"), "remote", *args, "--json"], capture_output=True, text=True,
+        r = subprocess.run([os.path.join(HERE, "hivemux"), "remote", *args, "--json", *(["--", *ids] if ids else [])], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, None, "no answer", "no-answer"
@@ -117,20 +118,20 @@ def act(action, req):
         dev = str(req.get("device", ""))                # the device id the list gave
         if not _ID.match(dev):
             return _fail("No such device", "no-device")
-        ok, d, msg, code = _call(["revoke", dev])
+        ok, d, msg, code = _call(["revoke"], ids=[dev])
         return {"ok": True, "say": ""} if ok else _fail(msg, code)
     if not _ID.match(pid):
         return _fail("No such pairing", "no-pairing")
     if action == "keeper/pair-poll":
-        ok, d, msg, code = _call(["pair", "poll", pid])
+        ok, d, msg, code = _call(["pair", "poll"], ids=[pid])
         if not ok:
             return _fail(msg, code)
         return {"ok": True, "say": "", "state": PAIR_STATES.get(d.get("state"), "waiting"), "sas": _s(d.get("sas"), 12)}
-    args = ["pair", action[12:], pid]
+    args = ["pair", action[12:]]
     if action == "keeper/pair-approve":                 # the digits the person just compared go back: no blind approve
         sas = str(req.get("sas", ""))
         if not _SAS.match(sas):
             return _fail("No digits to confirm", "no-digits")
         args += ["--sas", sas]
-    ok, d, msg, code = _call(args)
+    ok, d, msg, code = _call(args, ids=[pid])
     return {"ok": True, "say": "", "device": _s((d or {}).get("devId"), 64)} if ok else _fail(msg, code)

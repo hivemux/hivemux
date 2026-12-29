@@ -70,7 +70,7 @@ class Keeper(unittest.TestCase):
         p = self.post("keeper/pair-poll", pairId="p1")
         self.assertEqual((p["state"], p["sas"]), ("sas", "123456"))
         self.assertTrue(self.post("keeper/pair-approve", pairId="p1", sas="123456")["ok"])
-        self.assertEqual(self.argv(), ["pair start --json", "pair poll p1 --json", "pair approve p1 --sas 123456 --json"])
+        self.assertEqual(self.argv(), ["pair start --json", "pair poll --json -- p1", "pair approve --sas 123456 --json -- p1"])
 
     def test_approve_without_digits_runs_nothing(self):
         self.assertFalse(self.post("keeper/pair-approve", pairId="p1")["ok"])
@@ -79,10 +79,19 @@ class Keeper(unittest.TestCase):
 
     def test_revoke_runs_once_with_the_listed_id(self):
         self.assertTrue(self.post("keeper/revoke", device="d1")["ok"])
-        self.assertEqual(self.argv(), ["revoke d1 --json"])
+        self.assertEqual(self.argv(), ["revoke --json -- d1"])
 
-    def test_ids_with_a_leading_dash_or_spaces_run_nothing(self):
-        for a, kw in (("keeper/revoke", {"device": "--all"}), ("keeper/revoke", {"device": "a b"}), ("keeper/pair-poll", {"pairId": "-x"}),
+    def test_ids_go_after_a_bare_dashdash_so_a_leading_dash_or_underscore_is_safe(self):
+        # ~1/32 of random ids start with - or _ (review F3): they must be revocable and a pairing must poll
+        for i in ("-abc", "--all", "_d9", "--json"):
+            self.assertTrue(self.post("keeper/revoke", device=i)["ok"], i)
+        self.assertTrue(self.post("keeper/pair-poll", pairId="-p1")["ok"])
+        self.assertTrue(self.post("keeper/pair-cancel", pairId="_p2")["ok"])
+        self.assertEqual(self.argv(), ["revoke --json -- -abc", "revoke --json -- --all", "revoke --json -- _d9", "revoke --json -- --json",
+                                       "pair poll --json -- -p1", "pair cancel --json -- _p2"])
+
+    def test_ids_with_spaces_or_odd_characters_and_a_bad_invite_run_nothing(self):
+        for a, kw in (("keeper/revoke", {"device": "a b"}), ("keeper/revoke", {"device": ""}), ("keeper/pair-poll", {"pairId": "p;1"}),
                       ("keeper/pair-cancel", {"pairId": "p 1"}), ("keeper/pair-start", {"invite": "--evil"}), ("keeper/nope", {})):
             self.assertFalse(self.post(a, **kw)["ok"], a)
         self.assertEqual(self.argv(), [])
