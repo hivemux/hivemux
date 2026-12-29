@@ -188,6 +188,18 @@ class Inbox:
                 out.append(m)
         return out
 
+    def in_flight(self, role):
+        """True while an action message is typed but not acked, or a delivery to the role is running right now (its .delivering marker; a reader never takes the lock): the role has not taken it yet
+        even if its pane looks at rest / 쳤지만 아직 확인 안 됨, 또는 지금 전달 중: 창이 쉬는 듯 보여도 역할은 아직 안 받았다"""
+        if any(os.path.exists(self.path(role, m["id"], "sent")) for m in self.waiting(role)):
+            return True
+        try:
+            pid = int(open(os.path.join(self.dir(role), ".delivering")).read().strip())
+            os.kill(pid, 0)                               # a marker left by a dead process is no delivery
+            return True
+        except (OSError, ValueError):
+            return False
+
     def promote_fyi(self, role, frm):
         """Undelivered fyi messages from `frm` become one action turn, once: only the newest is promoted, the older ones ride on it
         ("also read") and it is not followable. Done under the role's delivery lock, and a fyi already riding on a typed carrier is left.
@@ -349,42 +361,53 @@ class Inbox:
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 return "busy"
-            riding = set()
-            for i in self.ids(role):
-                riding |= set((_read(self.path(role, i, "sent"), {}) or {}).get("with", []))
-            for m in self.waiting(role, now=now):
-                if m["id"] in riding:
-                    continue                                  # rides on a typed turn: its ack comes with that one
-                sent = _read(self.path(role, m["id"], "sent"))
-                older = []
-                if not sent:                                  # unsent ones of one sender: the newest is the turn, older ride on it
-                    mine = [x for x in self.waiting(role, now=now) if x["from"] == m["from"] and x["id"] not in riding
-                            and not os.path.exists(self.path(role, x["id"], "sent"))]
-                    m = max(mine, key=lambda x: (x["at"], x["id"]))
-                    older = [x for x in mine if x is not m and x["id"] != m["id"]]
-                if sent and now - sent["at"] < self.ack_after:
-                    return "waiting"
-                if sent and resting is not None:
-                    if not resting(role):
-                        if sent.get("rest_since"):
-                            sent.pop("rest_since")
-                            _write(self.path(role, m["id"], "sent"), json.dumps(sent))
-                        return "waiting"
-                    if not sent.get("rest_since"):
-                        sent["rest_since"] = int(now)
+            mark = os.path.join(self.dir(role), ".delivering")
+            _write(mark, str(os.getpid()))
+            try:
+                return self._deliver_locked(role, typer, now, resting)
+            finally:
+                try:
+                    os.unlink(mark)
+                except OSError:
+                    pass
+
+    def _deliver_locked(self, role, typer, now, resting):
+        riding = set()
+        for i in self.ids(role):
+            riding |= set((_read(self.path(role, i, "sent"), {}) or {}).get("with", []))
+        for m in self.waiting(role, now=now):
+            if m["id"] in riding:
+                continue                                  # rides on a typed turn: its ack comes with that one
+            sent = _read(self.path(role, m["id"], "sent"))
+            older = []
+            if not sent:                                  # unsent ones of one sender: the newest is the turn, older ride on it
+                mine = [x for x in self.waiting(role, now=now) if x["from"] == m["from"] and x["id"] not in riding
+                        and not os.path.exists(self.path(role, x["id"], "sent"))]
+                m = max(mine, key=lambda x: (x["at"], x["id"]))
+                older = [x for x in mine if x is not m and x["id"] != m["id"]]
+            if sent and now - sent["at"] < self.ack_after:
+                return "waiting"
+            if sent and resting is not None:
+                if not resting(role):
+                    if sent.get("rest_since"):
+                        sent.pop("rest_since")
                         _write(self.path(role, m["id"], "sent"), json.dumps(sent))
-                        return "waiting"
-                    if now - sent["rest_since"] < REST_GRACE:
-                        return "waiting"
-                if sent and sent["tries"] >= self.max_tries:
-                    _write(self.path(role, m["id"], "stuck"), json.dumps({"at": int(now), "tries": sent["tries"]}))
-                    continue
-                fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"] and not os.path.exists(self.path(role, f["id"], "sent"))] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
-                fyis = [f for f in fyis if f] + older
-                if not typer(role, self.text_for(role, m, fyis)):
-                    return "busy"
-                _write(self.path(role, m["id"], "sent"), json.dumps({"at": int(now), "tries": (sent["tries"] if sent else 0) + 1, "with": [f["id"] for f in fyis]}))
-                return "typed"
+                    return "waiting"
+                if not sent.get("rest_since"):
+                    sent["rest_since"] = int(now)
+                    _write(self.path(role, m["id"], "sent"), json.dumps(sent))
+                    return "waiting"
+                if now - sent["rest_since"] < REST_GRACE:
+                    return "waiting"
+            if sent and sent["tries"] >= self.max_tries:
+                _write(self.path(role, m["id"], "stuck"), json.dumps({"at": int(now), "tries": sent["tries"]}))
+                continue
+            fyis = [f for f in self.waiting(role, "fyi") if f["at"] <= m["at"] and not os.path.exists(self.path(role, f["id"], "sent"))] if not sent else [self.message(role, i) for i in (sent.get("with") or [])]
+            fyis = [f for f in fyis if f] + older
+            if not typer(role, self.text_for(role, m, fyis)):
+                return "busy"
+            _write(self.path(role, m["id"], "sent"), json.dumps({"at": int(now), "tries": (sent["tries"] if sent else 0) + 1, "with": [f["id"] for f in fyis]}))
+            return "typed"
         return "idle"
 
     # ── ack (the role's prompt hook) ──

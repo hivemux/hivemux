@@ -40,6 +40,38 @@ class HoldOf(unittest.TestCase):
         self.assertEqual(self.hold("wait", ""), "dialog")
         self.assertEqual(self.hold("run", ""), "busy")
 
+    def test_typed_but_not_acked_is_not_free(self):
+        ib = hivemux_inbox.Inbox(self.d)
+        self.assertEqual(self.hold("done", ""), "free")
+        mid = ib.waiting("planner")[0]["id"]
+        with open(ib.path("planner", mid, "sent"), "w") as f:
+            f.write('{"at": 1, "tries": 1, "with": []}')
+        self.assertEqual(self.hold("done", ""), "busy")          # typed, the pane shows nothing yet
+
+    def test_delivery_running_is_not_free(self):
+        ib = hivemux_inbox.Inbox(self.d)
+        seen = []
+
+        def typer(role, text):
+            seen.append((ib.in_flight(role), self.hold("done", "")))
+            return True
+        self.assertEqual(ib.deliver("planner", typer), "typed")
+        self.assertEqual(seen, [(True, "busy")])                  # while the typer runs, the marker says so
+        self.assertFalse(os.path.exists(os.path.join(ib.dir("planner"), ".delivering")))
+
+    def test_reader_never_blocks_a_delivery(self):
+        ib = hivemux_inbox.Inbox(self.d)
+        with open(os.path.join(ib.dir("planner"), ".delivering"), "w") as f:
+            f.write(str(os.getpid()))                             # a reader sees a delivery; the lock itself stays free
+        self.assertTrue(ib.in_flight("planner"))
+        self.assertEqual(ib.deliver("planner", lambda r, t: True), "typed")
+
+    def test_dead_marker_is_no_delivery(self):
+        ib = hivemux_inbox.Inbox(self.d)
+        with open(os.path.join(ib.dir("planner"), ".delivering"), "w") as f:
+            f.write("2999999")
+        self.assertFalse(ib.in_flight("planner"))
+
 
 if __name__ == "__main__":
     unittest.main()
