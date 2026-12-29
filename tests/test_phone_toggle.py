@@ -51,7 +51,7 @@ class Phone(unittest.TestCase):
 
     def test_without_the_add_on_nothing_is_offered(self):
         os.remove(self.stub)
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "HIVEMUX_NO_LOCAL_BIN": "1"}):
             self.assertEqual(hivemux_phone.state("acme"), {"ok": False, "none": True})
             self.assertFalse(O._team_post("phone", {"project": "acme", "value": "on"})["ok"])
 

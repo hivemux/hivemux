@@ -34,9 +34,11 @@ class ExtensionMenuTest(unittest.TestCase):
             os.chmod(p, 0o755)
         self.path = os.environ["PATH"]
         os.environ["PATH"] = self.tmp + ":/usr/bin:/bin"
+        os.environ["HIVEMUX_NO_LOCAL_BIN"] = "1"
 
     def tearDown(self):
         os.environ["PATH"] = self.path
+        os.environ.pop("HIVEMUX_NO_LOCAL_BIN", None)
         view.MENU = None
 
     def test_parse(self):

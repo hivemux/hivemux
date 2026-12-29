@@ -16,7 +16,7 @@ case "$HM_ROOT" in */Cellar/hivemux/*/libexec) HM_ROOT="${HM_ROOT%%/Cellar/*}/op
 SHARE="$HM_ROOT/share"
 # The login agent (launchd) and other bare environments have no ~/.local/bin on PATH, where setup links the add-ons: without it
 # "hivemux remote run" exits 64 there and the agent restarts for ever
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin" ;; esac
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) [ -n "${HIVEMUX_NO_LOCAL_BIN:-}" ] || PATH="$PATH:$HOME/.local/bin" ;; esac
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux"
 # This computer's hivemux as your files name it: a link in its data folder to where it is installed, made by setup.
 # The lines put in your dotfiles name the link with $HOME (tmux, the shell) or ~ (Claude Code), not this install's
