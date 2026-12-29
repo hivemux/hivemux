@@ -918,23 +918,33 @@ function put(sel, html) { const el = typeof sel === 'string' ? $(sel) : sel; if 
 // ── data / 자료 ─────────────────────────────────────────────────────────────────────────────
 async function load() {
   let d;
+  const asked = S.project + '|' + S.ssh;
   try { d = await (await hmNet('GET', '/team/state?' + QS())).json(); } catch (e) { return; }
+  if (asked !== S.project + '|' + S.ssh) return;   // the project changed while this was on the way
   if (hmProject.follow(d)) return;
   D = d; L = d.lang || 'ko'; document.documentElement.lang = L;
   hmLocal.set('hivemux-lang', L);
   if (!S.project || !d.projects.some(same)) {
     if (S.ssh && d.say) toast(d.say);      // the remote project is gone: say why before switching / 원격 프로젝트가 없다: 옮기기 전에 이유를 말한다
     const p = d.projects.find(p => p.team) || d.projects[0] || {};
-    S.project = p.name || ''; S.ssh = p.ssh || ''; url();
+    S.project = p.name || ''; S.ssh = p.ssh || ''; S.top = true; url();
     if (S.project && !d.project) return load();
   }
   if (d.say) toast(d.say);
   // redraw everything only when the shape changed; otherwise just the live parts (keeps what is being typed)
   // 모양이 바뀔 때만 다시 그린다. 아니면 살아 있는 부분만 (입력 중인 것을 지킨다)
   const sig = sigOf();
+  if (S.top) { S.top = false; scrollAllTop(); }   // before the draw: what the draw places (newest message) wins
   if (sig !== S.sig) { S.sig = sig; render(); } else live();
   honey();
 }
+// A project switch puts every scroller back at the top (page, pinned height, inner lists); a poll of the same project never sets S.top, so it keeps its place
+function scrollAllTop() {
+  if (window.hmPinH) hmPinH('');
+  for (const e of document.querySelectorAll('#main *')) if (e.scrollTop) e.scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+function switchProject(name, ssh) { S.project = name; S.ssh = ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; S.top = true; url(); load(); }
 // the page's shape: what, when it changes, redraws all of it / 화면의 모양: 바뀌면 전부 다시 그린다
 function sigOf() {
   const t = team();
@@ -1094,6 +1104,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--toph', $(
   let pickY = null;
   // the pinned page height goes on the app frame, so the sidebar and cards fill it: on html alone an empty band showed under the frame
   const pinH = h => { for (const e of [document.documentElement, document.querySelector('.hm-frame')]) if (e) e.style.minHeight = h; };
+  window.hmPinH = pinH;
   addEventListener('scroll', () => { if (!scrollY) pinH(''); }, { passive: true });
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { pickY = scrollY; }, true);
   window.sdReveal = box => { if (!box) return; stick(); requestAnimationFrame(() => { const y0 = pickY; pickY = null;
@@ -1241,8 +1252,8 @@ function aiOpen(mode = 'team', seed = '') {
 $('#aiclose').onclick = () => { AI.open = false; aiDraw(); };
 bindSend($('#aiform'), $('#aisend'), () => aiAsk($('#aiinput').value));
 $('#aiinput').oninput = e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; };
-hmProject.onchange(p => { if (D && p.name && (p.name !== S.project || p.ssh !== S.ssh) && D.projects.some(x => x.name === p.name && (x.ssh || '') === p.ssh)) { S.project = p.name; S.ssh = p.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); } });   // picked on another page / 다른 페이지에서 골랐다
-$('#project').addEventListener('change', e => { const p = D.projects[+e.target.value] || {}; S.project = p.name || ''; S.ssh = p.ssh || ''; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); });
+hmProject.onchange(p => { if (D && p.name && (p.name !== S.project || p.ssh !== S.ssh) && D.projects.some(x => x.name === p.name && (x.ssh || '') === p.ssh)) switchProject(p.name, p.ssh); });   // picked on another page / 다른 페이지에서 골랐다
+$('#project').addEventListener('change', e => { const p = D.projects[+e.target.value] || {}; switchProject(p.name || '', p.ssh || ''); });
 
 // ── no team yet: templates, the wizard and the assistant / 팀이 없을 때: 템플릿, 위저드, 도우미 ─────────────────
 // a role's mark in a template's chain: a short Latin name whole (QA), else its first letter (기획 → 기) / 템플릿 사슬의 역할 표시
@@ -3026,7 +3037,7 @@ const ACT = {
   amorep: () => { S.amore += 20; S.akey = null; ansLive(team()); },
   pfilter: b => { S.pf = S.pf === b.dataset.k ? '' : b.dataset.k; if (S.tab === 'status') live(); },
   tscope: b => { S.tscope = b.dataset.k; if (S.tscope !== 'past' && S.tkind === 'past') S.tkind = 'all'; S.bqKey = null; turnLive(team()); },
-  pgo: b => { S.tscope = 'one'; S.project = b.dataset.name; S.ssh = b.dataset.ssh; S.sel = ''; S.sig = ''; S.date = ''; R = null; url(); load(); },
+  pgo: b => { S.tscope = 'one'; switchProject(b.dataset.name, b.dataset.ssh); },
   qundo: b => undoSend(b.dataset.q),
   qnext: qNext,
   qrefresh: async b => {
