@@ -337,7 +337,7 @@ a look of its own, at work in a glass office building in 3D:
 - A bee's name tag shows the name you gave its session (`hivemux` rename or
   Claude's `/rename`); bees with none show the project, numbered `api #1`,
   `api #2` among themselves.
-- The menu at the top, **HQ · Team · Docs**, is the same on all three
+- The menu at the top, **Hive · Team · Docs**, is the same on all three
   screens. **Team** opens the team page (see [Teams](#teams)), and **Docs**
   lists the HTML docs and artifacts your Claudes made (see [Docs](#docs)).
 - The bees of computers connected with `hivemux connect` work in the same
@@ -829,7 +829,7 @@ id in two different repositories (a copy) marks neither.
 
 An extension can also show itself in the bee office. While an office page is open, hivemux runs
 `hivemux-<name> office` every 4 seconds and takes one JSON object, every key optional: `label` and `page` (an
-HTML file) give the extension an entry next to HQ, Team and Docs, where its page opens in a sandboxed frame and
+HTML file) give the extension an entry next to Hive, Team and Docs, where its page opens in a sandboxed frame and
 is handed `data` by `postMessage` (it cannot reach the office's API or the network); `annexes` (`id`, `name`, `on`,
 `load` from 0 to 1, `jobs`, `note`, `floors` 1 or 2) are small offices in the wood behind the building, lit by how
 busy each is; `away` (`pane`,
