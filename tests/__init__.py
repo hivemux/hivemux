@@ -28,3 +28,6 @@ atexit.register(_cleanup)
 # a test never starts a real watch runner (it would live on after the run)
 os.environ["HIVEMUX_NO_RUNNER"] = "1"
 os.environ["HIVEMUX_TEST"] = "1"      # HIVEMUX_TIME_SCALE counts only in tests (bin/hivemux-team time_scale)
+# The dispatcher appends the real ~/.local/bin to PATH (so launchd agents find add-ons). A test that narrows PATH to hide add-ons would
+# otherwise reach the developer's live ones, so the suite switches that off for every process it starts. Tests of it pass an own env.
+os.environ["HIVEMUX_NO_LOCAL_BIN"] = "1"

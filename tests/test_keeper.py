@@ -45,7 +45,7 @@ class Keeper(unittest.TestCase):
 
     def test_without_the_add_on_nothing_runs(self):
         os.remove(self.stub)
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "HIVEMUX_NO_LOCAL_BIN": "1"}):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
             self.assertEqual(K.state({"acme": "x"}), {"ok": True, "installed": False})
             r = self.post("keeper/on")
         self.assertEqual((r["ok"], r.get("none")), (False, True))
@@ -99,10 +99,10 @@ class Keeper(unittest.TestCase):
     def test_every_core_refusal_has_a_code_the_page_translates(self):
         page = open(os.path.join(BIN, "..", "share", "office", "team.html"), encoding="utf-8").read()
         os.remove(self.stub)
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "HIVEMUX_NO_LOCAL_BIN": "1"}):
-            said = [self.post("keeper/on")]
-        said += [self.post("keeper/nope"), self.post("keeper/revoke", device="a b"), self.post("keeper/pair-poll", pairId="-x"),
-                 self.post("keeper/pair-approve", pairId="p1")]
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            # every call stays inside the narrow PATH: outside it the developer's real add-on would answer (and reach the live relay)
+            said = [self.post("keeper/on"), self.post("keeper/nope"), self.post("keeper/revoke", device="a b"),
+                    self.post("keeper/pair-poll", pairId="-x"), self.post("keeper/pair-approve", pairId="p1")]
         for r in said:
             self.assertFalse(r["ok"])
             self.assertTrue(r["code"] and "'%s'" % r["code"] in page, r)

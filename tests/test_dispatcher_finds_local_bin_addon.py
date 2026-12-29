@@ -27,6 +27,13 @@ class LocalBinAddon(unittest.TestCase):
         self.addCleanup(shutil.rmtree, home, True)
         self.assertEqual(self.run_remote(home, "/usr/bin:/bin").returncode, 64)
 
+    def test_suite_never_reaches_the_real_local_bin(self):
+        # a test with a narrow PATH and the real HOME must not see the developer's add-ons
+        self.assertEqual(os.environ.get("HIVEMUX_NO_LOCAL_BIN"), "1")
+        env = dict(os.environ, PATH="/usr/bin:/bin")
+        r = subprocess.run([BIN, "remote", "hello"], env=env, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
