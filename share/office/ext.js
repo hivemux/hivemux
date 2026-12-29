@@ -1,4 +1,4 @@
-// An entry in the office's nav (HQ, Team, Docs) for each installed extension that gives a page of its own
+// An entry in the office's nav (Hive, Team, Docs) for each installed extension that gives a page of its own
 // (bin/hivemux-office: /ext/list, bin/hivemux_ext.py: offices). Every office page loads it; with no such extension the
 // nav stays as it is. The list is asked again a few times while it is empty: the server asks the extensions only once
 // a page is open, so the first answer can come late.

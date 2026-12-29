@@ -31,7 +31,9 @@ class HqName(unittest.TestCase):
                 self.assertEqual(re.findall(r"(?<!벌 )사무실", s), [], f)
         self.assertEqual(re.findall(r"(?<!벌 )사무실", read("README.md")), [])
         for f in ("team.html", "ext.html", "artifacts.html", "building.html"):
-            self.assertIn('data-t="본부|HQ"', read("share", "office", f))
+            s = read("share", "office", f)
+            self.assertIn('data-t="벌집|Hive"', s)       # the first nav tab is the Hive; the app as a whole stays HQ
+            self.assertNotIn('data-t="본부|HQ"', s)
 
 
 if __name__ == "__main__":

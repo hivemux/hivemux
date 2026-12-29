@@ -696,7 +696,7 @@ body.hm-caps #tab-setup, body.hm-caps #tab-report, body.hm-caps [data-ext-tab], 
 <body>
 <header class="top">
   <span class="brand"><img src="/logo.svg" alt="" width="22" height="22">hivemux</span>
-  <nav class="seg nav" id="nav" aria-label="화면"><a href="/" data-t="본부|HQ">본부</a><a id="toteam" href="/team" aria-current="page" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
+  <nav class="seg nav" id="nav" aria-label="화면"><a href="/" data-t="벌집|Hive">벌집</a><a id="toteam" href="/team" aria-current="page" data-t="팀|Team">팀</a><a href="/artifacts" data-t="문서|Docs">문서</a></nav>
   <label class="picker"><span data-t="프로젝트|Project">프로젝트</span><select class="project" id="project"></select></label>
   <span class="grow"></span>
   <span class="chips" id="chips" aria-live="polite"></span>
@@ -799,7 +799,7 @@ const oldTab = t => t === 'progress' ? 'status' : t;   // old links and the reme
 const TABS = ['turn', 'answers', 'status', 'board', 'setup', 'report'];
 const q0 = new URLSearchParams(location.search);
 // /team with no project (the office's Team link) comes back to the team and tab seen last
-// 프로젝트 없는 /team (본부의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
+// 프로젝트 없는 /team (벌집의 팀 링크) 은 마지막에 보던 팀과 탭으로 돌아온다
 let last = {};
 try { last = (!q0.get('project') && JSON.parse(hmLocal.get('hivemux-team-last') || '{}')) || {}; } catch (e) { /* bad JSON */ }
 // the tab: from the hash (#setup), and /report (old links) opens the report / 탭: 해시에서 (#setup). /report (예전 링크) 는 리포트
