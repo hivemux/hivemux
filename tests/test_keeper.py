@@ -87,6 +87,26 @@ class Keeper(unittest.TestCase):
             self.assertFalse(self.post(a, **kw)["ok"], a)
         self.assertEqual(self.argv(), [])
 
+    def test_every_core_refusal_has_a_code_the_page_translates(self):
+        page = open(os.path.join(BIN, "..", "share", "office", "team.html"), encoding="utf-8").read()
+        os.remove(self.stub)
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            said = [self.post("keeper/on")]
+        said += [self.post("keeper/nope"), self.post("keeper/revoke", device="a b"), self.post("keeper/pair-poll", pairId="-x"),
+                 self.post("keeper/pair-approve", pairId="p1")]
+        for r in said:
+            self.assertFalse(r["ok"])
+            self.assertTrue(r["code"] and "'%s'" % r["code"] in page, r)
+
+    def test_the_page_never_shows_the_add_ons_raw_english_and_has_a_pairing_start_step(self):
+        page = open(os.path.join(BIN, "..", "share", "office", "team.html"), encoding="utf-8").read()
+        self.assertIn("/[가-힣]/.test(r.say", page)
+        self.assertNotIn("esc(k.say", page)
+        self.assertIn("p.step === 0) body", page)                       # starting: not the "done" step
+        self.assertIn("pair-cancel', { pairId: r.pairId }", page)       # Esc while starting still cancels once the add-on answers
+        css = open(os.path.join(BIN, "..", "share", "office", "design.css"), encoding="utf-8").read()
+        self.assertIn(":not(.tab):not(.ksw) { min-height: 44px; }", css)
+
     def test_exit_69_is_connector_not_running(self):
         open(os.path.join(self.d, "exit"), "w").write("69")
         r = self.post("keeper/on")

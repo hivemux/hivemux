@@ -877,7 +877,8 @@ html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hi
    and get the 44px hit area from a transparent border / a ::before / 폰: 버튼은 모두 44px 이상 (한 규칙). 차트 표시는 그림 크기 그대로, 누르는 자리만 44px */
 @media (max-width: 767px) {
   html.hm-scrolled .hdr .tab { min-height: 44px; }
-  body button:not(.tseg):not(.diet):not(.harrow):not(.tab) { min-height: 44px; }
+  body button:not(.tseg):not(.diet):not(.harrow):not(.tab):not(.ksw) { min-height: 44px; }
+  .keeper .ksw::before { content: ""; position: absolute; inset: -9px 0; }       /* 44px hit area, the switch stays 26px / 누르는 영역만 44px */
   .plot .tseg { height: 44px; margin-top: -7px; border-top: 7px solid transparent; border-bottom: 7px solid transparent; background-clip: padding-box !important; box-shadow: none; }
   .plot .diet { width: 28px; height: 44px; margin-top: 11px; transform: translateX(-14px); border: 0; background: transparent; }       /* the dot sits under its bar: its hit area never covers a bar's centre / 점은 막대 아래 */
   .plot .diet::before { content: ""; position: absolute; left: 6px; top: 14px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--panel); border: 3px solid var(--fg); }

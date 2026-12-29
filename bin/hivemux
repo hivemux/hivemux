@@ -715,7 +715,7 @@ case "${1:-help}" in
     case "$(cat "$DATA/lang" 2>/dev/null || echo "${LC_ALL:-${LANG:-}}")" in
       ko*) echo "Remote는 유료 부가 기능입니다: https://hivemux.dev" >&2 ;;
       *) echo "Remote is a paid add-on: https://hivemux.dev" >&2 ;; esac
-    exit 64 ;;   # 64: HQ's Keeper place tells "not installed" from this code (bin/hivemux_keeper.py)
+    exit 64 ;;   # 64 = no add-on (EX_USAGE); HQ's Keeper place asks `hivemux extensions` instead
   extensions) for x in $(extensions); do printf '%s\t%s\n' "$x" "$(extension "$x")"; done ;;
   # An extension that keeps something running (a server, a watcher) starts it on "hivemux-<name> background".
   # hivemux calls that whenever its tmux server loads its settings (share/hivemux.tmux): at start and on a

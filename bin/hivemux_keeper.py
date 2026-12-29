@@ -95,9 +95,9 @@ def _qr(q):
 def act(action, req):
     """One Keeper action, as the HQ page sends it. {"ok", "say", "code", ...}"""
     if action not in ACTIONS:
-        return _fail("No such action")
+        return _fail("No such action", "bad-action")
     if not installed():
-        return _fail("Remote is not installed", none=True)
+        return _fail("Remote is not installed", "not-installed", none=True)
     pid = str(req.get("pairId", ""))
     if action in ("keeper/on", "keeper/off"):
         ok, d, msg, code = _call([action[7:]])
@@ -116,11 +116,11 @@ def act(action, req):
     if action == "keeper/revoke":
         dev = str(req.get("device", ""))                # the device id the list gave
         if not _ID.match(dev):
-            return _fail("No such device")
+            return _fail("No such device", "no-device")
         ok, d, msg, code = _call(["revoke", dev])
         return {"ok": True, "say": ""} if ok else _fail(msg, code)
     if not _ID.match(pid):
-        return _fail("No such pairing")
+        return _fail("No such pairing", "no-pairing")
     if action == "keeper/pair-poll":
         ok, d, msg, code = _call(["pair", "poll", pid])
         if not ok:
@@ -130,7 +130,7 @@ def act(action, req):
     if action == "keeper/pair-approve":                 # the digits the person just compared go back: no blind approve
         sas = str(req.get("sas", ""))
         if not _SAS.match(sas):
-            return _fail("No digits to confirm")
+            return _fail("No digits to confirm", "no-digits")
         args += ["--sas", sas]
     ok, d, msg, code = _call(args)
     return {"ok": True, "say": "", "device": _s((d or {}).get("devId"), 64)} if ok else _fail(msg, code)
