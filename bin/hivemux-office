@@ -49,6 +49,7 @@ from hivemux_type import send   # the one way keys go into a pane
 import hivemux_logs          # logs turned over past 1 MB / 1MB 를 넘으면 돌리는 기록
 import hivemux_repo          # a project is its repository, not its folder (marks by id)
 import hivemux_phone         # which projects show on the phone: runs the Remote add-on's command
+import hivemux_keeper        # the Keeper place in the setup tab: runs the Remote add-on's `--json` commands
 import hivemux_remote_seam   # --team-api --remote: what the paid Remote add-on may see (docs/remote-seam.md)
 import hivemux_testing       # panes a test still runs for (state "test")
 
@@ -1185,6 +1186,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = query(self.path)
             ok = not q.get("ssh") and q.get("project", "") in teams.folders()
             return self.send(200, json.dumps(hivemux_phone.state(q["project"]) if ok else {"ok": False, "none": True}))
+        if path == "/team/keeper":          # the Keeper place: the add-on's answer (installed false = no add-on), never from a phone
+            return self.send(200, json.dumps(hivemux_keeper.state(teams.folders()) if not query(self.path).get("ssh") else {"ok": False, "none": True}, ensure_ascii=False))
         if path == "/team/pages":           # extensions' pages for this computer's project: a tab each
             q = query(self.path)
             folder = "" if q.get("ssh") else teams.folders().get(q.get("project", ""), "")
@@ -1852,6 +1855,10 @@ def open_in_browser(req):
 
 def team_post(action, req):
     """A post as the page or the phone sends it: `via` / `rid` ride on it (docs/remote-seam.md §3), the edit itself is _team_post / 폰의 via, rid"""
+    if action.startswith("keeper/"):    # this Mac's own page only: a phone, a rid or another Mac never changes Keeper
+        if req.get("ssh") or req.get("via") or req.get("rid") or req.get("dev"):
+            return {"ok": False, "say": "Not available from a phone"}
+        return hivemux_keeper.act(action, req)
     if req.get("ssh") or action == "file/open" or not (req.get("via") or req.get("rid")):
         return _team_post(action, req)
     return hivemux_remote_seam.guarded(teams.folders().get(str(req.get("project", "")), ""), action, req, lambda: _team_post(action, req))

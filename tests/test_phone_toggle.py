@@ -73,19 +73,19 @@ class Phone(unittest.TestCase):
 
 
 class PageRowNoRedraw(unittest.TestCase):
-    """The phone row arrives late (the add-on is asked): it fills its own slot, the Setup page is not drawn twice"""
+    """The Keeper card arrives late (the add-on is asked): it fills its own slot, the Setup page is not drawn twice"""
     def page(self):
         return open(os.path.join(BIN, "..", "share", "office", "team.html"), encoding="utf-8").read()
 
     def test_load_patches_the_slot_and_never_redraws_the_page(self):
         s = self.page()
-        body = s[s.index("async function phoneLoad()"):s.index("function renderSetup(")]
+        body = s[s.index("async function keeperLoad()"):s.index("function keeperInner()")]
         self.assertNotIn("load()", body)
         self.assertNotIn("S.sig", body)
-        self.assertIn("phoneslot", body)
+        self.assertIn("keeperslot", body)
 
     def test_the_slot_takes_no_room_when_empty(self):
-        self.assertIn(".phoneslot { display: contents; }", self.page())
+        self.assertIn(".keeperslot { display: contents; }", self.page())
 
 
 if __name__ == "__main__":

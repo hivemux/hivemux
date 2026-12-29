@@ -106,6 +106,7 @@ class EscapeAudit(unittest.TestCase):
         numeric = {"size", "SEND_MS", "Date.now() - s.at", "Date.now() - x.at", "on", "S.table", "!t.mode",
                    "new Date(h.at * 1000).toISOString()", "TOP + i * LANE", "TOP + lane[r.id] * LANE",
                    "TOP + lane[d.role] * LANE + 7", "down ? -4 : hh - 4", "x.n / maxN * 100", "r.work / maxW * 100",
+                   "x + q", "y + q", "n + 2 * q", "v", "encodeURIComponent(kpQr(p.qr))",
                    "s.kind === 'run' ? 'background:var(--run)' : 'background:repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 6px);opacity:.7'"}
         bad = []
         for m in re.finditer(r'\b([a-zA-Z-]+)="([^"\n`]*\$\{[^"\n`]*)"', HTML):
@@ -132,6 +133,22 @@ class EscapeAudit(unittest.TestCase):
     # helper whose own interpolations these tests check. A new or changed expression fails until someone has read where it comes from.
     REVIEWED = {
         '',
+        "(k.devices || []).map(d => `T`).join('') || `T`",
+        "[, , , ].map((x, i) => `T`).join('')",
+        "[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([v, ko, en]) => `T`).join('')",
+        'cancel',
+        'cta',
+        'devs',
+        "k.projects.map(p => `T`).join('')",
+        'k.unknown ? :',
+        'keeperInner()',
+        "kpPlan(k.plan) ? `T` : ''",
+        'main',
+        'projs',
+        'qr',
+        'rects',
+        'up ? :',
+        'x',
         '!prov.advisors.includes(r.advisor || prov.advisors[0]) ? unused : r.advisor && !r.uses.advisor ? :',
         '(D.projects || []).reduce((n, p) => n + (p.turn || 0), 0)',
         "(S.drafts[k] || '').trim() ? `T` : ''",

@@ -102,7 +102,7 @@ Found while writing this: `bin/hivemux-remote` already exists in core (the tmux 
 so an add-on called `hivemux-remote` would never be reached by `hivemux remote`. Decision proposed here (lead to confirm):
 
 - The add-on binary is **`hivemux-remote-team`** (name for the extension mechanism: `remote-team`).
-- Core adds in `bin/hivemux`: `remote) shift; ... exec` that add-on with `HIVEMUX_BIN=<core bin>`, `HX_OFFICE=<bin/hivemux-office>`, `HX_STATE=~/.local/share/hivemux/remote`; without it, one line to stderr: `Remote is a paid add-on: https://hivemux.dev` (exit 2, the line in the person's language). `hivemux remote` never starts anything else.
+- Core adds in `bin/hivemux`: `remote) shift; ... exec` that add-on with `HIVEMUX_BIN=<core bin>`, `HX_OFFICE=<bin/hivemux-office>`, `HX_BIN=<bin/hivemux, absolute>`, `HX_STATE=~/.local/share/hivemux/remote`; without it, one line to stderr: `Remote is a paid add-on: https://hivemux.dev` (exit 64, the line in the person's language; HQ's Keeper place reads 64 as "not installed"; the add-on's own stdout and exit code pass through untouched, `--json` included). `hivemux remote` never starts anything else.
 - Subcommands belong to the add-on: `pair`, `devices`, `revoke`, `on`, `off`, `project`, `run`, `status`.
 - The Guard is the existing extension hook: `hivemux extensions-start` runs `hivemux-remote-team background` whenever the tmux server loads its settings (it must do nothing when already running). `hivemux remote on` may also add a launchd agent
   for a Mac with no tmux server; core has no launchd helper for this and does not need one. `remote off` removes it. (R14: this is the answer; no core launchd code.)

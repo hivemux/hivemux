@@ -284,7 +284,30 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 @media (max-width: 767px) { .orgwrap { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .strip .node, .strip .node.lead { flex: 1 1 140px; width: auto; } }
 .orgcard { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
-.phoneslot { display: contents; }
+.keeperslot { display: contents; }
+.keeper { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.keeper h2 { margin: 0; font-size: 15px; }
+.keeper .khero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.keeper .khero .grow { flex: 1 1 220px; min-width: 0; }
+.keeper .kbig { font-size: 18px; font-weight: 700; }
+.keeper .kdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--sleep); }
+.keeper .kdot.ok { background: var(--done); } .keeper .kdot.warn { background: var(--wait); }
+.keeper .kmut { color: var(--muted); font-size: 13px; }
+.keeper .kpill { display: inline-block; border-radius: 99px; padding: 1px 9px; font-size: 12px; background: var(--honey-bg); color: var(--wait-fg); }
+.keeper .klist > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line2); }
+.keeper .klist > div:first-child { border-top: 0; }
+.keeper .klist .grow { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.keeper .seg { width: auto; }
+.keeper .ksw { width: 46px; height: 26px; border-radius: 13px; background: var(--sleep-bar); border: 0; position: relative; padding: 0; flex: none; min-height: 0; }
+.keeper .ksw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+.keeper .ksw[aria-checked="true"] { background: var(--done); } .keeper .ksw[aria-checked="true"]::after { left: 23px; }
+.kdlg .ksteps { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+.kdlg .ksteps span { padding: 2px 9px; border-radius: 99px; background: var(--soft2); } .kdlg .ksteps .on { background: var(--accent-bg); color: var(--accent); font-weight: 700; }
+.kdlg .ksas { font: 700 36px var(--f-mono); letter-spacing: .18em; text-align: center; padding: 14px 0; background: var(--soft); border-radius: 12px; }
+.kdlg .kqr { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.kdlg .kqr img, .kdlg .kqr pre { width: 160px; height: 160px; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--line); margin: 0; font: 4px/4px var(--f-mono); color: #111; overflow: hidden; }
+.kdlg .klink { font: 12px var(--f-mono); background: var(--soft); padding: 6px 9px; border-radius: 6px; overflow-wrap: anywhere; }
+.kdlg input.text { max-width: 320px; }
 .alhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .alist > .alhead:first-child { padding: 10px 12px 0; }
 .moderow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -692,6 +715,7 @@ body.hm-caps #tab-setup, body.hm-caps #tab-report, body.hm-caps [data-ext-tab], 
 </div>
 <main id="main"></main>
 <div class="modal" id="wizard" hidden><div class="dlg" id="wiz" role="dialog" aria-modal="true" aria-labelledby="wiztitle"></div></div>
+<div class="modal" id="keeperdlg" hidden><div class="dlg kdlg" id="keeperbox" role="dialog" aria-modal="true" aria-labelledby="kdtitle" style="width: min(520px, 100%)"></div></div>
 <div class="modal" id="ask" hidden><div class="dlg" id="askbox" role="dialog" aria-modal="true" aria-labelledby="asktitle" style="width: min(480px, 100%)"></div></div>
 <div id="toast" role="status" hidden></div>
 <aside class="aipanel" id="aipanel" hidden aria-labelledby="aititle">
@@ -1328,7 +1352,8 @@ function drawWizard() {
 }
 $('#wizard').addEventListener('click', e => { if (e.target.id === 'wizard') $('#wizard').hidden = true; });
 $('#ask').addEventListener('click', e => { if (e.target.id === 'ask') $('#ask').hidden = true; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.tab === 'setup' && S.sel && $('#ask').hidden && $('#wizard').hidden && !AI.open) { S.sel = ''; redraw(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#keeperdlg').hidden) { e.preventDefault(); if (KP.pair && KP.pair.step < 4) kpairEnd('pair-cancel'); else if (KP.close) KP.close(); return; }
+  if (e.key === 'Escape' && S.tab === 'setup' && S.sel && $('#ask').hidden && $('#wizard').hidden && !AI.open) { S.sel = ''; redraw(); }
   if (e.key === 'Escape') { $('#wizard').hidden = true; $('#ask').hidden = true; } });
 
 // ── progress: the roles, the goal and the flow, and what waits on you / 진행: 역할, 목표와 흐름, 나를 기다리는 것 ──
@@ -2397,28 +2422,118 @@ window.addEventListener('pagehide', () => {
 });
 
 // ── setup: the way the team runs, the org chart, the chosen role / 구성: 운영 방식, 조직도, 고른 역할 ─────────
-// the phone switch: shown only when the Remote add-on answers `project list`; the add-on keeps the list, this page keeps no copy
-function phoneRow() {
+// Keeper: one place for the phone link. The Remote add-on does the work (`hivemux remote … --json`, bin/hivemux_keeper.py); this page keeps no copy
+// and never touches a key. Not shown in a phone frame or for another Mac
+const KP = { st: null, at: 0, busy: false, pair: null, timer: 0 };
+const kpPlan = p => !p ? '' : p.kind === 'trial' ? (p.daysLeft != null ? tr(`체험 ${p.daysLeft}일 남음`, `Trial: ${p.daysLeft} days left`) : tr('체험 중', 'Trial')) : p.kind === 'paid' ? tr('구독 중', 'Subscribed') : (p.kind === 'ended' || p.kind === 'expired') ? tr('체험 끝남', 'Trial ended') : '';
+// what the add-on said, in the person's language: its codes first, its own one-line message otherwise
+const KSAY = { 'connector-not-running': ['Keeper 연결기가 꺼져 있습니다. 먼저 켜 주세요.', 'The Keeper connector is not running. Turn it on first.'], 'relay-unreachable': ['중계 서버에 닿지 않습니다.', 'Cannot reach the relay.'],
+  'pairing-busy': ['다른 연결이 진행 중입니다.', 'Another pairing is in progress.'], 'invite-used': ['이미 쓴 초대 코드입니다.', 'That invite code was already used.'], 'invite-required': ['초대 코드가 필요합니다.', 'An invite code is needed.'], 'invite-invalid': ['초대 코드 모양이 맞지 않습니다.', 'That invite code does not look right.'] };
+const kpSay = r => KSAY[r.code] ? tr(...KSAY[r.code]) : (r.say || '');
+// the code as rows of 0/1 -> an image (the page draws it; nothing from the add-on is markup)
+function kpQr(rows) {
+  const n = rows.length, q = 2;
+  const rects = rows.map((r, y) => [...r].map((c, x) => c === '1' ? `<rect x="${x + q}" y="${y + q}" width="1" height="1"/>` : '').join('')).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><g fill="#111">${rects}</g></svg>`;
+}
+function keeperRow() {
   if (S.ssh || HM_SHELL) return '';
-  const p = S.phone;
-  if (!p || p.project !== S.project) phoneLoad();
-  return `<div class="phoneslot" id="phoneslot">${phoneInner()}</div>`;
+  if (!KP.busy && Date.now() - KP.at > 20000) keeperLoad();
+  return `<div class="keeperslot" id="keeperslot">${keeperInner()}</div>`;
 }
-function phoneInner() {
-  const p = S.phone;
-  if (!p || p.project !== S.project || p.none) return '';
-  return `<div class="moderow" id="phonerow"><b>${tr('폰', 'Phone')}</b>
-          <div class="seg" role="group" aria-label="${tr('폰에서 이 프로젝트 보기', 'Show this project on the phone')}">${[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([k, ko, en]) => `<button type="button" data-act="phone" data-v="${esc(k)}" aria-pressed="${p.on === (k === 'on')}">${tr(ko, en)}</button>`).join('')}</div></div>`;
-}
-async function phoneLoad() {
-  if (S.phoneBusy === S.project) return;
-  const pr = S.project; S.phoneBusy = pr;
+async function keeperLoad() {
+  if (KP.busy) return;
+  KP.busy = true;
   let r = { none: true };
-  try { r = await (await hmNet('GET', '/team/phone?' + QS())).json(); } catch (e) {}
-  S.phoneBusy = '';
-  S.phone = r.ok ? { project: pr, on: !!r.on } : { project: pr, none: true };
-  const slot = document.getElementById('phoneslot');
-  if (pr === S.project && slot) slot.innerHTML = phoneInner();
+  try { r = await (await hmNet('GET', '/team/keeper')).json(); } catch (e) {}
+  KP.busy = false; KP.at = Date.now(); KP.st = r.ok ? r : null;
+  const slot = document.getElementById('keeperslot');
+  if (slot) slot.innerHTML = keeperInner();
+}
+function keeperInner() {
+  const k = KP.st;
+  if (!k) return '';
+  let main, cta = '';
+  if (!k.installed) {
+    main = `<div class="kbig">${tr('Keeper 가 꺼져 있습니다', 'Keeper is not set up')}</div><div class="kmut">${tr('유료 추가 기능 · 설치되지 않음', 'Paid add-on · not installed')}</div>`;
+    cta = `<button class="btn primary" type="button" data-act="kpaid">${tr('Keeper 켜기', 'Turn on Keeper')}</button>`;
+  } else if (!k.on) {
+    main = `<div class="kbig">${tr('Keeper 꺼짐', 'Keeper is off')}</div><div class="kmut">${k.unknown ? esc(k.say || tr('상태를 읽지 못했습니다', 'Could not read the state')) : tr('켜면 로그인할 때 저절로 시작합니다', 'Starts at login once on')}</div>`;
+    cta = `<button class="btn primary" type="button" data-act="kon">${tr('Keeper 켜기', 'Turn on Keeper')}</button>`;
+  } else {
+    const up = k.running && (!k.relay || k.relay === 'up');
+    main = `<div class="kbig"><span class="kdot ${up ? 'ok' : 'warn'}"></span>${up ? tr('켜짐 · 연결됨', 'On · connected') : tr('켜짐 · 연결 안 됨', 'On · not connected')}</div>
+      <div class="kmut">${up ? tr(`연결된 기기 ${k.paired}대`, `${k.paired} paired devices`) : esc(k.why || tr('중계 서버에 닿지 않습니다. 자동으로 다시 시도합니다.', 'The relay is unreachable. Retrying on its own.'))}${kpPlan(k.plan) ? ` · <span class="kpill">${esc(kpPlan(k.plan))}</span>` : ''}</div>`;
+    cta = `<button class="btn primary" type="button" data-act="kpair">${tr('폰 연결하기', 'Pair a phone')}</button>
+      <span class="kmut">${tr('끄기', 'Off')}</span><button class="ksw" type="button" role="switch" aria-checked="true" aria-label="Keeper" data-act="koff"></button>`;
+  }
+  const devs = k.on ? `<div><h2>${tr('연결된 기기', 'Devices')}</h2><div class="klist">${(k.devices || []).map(d => `<div><div class="grow"><b>${esc(d.label)}</b><div class="kmut">${esc(d.paired)}</div></div><button class="btn small" type="button" data-act="krevoke" data-id="${esc(d.id)}" data-label="${esc(d.label)}">${tr('지우기', 'Remove')}</button></div>`).join('') || `<div class="kmut">${tr('연결된 기기가 없습니다', 'No paired devices')}</div>`}</div></div>` : '';
+  const projs = k.on && (k.projects || []).length ? `<div><h2>${tr('폰에 보일 프로젝트', 'Projects shown on the phone')}</h2><div class="klist">${k.projects.map(p => `<div><div class="grow"><b>${esc(p.name)}</b></div><div class="seg" role="group" aria-label="${esc(p.name)}">${[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([v, ko, en]) => `<button type="button" data-act="phone" data-project="${esc(p.name)}" data-v="${v}" aria-pressed="${p.on === (v === 'on')}">${tr(ko, en)}</button>`).join('')}</div></div>`).join('')}</div></div>` : '';
+  return `<section class="card keeper" aria-label="${tr('Keeper (폰 연결)', 'Keeper (phone link)')}"><div class="khero"><div class="grow"><h2>${tr('Keeper (폰 연결)', 'Keeper (phone link)')}</h2>${main}</div>${cta}</div>${devs}${projs}</section>`;
+}
+// the dialog: the paid notice, and the pairing steps (invite → QR / link → the six digits → done)
+function kdlg(html, onClose) {
+  const back = document.activeElement;
+  $('#keeperbox').innerHTML = html;
+  $('#keeperdlg').hidden = false;
+  KP.close = () => { $('#keeperdlg').hidden = true; clearInterval(KP.timer); KP.timer = 0; KP.close = null; if (back && back.isConnected) back.focus(); if (onClose) onClose(); };
+  const f = $('#keeperbox').querySelector('input,button'); if (f) f.focus();
+}
+const kdSteps = n => `<div class="ksteps">${[tr('초대 코드', 'Invite'), tr('QR · 링크', 'QR / link'), tr('숫자 확인', 'Match digits'), tr('완료', 'Done')].map((x, i) => `<span class="${i + 1 === n ? 'on' : ''}">${i + 1} ${x}</span>`).join('')}</div>`;
+function kpairDraw() {
+  const p = KP.pair;
+  if (!p) return;
+  const title = `<h2 id="kdtitle">${tr('폰 연결', 'Pair a phone')}</h2>`;
+  const cancel = `<button class="btn" type="button" data-act="kcancel">${tr('취소', 'Cancel')}</button>`;
+  let body;
+  if (p.step === 1) body = `${kdSteps(1)}<p class="sub" style="margin:0">${tr('처음 연결할 때만 필요합니다. hivemux.dev 에서 받은 초대 코드를 넣으세요.', 'Needed for the first phone only. Paste the invite code from hivemux.dev.')}</p>
+      <input class="text" id="kinvite" autocomplete="off" spellcheck="false" aria-label="${tr('초대 코드', 'Invite code')}" value="${esc(p.invite || '')}">
+      <div class="row" style="justify-content:flex-end">${cancel}<button class="btn primary" type="button" data-act="kstart"${p.busy ? ' disabled' : ''}>${tr('다음', 'Next')}</button></div>`;
+  else if (p.step === 2) {
+    const qr = Array.isArray(p.qr) && p.qr.length ? `<img alt="${tr('QR 코드', 'QR code')}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(kpQr(p.qr))}">` : '';
+    body = `${kdSteps(2)}<div class="kqr">${qr}<div style="flex:1 1 200px;min-width:0"><p style="margin:0 0 8px">${tr('폰 카메라로 QR 을 찍거나, 아래 링크를 폰에서 여세요.', 'Scan the QR with the phone camera, or open the link on the phone.')}</p><div class="klink">${esc(p.link)}</div><p class="sub" style="margin:8px 0 0">${tr('폰에서 열면 다음 단계로 넘어갑니다. (기다리는 중…)', 'The next step starts when the phone opens it. (waiting…)')}</p></div></div>
+      <div class="row" style="justify-content:flex-end">${cancel}</div>`;
+  } else if (p.step === 3) body = `${kdSteps(3)}<p style="margin:0">${tr('폰 화면에 같은 숫자가 보이나요?', 'Does the phone show the same digits?')}</p><div class="ksas" aria-live="polite">${esc(p.sas)}</div>
+      <div class="row" style="justify-content:flex-end">${cancel}<button class="btn danger" type="button" data-act="kdeny"${p.busy ? ' disabled' : ''}>${tr('아님', 'No match')}</button><button class="btn primary" type="button" data-act="kapprove"${p.busy ? ' disabled' : ''}>${tr('맞음', 'Match')}</button></div>
+      <p class="sub" style="margin:0">${tr('다르면 누군가 중간에 끼어든 것입니다. 연결을 끊고 처음부터 다시 하세요.', 'If they differ, someone may be in the middle. Stop and start again.')}</p>`;
+  else body = `${kdSteps(4)}<p style="margin:0"><b>${esc(p.device || tr('새 기기', 'New device'))}</b> · ${tr('연결됨', 'paired')}</p><p class="sub" style="margin:0">${tr('이제 폰에서 팀 화면을 볼 수 있습니다.', 'The phone can now show your team pages.')}</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" type="button" data-act="kdone">${tr('닫기', 'Close')}</button></div>`;
+  const box = $('#keeperbox');
+  const keep = box.querySelector('input') === document.activeElement;
+  box.innerHTML = title + body;
+  if (keep && $('#kinvite')) $('#kinvite').focus();
+}
+function kpairOpen() {
+  KP.pair = { step: (KP.st && KP.st.paired > 0) ? 0 : 1, id: '', invite: '' };
+  kdlg('', () => { KP.pair = null; keeperLoad(); });
+  if (KP.pair.step === 0) kpairStart(''); else kpairDraw();
+}
+async function kpairStart(invite) {
+  const p = KP.pair; p.busy = true; kpairDraw();
+  const r = await post('/team/keeper/pair-start', invite ? { invite } : {});
+  if (KP.pair !== p) return;
+  p.busy = false;
+  if (!r.ok) { p.step = 1; kpairDraw(); toast(kpSay(r)); return; }
+  Object.assign(p, { id: r.pairId, link: r.link, qr: r.qr, step: 2 }); kpairDraw();
+  clearInterval(KP.timer); KP.timer = setInterval(kpairPoll, 2000);
+}
+async function kpairPoll() {
+  const p = KP.pair;
+  if (!p || !p.id || p.polling) return;
+  p.polling = true;
+  const r = await post('/team/keeper/pair-poll', { pairId: p.id });
+  p.polling = false;
+  if (KP.pair !== p || !r.ok) return;
+  if (r.state === 'sas' && p.step < 3) { p.sas = r.sas; p.step = 3; kpairDraw(); }
+  else if (r.state === 'done') { p.device = r.device; p.step = 4; clearInterval(KP.timer); kpairDraw(); }
+  else if (['denied', 'expired', 'failed'].includes(r.state)) { toast(r.state === 'expired' ? tr('시간이 지나 연결이 닫혔습니다', 'The pairing timed out') : tr('연결하지 못했습니다', 'Pairing did not go through')); p.id = ''; KP.close(); }
+}
+async function kpairEnd(action, say) {
+  const p = KP.pair;
+  if (!p) return;
+  if (p.id) { p.busy = true; kpairDraw(); const r = await post('/team/keeper/' + action, { pairId: p.id }); if (!r.ok) toast(kpSay(r)); }
+  if (say) toast(say);
+  if (KP.close) KP.close();
 }
 function renderSetup(m) {
   const t = team();
@@ -2426,13 +2541,13 @@ function renderSetup(m) {
   const running = t.roles.filter(r => r.running).length, off = t.roles.length - running;
   m.className = 'setup';
   m.innerHTML = `
+    ${keeperRow()}
     <section class="card teambar" aria-label="${tr('팀 설정', 'Team settings')}">
         ${MODES() ? `<div class="moderow"><b>${tr('팀 운영 방식', 'Team mode')}</b>
           <div class="seg" role="group" aria-label="${tr('팀 운영 방식', 'Team mode')}">${MODE_NAMES.map(([k, ko, en]) => `<button type="button" data-act="mode" data-mode="${esc(k)}" aria-pressed="${t.mode === k}">${tr(ko, en)}</button>`).join('')}<button type="button" class="custom" aria-pressed="${!t.mode}" ${t.mode ? 'disabled' : ''} title="${tr('역할마다 수준을 직접 정한 상태입니다. 위의 방식을 고르면 모든 역할이 그 방식을 따릅니다', 'Levels set role by role; picking a mode puts every role on it')}">${tr('직접 설정', 'Custom')}</button></div>
           <span>${tr(`사용량 균형의 ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}배`, `Usage ${(teamW(t.roles) / Math.max(1, baseW(t.roles))).toFixed(1)}× balanced`)}</span></div>` : ''}
         <div class="moderow"><b>${tr('완료 알림', 'Done notifications')}</b>
           <div class="seg" role="group" aria-label="${tr('완료 알림', 'Done notifications')}">${[['lead', '리드만', 'Lead only'], ['all', '모든 역할', 'Every role']].map(([k, ko, en]) => `<button type="button" data-act="notify" data-v="${esc(k)}" aria-pressed="${(t.notify || 'lead') === k}" title="${tr('입력이 필요할 때는 모든 역할이 알립니다', 'Every role still tells you when it needs input')}">${tr(ko, en)}</button>`).join('')}</div></div>
-        ${phoneRow()}
         ${t.pages ? `<div class="moderow"><b>${tr('보여 줄 문서', 'Docs to show')}</b>
           <div class="seg" role="group" aria-label="${tr('보여 줄 문서', 'Docs to show')}">${[['local', 'HTML 파일', 'HTML files'], ['artifact', 'claude.ai', 'claude.ai']].map(([k, ko, en]) => `<button type="button" data-act="pages" data-v="${esc(k)}" aria-pressed="${t.pages === k}" title="${k === 'local' ? tr('공유하자고 할 때만 claude.ai 에 올립니다', 'Published on claude.ai only when you want it shared') : tr('아티팩트로 올립니다', 'Published as artifacts')}">${tr(ko, en)}</button>`).join('')}</div></div>` : ''}
     </section>
@@ -2955,9 +3070,21 @@ const ACT = {
       tr('적용', 'Apply'), async () => { const r = await post('/team/mode', { ...P(), mode }); if (!r.ok) toast(r.say); t.roles.filter(x => x.running).forEach(x => { S.edited[x.id] = true; }); S.sig = ''; load(); });
   },
   phone: async b => {
-    const go = async () => { const r = await post('/team/phone', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); if (typeof r.on === 'boolean') S.phone = { project: S.project, on: r.on }; else if (r.none) S.phone = { project: S.project, none: true }; else S.phone = null; S.sig = ''; load(); };
-    if (b.dataset.v === 'on' && !(S.phone && S.phone.on)) ask(tr('폰에 보이기', 'Show on phone'), tr('이 프로젝트의 팀 페이지를 폰에서 볼 수 있게 됩니다. 내용이 이 Mac 밖으로 나갑니다.', 'This project\'s team page will be viewable on your phone. Its content leaves this Mac.'), tr('보이기', 'Show'), go);
+    const pr = b.dataset.project;
+    const go = async () => { const r = await post('/team/phone', { project: pr, value: b.dataset.v }); if (!r.ok) toast(r.say); keeperLoad(); };
+    if (b.dataset.v === 'on' && b.getAttribute('aria-pressed') !== 'true') ask(tr('폰에 보이기', 'Show on phone'), tr('이 프로젝트의 팀 페이지를 폰에서 볼 수 있게 됩니다. 내용이 이 Mac 밖으로 나갑니다.', 'This project\'s team page will be viewable on your phone. Its content leaves this Mac.'), tr('보이기', 'Show'), go);
     else go(); },
+  kpaid: () => kdlg(`<h2 id="kdtitle">${tr('Keeper 는 유료 추가 기능입니다', 'Keeper is a paid add-on')}</h2><ul style="margin:0;padding-left:18px"><li>${tr('폰과 차에서 팀 화면을 보고 답하기', 'See and answer your team from phone and car')}</li><li>${tr('이 Mac 에는 추가 기능이 설치돼 있지 않습니다', 'The add-on is not installed on this Mac')}</li></ul>
+      <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-act="kdone">${tr('닫기', 'Close')}</button><a class="btn primary" href="https://hivemux.dev" target="_blank" rel="noopener" style="text-decoration:none">hivemux.dev</a></div>`),
+  kon: async b => { b.disabled = true; const r = await post('/team/keeper/on', {}); if (!r.ok) toast(kpSay(r)); await keeperLoad(); },
+  koff: async b => { b.disabled = true; const r = await post('/team/keeper/off', {}); if (!r.ok) toast(kpSay(r)); await keeperLoad(); },
+  kpair: () => kpairOpen(),
+  kstart: () => kpairStart(($('#kinvite') || {}).value ? $('#kinvite').value.trim() : ''),
+  kapprove: async () => { const p = KP.pair; p.busy = true; kpairDraw(); const r = await post('/team/keeper/pair-approve', { pairId: p.id, sas: p.sas }); p.busy = false; if (!r.ok) toast(kpSay(r)); kpairDraw(); kpairPoll(); },
+  kdeny: () => kpairEnd('pair-deny', tr('연결을 취소했습니다', 'Pairing stopped')),
+  kcancel: () => (KP.pair ? kpairEnd('pair-cancel') : KP.close && KP.close()),
+  kdone: () => { if (KP.close) KP.close(); },
+  krevoke: b => ask(tr('기기 지우기', 'Remove device'), tr(`${b.dataset.label} 을(를) 지울까요? 이 기기에서 팀 화면이 바로 닫힙니다.`, `Remove ${b.dataset.label}? Its team pages close at once.`), tr('지우기', 'Remove'), async () => { const r = await post('/team/keeper/revoke', { device: b.dataset.id }); if (!r.ok) toast(kpSay(r)); keeperLoad(); }),
   notify: async b => { const r = await post('/team/notify', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); S.sig = ''; load(); },
   pages: async b => { const r = await post('/team/pages', { ...P(), value: b.dataset.v }); if (!r.ok) toast(r.say); else { toast(tr('새 대화부터 적용합니다. 도구는 역할을 다시 시작할 때 바뀝니다.', 'Applies from the next conversation; tools change when a role starts again.')); } S.sig = ''; load(); },
   orphans: async b => { b.disabled = true; const r = await post('/team/orphans/close', P()); toast(r.say || tr('닫았습니다', 'Closed.')); S.sig = ''; load(); },
