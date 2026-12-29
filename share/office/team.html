@@ -1806,21 +1806,23 @@ function pastItems(t) {
   const who = pq => String(pq.head).replace(/\s*\((?:답변함|답변 받음|answered)[^)]*\)/i, '');
   return (t.past || []).filter(pq => pq && pq.head != null).map(pq => ({ id: 'p:' + pq.i + ':' + pq.at, kind: 'past', title: (qParse(pq.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || who(pq), who: who(pq), at: pq.at, pq }));
 }
+// an answer that went through leaves the waiting list at once (it shows under Past); a failed one stays with its text
+const sentOk = k => { const s = S.sends[k]; return !!s && !s.kind && (s.st === 'sent' || s.st === 'done'); };
 function turnItems(t) {
   const out = [], trust = t.roles.filter(r => r.trust);
   if (trust.length) out.push({ id: 'trust', kind: 'approve', title: tr('이 폴더를 신뢰할지 확인', 'Trust this folder'), who: trust.map(r => r.name).join(', '), trust });
   t.roles.filter(r => kOf(r) === 'wait' && !r.trust).forEach(r => out.push({ id: 'w:' + r.id, kind: 'approve', title: tr(`${r.name}의 응답 대기`, `${r.name} is waiting`), who: r.name, since: r.since, r }));
   const base = out.length, qs = t.questions || [], have = new Set(qs.map(qKey));
   const item = (q, ghost) => ({ id: 'q:' + qKey(q), kind: 'q', ghost, title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r: qRole(t, q) });
-  qs.forEach(q => out.push(item(q, false)));
+  qs.filter(q => !sentOk(qKey(q))).forEach(q => out.push(item(q, false)));
   // a question that was sent and then closed stays where it was until the person leaves it / 보내고 닫힌 질문은 그 자리에 남는다
-  Object.entries(S.sends).filter(([k, s]) => !s.kind && !have.has(k) && s.pk === PK() && s.st !== 'failed').sort((a, b) => a[1].ord - b[1].ord)
+  Object.entries(S.sends).filter(([k, s]) => !s.kind && !have.has(k) && s.pk === PK() && (s.st === 'ready' || s.st === 'sending')).sort((a, b) => a[1].ord - b[1].ord)
     .forEach(([k, s]) => out.splice(Math.min(base + s.ord, out.length), 0, item(s.q, true)));
   // the card being viewed does not vanish when its question is withdrawn or closed elsewhere: it stays, saying so, until another is picked
   // 보던 카드는 질문이 거두어지거나 다른 데서 닫혀도 사라지지 않는다. 다른 것을 고를 때까지 그 말을 하며 남는다
   qs.forEach((q, n) => { S.seenQ[qKey(q)] = { q, ord: n, pk: PK() }; });
   const sel = String(S.tsel || '').startsWith('q:') ? S.seenQ[S.tsel.slice(2)] : null;
-  if (sel && !have.has(S.tsel.slice(2)) && sel.pk === PK() && !out.some(x => x.id === S.tsel)) out.splice(Math.min(base + sel.ord, out.length), 0, { ...item(sel.q, true), gone: true });
+  if (sel && !have.has(S.tsel.slice(2)) && !sentOk(S.tsel.slice(2)) && sel.pk === PK() && !out.some(x => x.id === S.tsel)) out.splice(Math.min(base + sel.ord, out.length), 0, { ...item(sel.q, true), gone: true });
   return out;
 }
 const TCHIP = { past: ['done', '답함', 'Answered'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'] };
@@ -1948,7 +1950,12 @@ function turnLive(t) {
   if (scope === 'past') S.tkind = 'past'; else if (!TKINDS.some(k => k[0] === S.tkind)) S.tkind = 'all';
   const all = S.tkind === 'past' ? pastItems(t) : turnItems(t), cnt = k => k === 'past' ? pastItems(t).length : k === 'all' ? turnItems(t).length : turnItems(t).filter(x => x.kind === k).length;
   const its = all.filter(x => S.tkind === 'all' || x.kind === S.tkind);
-  if (!its.some(x => x.id === S.tsel)) { S.tsel = (its[0] || {}).id; S.bqKey = null; }
+  if (!its.some(x => x.id === S.tsel)) {
+    // the picked one left (sent): the next waiting one follows it, else the one before
+    const ord = S.tord || [], at = ord.indexOf(S.tsel), nx = at < 0 ? null : [...ord.slice(at + 1), ...ord.slice(0, at).reverse()].map(id => its.find(x => x.id === id)).find(Boolean);
+    S.tsel = (nx || its[0] || {}).id; S.bqKey = null;
+  }
+  S.tord = its.map(x => x.id);
   if (scope === 'all') return turnAll();
   put('#t-filter', TKINDS.map(([k, ko, en]) => `<button type="button" data-act="tkind" data-k="${esc(k)}" aria-pressed="${S.tkind === k}">${tr(ko, en)} ${cnt(k)}</button>`).join(''));
   put('#t-scope', scopeSeg());
