@@ -133,6 +133,8 @@ class EscapeAudit(unittest.TestCase):
     # helper whose own interpolations these tests check. A new or changed expression fails until someone has read where it comes from.
     REVIEWED = {
         '',
+        "stuck && r ? `T` : ''",   # delivered rows: buttons with esc()'d attributes
+        "rows.join('')",   # sentRows: every cell esc()'d
         "(k.devices || []).map(d => `T`).join('') || `T`",
         "[, , , ].map((x, i) => `T`).join('')",
         "[['on', '폰에 보이기', 'Show on phone'], ['off', '폰에서 숨기기', 'Hide from phone']].map(([v, ko, en]) => `T`).join('')",

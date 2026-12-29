@@ -1789,6 +1789,7 @@ function renderTurn(m) {
     <div class="tgrid sdgrid"><section class="card tlist" aria-label="${tr('목록', 'List')}"><div class="lbl">${tr('가장 오래 기다린 순', 'Oldest wait first')}</div><div id="t-list" role="listbox"></div>
       <div class="tkeys muted small" id="t-keys"><span><kbd>J</kbd> <kbd>K</kbd> ${tr('이동', 'Move')}</span><span><kbd>E</kbd> ${tr('확인', 'Mark read')}</span></div></section>
     <section class="tdetail sdetail" aria-label="${tr('상세', 'Detail')}" id="t-detail"></section></div>
+    <section class="card tsent" id="t-sent" aria-label="${tr('전달됨', 'Delivered')}" hidden></section>
     <div class="card bbar" id="b-bar"><span id="b-info"></span><span id="b-st" class="bst"></span><button class="btn" type="button" data-act="qrefresh" id="b-refresh">${tr('질문 갱신', 'Check questions')}</button><button class="btn primary" type="button" data-act="qsendall" id="b-all">${tr('모두 보내기', 'Send all')}</button></div></div>`;
   S.bqKey = null; sendPurge();
   m.oninput = e => { const ta = e.target.closest('textarea[data-q]'); if (ta) { S.drafts[ta.dataset.q] = ta.value; draftMark(ta.dataset.q); boardBar(team()); } };
@@ -1808,6 +1809,8 @@ function pastItems(t) {
 }
 // an answer that went through leaves the waiting list at once (it shows under Past); a failed one stays with its text
 const sentOk = k => { const s = S.sends[k]; return !!s && !s.kind && (s.st === 'sent' || s.st === 'done'); };
+// a question with an answer on its way or delivered never comes back as a card (it is in the Delivered row or Past)
+const sentHeld = k => { const s = S.sends[k]; return !!s && !s.kind && s.st !== 'failed'; };
 function turnItems(t) {
   const out = [], trust = t.roles.filter(r => r.trust);
   if (trust.length) out.push({ id: 'trust', kind: 'approve', title: tr('이 폴더를 신뢰할지 확인', 'Trust this folder'), who: trust.map(r => r.name).join(', '), trust });
@@ -1815,14 +1818,11 @@ function turnItems(t) {
   const base = out.length, qs = t.questions || [], have = new Set(qs.map(qKey));
   const item = (q, ghost) => ({ id: 'q:' + qKey(q), kind: 'q', ghost, title: (qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70)) || String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), who: String(q.head).replace(/\s*\((?:답을 기다림|waiting[^)]*)\)/i, ''), q, r: qRole(t, q) });
   qs.filter(q => !sentOk(qKey(q))).forEach(q => out.push(item(q, false)));
-  // a question that was sent and then closed stays where it was until the person leaves it / 보내고 닫힌 질문은 그 자리에 남는다
-  Object.entries(S.sends).filter(([k, s]) => !s.kind && !have.has(k) && s.pk === PK() && (s.st === 'ready' || s.st === 'sending')).sort((a, b) => a[1].ord - b[1].ord)
-    .forEach(([k, s]) => out.splice(Math.min(base + s.ord, out.length), 0, item(s.q, true)));
   // the card being viewed does not vanish when its question is withdrawn or closed elsewhere: it stays, saying so, until another is picked
   // 보던 카드는 질문이 거두어지거나 다른 데서 닫혀도 사라지지 않는다. 다른 것을 고를 때까지 그 말을 하며 남는다
-  qs.forEach((q, n) => { S.seenQ[qKey(q)] = { q, ord: n, pk: PK() }; });
+  qs.filter(q => !sentOk(qKey(q))).forEach((q, n) => { S.seenQ[qKey(q)] = { q, ord: n, pk: PK() }; });   // n counts what is drawn, not answers already sent
   const sel = String(S.tsel || '').startsWith('q:') ? S.seenQ[S.tsel.slice(2)] : null;
-  if (sel && !have.has(S.tsel.slice(2)) && !sentOk(S.tsel.slice(2)) && sel.pk === PK() && !out.some(x => x.id === S.tsel)) out.splice(Math.min(base + sel.ord, out.length), 0, { ...item(sel.q, true), gone: true });
+  if (sel && !have.has(S.tsel.slice(2)) && !sentHeld(S.tsel.slice(2)) && sel.pk === PK() && !out.some(x => x.id === S.tsel)) out.splice(Math.min(base + sel.ord, out.length), 0, { ...item(sel.q, true), gone: true });
   return out;
 }
 const TCHIP = { past: ['done', '답함', 'Answered'], approve: ['alert', '승인', 'Approval'], q: ['wait', '질문', 'Question'] };
@@ -1875,6 +1875,15 @@ function sendRow(t, x) {
   const rl = qRefLine(t, x.q);
   if (rl && !draftOn(x.q)) return `<span class="sst s-${esc(rl.c)}">${esc(rl.t)}</span>`;
   return `<span class="sst${draftOn(x.q) ? ' s-draft' : ''}">${draftOn(x.q) ? tr('✎ 작성 중', '✎ Writing') : ''}</span>`;
+}
+// delivered answers whose role has not recorded them yet: outside the waiting list, with the wait reason and, after 10 min, Wake / Open window / 전달됐지만 아직 기록 전인 답
+const sentList = t => Object.entries(S.sends).filter(([k, s]) => !s.kind && s.st === 'sent' && s.q && s.pk === PK());
+function sentRows(t) {
+  const rows = sentList(t).map(([k, s]) => {
+    const q = s.q, r = qRole(t, q), stuck = Date.now() - s.at > STUCK_MS, ttl = qParse(q.body).text.replace(/[*_`#>]/g, '').trim().split('\n')[0].slice(0, 70) || String(q.head);
+    return `<div class="srow" data-sent="${esc(k)}"><div class="lt"><b>${esc(ttl)}</b><span class="sst s-sent">${esc(sendLine(t, q, s))}</span><span class="sprev">${esc(s.text)}</span></div>${stuck && r ? `<span class="srow-a"><button class="btn small" type="button" data-act="qwake" data-role="${esc(q.role || '')}" data-head="${esc(q.head)}">${tr('깨우기', 'Wake it')}</button>${r.pane ? `<button class="btn ghost small" type="button" data-act="goto" data-pane="${esc(r.pane)}">${tr('창 열기', 'Open window')}</button>` : ''}</span>` : ''}</div>`;
+  });
+  return rows.length ? `<div class="lbl">${tr('전달됨 · 역할이 받아 기록하기를 기다리는 답', 'Delivered · waiting for the role to record it')}</div>${rows.join('')}` : '';
 }
 function qDetail(t, x) {
   const q = x.q, k = qKey(q), pq = qParse(q.body), links = qLinks(q.body), r = x.r || leadOf(t), s = S.sends[k], lock = sendLocked(s) || !!x.gone, id = qDom(k);
@@ -1973,6 +1982,7 @@ function turnLive(t) {
     put('#t-detail', NARROW.matches ? its.map(x => `<div data-item="${esc(x.id)}" style="display:contents">${itemDetail(t, x)}</div>`).join('') || `<div class="card item quiet"><p>${tr('기다리는 것이 없습니다.', 'Nothing is waiting.')}</p></div>` : !sel ? '' : itemDetail(t, sel));
   }
   const keys = $('#t-keys'); if (keys) keys.hidden = S.tkind === 'past';
+  const sr = sentRows(t); put('#t-sent', sr); $('#t-sent').hidden = !sr;
   boardBar(t);
 }
 // the board is read-only: what is shipping, what the lead wrote, what each role is on. Answers live on the My turn tab.
@@ -2358,6 +2368,7 @@ function boardCards(text) {
   }
   return parts.filter(p => p.h || p.b.join('').trim()).map(p => `<div class="card${/사용자에게|for the user/i.test(p.h) ? ' me' : ''}">${p.h ? `<h3>${esc(boardHead(p.h))}</h3>` : ''}<div class="md">${mdLite(p.b.join('\n'))}</div></div>`).join('');
 }
+const sendJumpItem = t => turnItems(t).find(y => y.q && S.sends[qKey(y.q)] && S.sends[qKey(y.q)].st !== 'done');
 function boardBar(t) {
   const qs = (t && t.questions) || [], ready = qs.filter(q => !sendLocked(sendOf(q)) && qCompose(q)), who = [...new Set(ready.map(q => (qRole(t, q) || {}).name || '?'))];
   const info = $('#b-info'), all = $('#b-all');
@@ -2367,7 +2378,7 @@ function boardBar(t) {
   all.disabled = !ready.length;
   const sv = Object.values(S.sends), c = st => sv.filter(x => st.includes(x.st)).length;
   const sum = [c(['ready', 'sending']) && tr(`보내는 중 ${c(['ready', 'sending'])}`, `Sending ${c(['ready', 'sending'])}`), c(['sent']) && tr(`전달됨 ${c(['sent'])}`, `Delivered ${c(['sent'])}`), c(['done']) && tr(`처리됨 ${c(['done'])}`, `Handled ${c(['done'])}`), c(['failed']) && tr(`못 보냄 ${c(['failed'])}`, `Not sent ${c(['failed'])}`)].filter(Boolean).join(' · ');
-  put('#b-st', sum ? `<button type="button" class="btn small" data-act="sendjump">${esc(sum)}</button>` : '');
+  put('#b-st', sum ? (sendJumpItem(t) || sentList(t).length ? `<button type="button" class="btn small" data-act="sendjump">${esc(sum)}</button>` : `<span class="muted small">${esc(sum)}</span>`) : '');
   $('#b-bar').hidden = !(qs.length || sv.length) || S.tkind === 'past';     // nothing to answer in Past (QA 12-19)
 }
 // Sending waits 5 s with an Undo; the drafts stay until it goes. Every answer has its own timer and state, so a second
@@ -3057,7 +3068,7 @@ const ACT = {
     toast(r.say || (r.ok ? '' : tr('확인을 부탁하지 못했습니다', 'Could not ask for a check.')));
   },
   qwake: async b => { b.disabled = true; const r = await post('/team/question/wake', { ...P(), role: b.dataset.role, head: b.dataset.head }); toast(r.say || (r.ok ? tr('깨웠습니다', 'Woke it') : tr('깨우지 못했습니다', 'Could not wake it'))); b.disabled = false; },
-  sendjump: () => { const t = team(), x = turnItems(t).find(y => y.q && S.sends[qKey(y.q)] && S.sends[qKey(y.q)].st !== 'done'); if (x) { S.tsel = x.id; S.bqKey = null; turnLive(t); sdReveal($('#t-detail')); } },
+  sendjump: () => { const t = team(), x = sendJumpItem(t); if (x) { S.tsel = x.id; S.bqKey = null; turnLive(t); sdReveal($('#t-detail')); } else { const e = $('#t-sent'); if (e && !e.hidden) e.scrollIntoView({ block: 'center' }); } },
   note: b => noteDrawer(b.dataset.id),
   noteclose: () => { $('#ndrawer').hidden = true; },
   open: b => { S.sel = b.dataset.id; setTab('setup'); },

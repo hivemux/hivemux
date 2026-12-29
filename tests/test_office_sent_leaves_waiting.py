@@ -11,9 +11,11 @@ class SentLeavesWaiting(unittest.TestCase):
         self.assertIn("(s.st === 'sent' || s.st === 'done')", T)
         items = fn("function turnItems(t)")
         self.assertIn("qs.filter(q => !sentOk(qKey(q))).forEach(q => out.push(item(q, false)));", items)
-        # the ghost row of a closed question is kept only while it is still going out; a failed send is not a ghost either (it is in the file)
-        self.assertIn("(s.st === 'ready' || s.st === 'sending'))", items)
-        self.assertIn("!sentOk(S.tsel.slice(2))", items)   # no "closed" card for the question just sent
+        # a send in flight is never put back into the waiting list (qa F2: a stale index skipped a question)
+        self.assertNotIn("s.st === 'sending'", items)
+        self.assertNotIn("s.ord", items)
+        self.assertIn("!sentHeld(S.tsel.slice(2))", items)   # no "closed" card for a question whose answer is on its way
+        self.assertIn("qs.filter(q => !sentOk(qKey(q))).forEach((q, n) => { S.seenQ", items)   # its place counts drawn cards only
 
     def test_a_failed_send_stays_with_its_text(self):
         flush = fn("async function flushSends")
@@ -27,6 +29,20 @@ class SentLeavesWaiting(unittest.TestCase):
         self.assertIn("S.tord = its.map(x => x.id);", live)
         # nothing left: tsel becomes undefined and the list and detail show the empty state
         self.assertIn("Nothing is waiting.", T)
+
+    def test_a_delivered_answer_stays_reachable_outside_the_waiting_list(self):
+        # qa F5 / lead: a delivered answer has no card; its wait reason, Wake and Open window sit in a row of its own
+        rows = fn("function sentRows(t)")
+        self.assertIn("!s.kind && s.st === 'sent' && s.q && s.pk === PK()", T)
+        self.assertIn("sendLine(t, q, s)", rows)
+        self.assertIn('data-act="qwake"', rows)
+        self.assertIn('data-act="goto"', rows)
+        self.assertIn("Date.now() - s.at > STUCK_MS", rows)
+        self.assertIn("const sr = sentRows(t); put('#t-sent', sr); $('#t-sent').hidden = !sr;", T)
+        self.assertIn('id="t-sent"', T)
+        # the board-bar "Delivered n" is a button only when there is somewhere to go, and goes to the row
+        self.assertIn("sendJumpItem(t) || sentList(t).length ? `<button", fn("function boardBar(t)"))
+        self.assertIn("e.scrollIntoView", T[T.index("sendjump:"):T.index("note: b =>")])
 
 
 if __name__ == "__main__":

@@ -893,3 +893,8 @@ html:has(.hm-dd-pop, .hm-ctx, .hm-fsmenu, .hm-more:not([hidden]), .qprev:not([hi
 .hdr .dlrow .dl.soon { color: var(--warn, #b7791f); font-weight: 600; }
 .hdr .dlrow .dl.over { color: var(--bad, #c0392b); font-weight: 600; }
 .hdr .dlrow[hidden] { display: none; }
+.tsent[hidden] { display: none; }
+.tsent .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line2); }
+.tsent .srow .lt { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tsent .srow .sprev { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.tsent .srow-a { display: flex; gap: 8px; }
