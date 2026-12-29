@@ -5718,6 +5718,14 @@ def question_answer(session, answers):
                 end -= 1
             lines.insert(end, tr(f"- **사용자 답 (팀 화면)**: {done[i]}", f"- **The user's answer (team page)**: {done[i]}"))
             lines[i] = answered(lines[i], stamp)
+        # the answer waits in the inbox before the file says it is answered, so a poll that sees the question gone also sees the hold (no timer on the page)
+        # 답은 파일이 답변함이라고 말하기 전에 받은편지함에 놓는다: 질문이 사라진 것을 본 poll 은 기다림도 본다
+        queued = {}
+        for rid, pane, msg in msgs:
+            try:
+                queued[rid] = inbox_of(session)[0].send(rid, "user", msg, "action", 0, "")
+            except SystemExit:
+                pass
         if done:
             _put(path, "\n".join(lines) + "\n")
     # every answer goes through the inbox, the one idle-check: it is typed at once when the role rests, else it waits there
@@ -5725,11 +5733,11 @@ def question_answer(session, answers):
     # 답은 모두 받은편지함으로 (하나의 쉼 확인): 역할이 쉬면 바로, 아니면 거기서 기다렸다 저절로 나간다. 기다림은 실패가 아니다
     waits, codes = [], {}
     for (rid, pane, msg), (name, _) in zip(msgs, sent):
-        try:
-            mid, got = send_msg(session, rid, msg, "user")
-        except SystemExit:
+        mid = queued.get(rid)
+        if mid is None:
             left.append((name, tr("입력창에 넣지 못함", "could not be put in"), rid))
             continue
+        got = deliver_msg(session, rid)
         if not got:
             why = hold_of(folder, rid, pane)
             if why == "free":      # resting, empty box, still waiting: type it now, and log that it had to be retried
@@ -6374,10 +6382,16 @@ def send_msg(session, to, text, frm="", kind="action", at=0, thread=""):
         die(tr(f"{to} 역할이 없습니다", f"No role {to}"))
     mid = ib.send(to, frm or "user", text, kind, at, thread)
     if kind == "action":
-        got = ib.deliver(to, inbox_typer(session)) == "typed"
-        inbox_arm(ib, session, folder)
-        return mid, got
+        return mid, deliver_msg(session, to)
     return mid, False
+
+
+def deliver_msg(session, to):
+    """Try once to type what waits for a role; True if typed. The step after send_msg's write, apart for a caller that must write first / 한 번 쳐 본다"""
+    ib, session, folder = inbox_of(session)
+    got = ib.deliver(to, inbox_typer(session)) == "typed"
+    inbox_arm(ib, session, folder)
+    return got
 
 
 PHONE_MAX = 2000

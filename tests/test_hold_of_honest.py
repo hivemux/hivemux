@@ -53,7 +53,7 @@ class SendReturnsCodes(unittest.TestCase):
         os.makedirs(os.path.join(d, ".hivemux"))
         qpath = os.path.join(d, "q.md")
         open(qpath, "w", encoding="utf-8").write("## planner · 10:55 (waiting for an answer)\nWhich?\n")
-        keys = ("project", "load", "team_dir", "panes", "send_msg", "hold_of", "prompt_free", "tmux", "label", "log_prompt", "locked")
+        keys = ("project", "load", "team_dir", "panes", "deliver_msg", "_put", "hold_of", "prompt_free", "tmux", "label", "log_prompt", "locked")
         saved = {k: getattr(team, k) for k in keys}
         self.addCleanup(lambda: [setattr(team, k, v) for k, v in saved.items()])
         role = {"id": "planner", "name": "planner", "name_en": "planner", "lead": False}
@@ -65,11 +65,15 @@ class SendReturnsCodes(unittest.TestCase):
         team.prompt_free = lambda p: True
         team.label = lambda r: r["id"]
         team.log_prompt = lambda *a, **k: None
-        team.send_msg = lambda *a, **k: ("m1", False)
+        team.deliver_msg = lambda *a, **k: False
+        seen = []
+        real_put = team._put
+        team._put = lambda path, text: (seen.append(len(hivemux_inbox.Inbox(d).waiting("planner"))), real_put(path, text))[1]
         team.hold_of = lambda folder, rid, pane: "busy"
         os.replace(qpath, os.path.join(d, "questions.md"))
         r = team.question_answer("s", [{"index": 0, "head": "planner · 10:55 (waiting for an answer)", "text": "A"}])
         self.assertEqual(r["held"], {"planner": "busy"})
+        self.assertEqual(seen, [1])      # the answer waits in the inbox before the file marks it answered: a poll in between sees the hold
 
 
 class SameWords(unittest.TestCase):

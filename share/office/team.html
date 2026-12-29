@@ -2433,7 +2433,7 @@ function sendSettle(t) {
   Object.entries(S.sends).forEach(([k, s]) => {
     // the server marks a question answered when it takes the answer, so "gone from the file" only means taken: while the role
     // still holds it (busy, a dialog, a draft) it is not handled / 서버는 답을 받으면 답변함으로 표시하니 파일에서 사라져도 받았다는 뜻뿐: 역할이 아직 쥐고 있으면 처리된 것이 아니다
-    const held = s.q && ((qRole(t, s.q) || {}).hold || (Date.now() - s.at < 8000 && s.hold));   // the POST's own held answer counts: a poll between the file write and the inbox put saw no hold
+    const held = s.q && ((qRole(t, s.q) || {}).hold);
     if (!s.kind && s.pk === pk && !have.has(k) && !held && (s.st === 'sent' || s.st === 'sending')) s.st = s.st === 'sent' ? 'done' : s.st;
   });
   sendsSave();
