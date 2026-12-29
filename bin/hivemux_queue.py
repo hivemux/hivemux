@@ -314,7 +314,7 @@ class Queue:
             if os.path.exists(p):
                 shutil.move(p, os.path.join(done, f"{stem}.{stamp}{ext}"))
         import hivemux_logs
-        hivemux_logs.log(os.path.join(done, "closed.log"), f"{stamp}\t{role}\t{task}\t{how}\t{' '.join(str(reason).split())}")
+        hivemux_logs.append(os.path.join(done, "closed.log"), f"{stamp}\t{role}\t{task}\t{how}\t{' '.join(str(reason).split())}")
         import hivemux_inbox
         hivemux_inbox.Inbox(self.folder).close_queue_notices(role, task)       # the role's reject notice is settled with it / 알림도 같이 끝
         return True
@@ -322,12 +322,12 @@ class Queue:
     def resent_by(self, role):
         """{task: {tasks that re-sent it under another name}} from closed.log: the explicit --resends links, nothing guessed"""
         links = {}
+        import hivemux_logs
         try:
-            with open(os.path.join(self.q, "rejected", "closed", "closed.log")) as f:
-                for line in f:
-                    p = line.rstrip("\n").split("\t")
-                    if len(p) >= 5 and p[1] == role and p[3] == "resent" and p[4] and p[4] != p[2]:
-                        links.setdefault(p[2], set()).add(p[4])
+            for line in hivemux_logs.lines(os.path.join(self.q, "rejected", "closed", "closed.log")):
+                p = line.rstrip("\n").split("\t")
+                if len(p) >= 5 and p[1] == role and p[3] == "resent" and p[4] and p[4] != p[2]:
+                    links.setdefault(p[2], set()).add(p[4])
         except OSError:
             pass
         return links

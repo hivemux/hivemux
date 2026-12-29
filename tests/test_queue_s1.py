@@ -55,6 +55,19 @@ class RejectOpenTest(Base):
         self.assertIn("dropped\tsuperseded:fix3", log)
 
 
+    def test_closed_log_is_never_turned_over_so_resend_links_stay(self):
+        q = self.rejected()
+        cl = os.path.join(q.q, "rejected", "closed")
+        os.makedirs(cl, exist_ok=True)
+        log = os.path.join(cl, "closed.log")
+        with open(log, "w") as f:
+            f.write("1\tr2\told\tresent\tnewname\t\n")
+            f.write(("9999999999\tr9\tz\tdropped\t" + "x" * 200 + "\n") * 6000)         # past the 1 MiB a log is turned over at
+        q.close_reject("r2", "fix2", "dropped", "later")
+        self.assertFalse(os.path.exists(log + ".1"))
+        self.assertEqual(q.resent_by("r2"), {"old": {"newname"}})
+
+
 del Base
 if __name__ == "__main__":
     unittest.main()
