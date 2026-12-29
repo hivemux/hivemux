@@ -14,6 +14,9 @@ HM_ROOT="$(cd "$HM_BIN/.." && pwd)"
 # Homebrew: use the version-independent opt path so upgrades keep working
 case "$HM_ROOT" in */Cellar/hivemux/*/libexec) HM_ROOT="${HM_ROOT%%/Cellar/*}/opt/hivemux/libexec"; HM_BIN="$HM_ROOT/bin" ;; esac
 SHARE="$HM_ROOT/share"
+# The login agent (launchd) and other bare environments have no ~/.local/bin on PATH, where setup links the add-ons: without it
+# "hivemux remote run" exits 64 there and the agent restarts for ever
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin" ;; esac
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hivemux"
 # This computer's hivemux as your files name it: a link in its data folder to where it is installed, made by setup.
 # The lines put in your dotfiles name the link with $HOME (tmux, the shell) or ~ (Claude Code), not this install's
