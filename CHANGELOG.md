@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.133 — 2026-12-30
+
+- The first tab of the HQ window and of every page's top menu is now **Hive** (벌집); the app as a whole stays HQ (본부). The word is translated in every language the pages speak, and a test fails if a language lacks it.
+- **My turn**: the detail card no longer shrinks to its floor under a tall answers tray (the tray takes at most 28% of the height and its scroll bar stays visible). An answer that went through leaves the waiting list at once and the next question is shown; a send in flight is never put back into the list, a failed send keeps its text, and a delivered answer sits in its own **Delivered** row with its wait reason and **Wake** / **Open window** after 10 minutes.
+- The **Answers** tab is now called **Chat** (채팅) on every screen: threads read oldest first and open at the first unread one, a compose box starts a new thread to a role, opening a thread clears its unread at once, and **Mark all done** sits in the list. Picking a shorter thread keeps your place, and J/K keep working after a click on a row.
+- Project picker opens with the highlight on the current project, centered; clearing the filter returns to it. Switching project puts every scroller back at the top, while a refresh of the same project keeps its place.
+- Team page: the request box is a new request for the lead on both screens and is tall enough for its placeholder in English; the add-role form sends from the button and Enter, and the page keeps its height under the sidebar after a short pick.
+- Main gate: a refused `git merge` or `reset` on the base branch changes nothing, the pre-check also sees a merge message given after the commit, and a plain-terminal user is told how to get back (`git status`, then `git reset --hard HEAD`).
+- `closed.log` is kept as a ledger, so a rotation no longer drops the links from a resent piece to its first one.
+- Tests that mean "no add-on installed" stay hermetic with `HIVEMUX_NO_LOCAL_BIN`.
+
 ## 0.1.132 — 2026-12-27
 
 - Disk tidy, on by default for every team: a clean worktree whose branch is merged goes by itself after 6 hours; one idle for 3 days (not merged) loses only its rebuildable build folders; a merged one left with changes for 7 days is saved into a git ref for 30 days and removed (`hivemux worktree restore <name>` brings it back); one install of `node_modules` per lockfile is shared; scratch folders of ended sessions go. It runs when the branch moves, every few hours and at once when free disk is under 10%. Never touched: uncommitted work (except the saved case), commits only that worktree holds, running processes, kept worktrees, team role branches. See it first with `hivemux worktree tidy --dry-run` and in `.hivemux/cleanup.log`; knobs and the off switch (`enabled = false`) are the `[tidy]` table in `team.toml` or `~/.local/share/hivemux/tidy.toml`.
