@@ -87,7 +87,7 @@
     const root = document.createElement('div'); root.className = 'hm-dd';
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hm-dd-btn'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
     root.append(btn); sel.after(root);
-    let pop = null, q = '', cur = 0, shown = [];
+    let pop = null, q = '', cur = 0, shown = [], home = false;   // home: the next draw puts the highlight on the current project, centered
     const items = () => [...sel.options].map(o => ({ i: o.index, name: o.dataset.name || o.textContent, team: o.dataset.team === '1', mac: o.dataset.mac || '', turn: +o.dataset.turn || 0, marks: (o.dataset.marks || '').split('\u0001').filter(Boolean), on: o.selected }));
     const chips = (it, small) => (it.turn ? `<span class="hm-turn${small ? ' sm' : ''}">${it.turn}</span>` : '') + it.marks.map(m => `<span class="hm-chip${small ? ' sm' : ''}">${esc(m)}</span>`).join('');
     const drawBtn = () => {
@@ -104,8 +104,9 @@
       const t = q.trim().toLowerCase(), all = items().filter(x => !t || x.name.toLowerCase().includes(t) || x.marks.join(' ').toLowerCase().includes(t));
       // the ones with an extension working on them first, then the rest, each group by Mac / 확장이 일하는 프로젝트 먼저, 그다음 나머지. Mac 별로
       shown = [...all.filter(x => x.turn && !x.mac), ...all.filter(x => !x.turn && x.marks.length && !x.mac), ...all.filter(x => !x.turn && !x.marks.length && !x.mac), ...all.filter(x => x.mac)];
+      if (home) cur = Math.max(0, shown.findIndex(x => x.on));   // cur indexes `shown` (sorted), not the options
       cur = Math.max(0, Math.min(cur, shown.length - 1));
-      const list = pop.querySelector('.hm-dd-list');
+      const list = pop.querySelector('.hm-dd-list'), top = list.scrollTop;
       let last = null, html = '';
       shown.forEach((x, k) => {
         const g = x.mac ? '\u21c4 ' + x.mac : x.turn ? tr('\ub098\ub97c \uae30\ub2e4\ub9ac\ub294 \ud504\ub85c\uc81d\ud2b8', 'Waiting for me') : '';
@@ -114,11 +115,13 @@
         html += `<div class="hm-dd-opt${k === cur ? ' hot' : ''}${x.on ? ' on' : ''}" role="option" aria-selected="${x.on}" data-k="${k}"><span class="hm-dd-name">${esc(x.name)}</span>${x.team ? '<span class="hm-dd-team"></span>' : ''}${chips(x)}<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>`;
       });
       list.innerHTML = html || `<div class="hm-dd-none">\u2014</div>`;
-      const hot = list.querySelector('.hot'); if (hot) hot.scrollIntoView({ block: 'nearest' });
+      list.scrollTop = top;
+      const hot = list.querySelector('.hot'); if (hot) hot.scrollIntoView({ block: home ? 'center' : 'nearest' });
+      home = false;
     };
     const open = () => {
       if (pop) return close();
-      q = ''; cur = Math.max(0, items().findIndex(x => x.on));
+      q = ''; home = true;
       const L = document.documentElement.lang || 'ko', ph = globalThis.hmTr ? globalThis.hmTr(L, '프로젝트 찾기', 'Find a project') : L === 'ko' ? '프로젝트 찾기' : 'Find a project';
       pop = document.createElement('div'); pop.className = 'hm-dd-pop'; pop.setAttribute('role', 'listbox');
       pop.innerHTML = `<input class="hm-dd-q" type="text" autocomplete="off" spellcheck="false" aria-label="${esc(ph)}" placeholder="${esc(ph)}"><div class="hm-dd-list"></div>`;
@@ -128,7 +131,7 @@
       pop.style.left = Math.max(8, Math.min(r.left / z, innerWidth / z - 300)) + 'px'; pop.style.top = (r.bottom / z + 4) + 'px'; pop.style.minWidth = Math.max(r.width / z, 260) + 'px';
       btn.setAttribute('aria-expanded', 'true'); drawList();
       const qi = pop.querySelector('.hm-dd-q'); qi.focus();
-      qi.oninput = () => { q = qi.value; cur = 0; drawList(); };
+      qi.oninput = () => { q = qi.value; cur = 0; home = !q.trim(); drawList(); };
       qi.onkeydown = e => {
         if (e.key === 'Escape') { close(); btn.focus(); }
         else if (e.key === 'ArrowDown') { cur = Math.min(shown.length - 1, cur + 1); drawList(); e.preventDefault(); }
