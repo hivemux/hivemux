@@ -15,6 +15,24 @@ class DetailInView(unittest.TestCase):
         self.assertIn("overflow: auto", m.group(1))
         self.assertIn(".sdetail.sd-stacked", T)
 
+    def test_tall_tray_below_cannot_squeeze_the_card(self):
+        # a long answers tray under the block once shrank the card to its 240px floor while the list was ~1000px tall
+        m = re.search(r"\n\.sdetail \{([^}]*)\}", T).group(1)
+        self.assertIn("min(var(--tail, 0px), 28vh)", m)
+        self.assertNotIn("- var(--tail, 0px))", m)
+        self.assertIn(".sdetail::-webkit-scrollbar", T)   # the card's own scroll bar stays visible: a scrolling card never looks cut
+
+    def test_browser_long_card(self):
+        # tests/browser/detail_long_card.mjs against a preview: HX_DETAIL_BASE=http://127.0.0.1:<port> HX_DETAIL_PROJECT=<name>
+        import subprocess
+        base = os.environ.get("HX_DETAIL_BASE")
+        if not base:
+            self.skipTest("set HX_DETAIL_BASE to a preview server to run the browser check")
+        r = subprocess.run(["node", os.path.join(os.path.dirname(__file__), "browser", "detail_long_card.mjs"), base, os.environ.get("HX_DETAIL_PROJECT", "hivemux")], capture_output=True, text=True, timeout=180)
+        if r.returncode == 3:
+            self.skipTest(r.stdout.strip())
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_every_list_detail_screen_uses_it(self):
         for needle in ('class="tgrid sdgrid"', 'class="tdetail sdetail"', 'class="orgwrap sdgrid', 'class="card sheet3 sdetail"',
                        'class="agrid sdgrid"', 'class="card athread sdetail"'):

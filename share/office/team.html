@@ -267,7 +267,9 @@ details.more > summary { cursor: pointer; font-size: 13px; font-weight: 700; col
 /* one path for every list+detail screen (My turn, Answers, Config): the detail sticks under the measured header bottom
    (--stick), is as tall as the room left (--tail) with its own scroll; stacked under its list it flows (sd-stacked, set in JS)
    목록+상세 화면 모두 한 길: 상세는 잰 머리 아래(--stick)에 붙고, 남은 높이만큼만 커서 안에서 스크롤. 목록 밑에 쌓이면 그냥 흐른다 */
-.sdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); scroll-margin-top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - var(--tail, 0px))); overflow: auto; align-self: flex-start; }
+.sdetail { position: sticky; top: calc(var(--stick, 120px) + 8px); scroll-margin-top: calc(var(--stick, 120px) + 8px); max-height: max(240px, calc(100vh - var(--stick, 120px) - 16px - min(var(--tail, 0px), 28vh))); overflow: auto; align-self: flex-start; }
+/* the page below the block (a tall answers tray) may take at most 28vh of the card's room; the scroll bar stays visible so a card that scrolls never looks cut / 아래 쟁반이 커도 카드 높이는 28vh 까지만 줄고, 스크롤 막대는 늘 보인다 */
+.sdetail::-webkit-scrollbar { width: 8px; } .sdetail::-webkit-scrollbar-thumb { background: var(--edge, #c9c9d2); border-radius: 4px; } .sdetail::-webkit-scrollbar-track { background: transparent; }
 .sdetail.sd-stacked { position: static; max-height: none; overflow: visible; }
 .sheet3 > .shh { padding: 14px 22px 10px; margin: 0; }
 .orgwrap .sheet3 > .shh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
