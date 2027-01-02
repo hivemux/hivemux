@@ -1,0 +1,15 @@
+{
+  "kind": "Identity guessed from exact text shape",
+  "why": "Session identity (custom title) was grepped from the transcript as a fixed no-space JSON string, a guess that broke when the writer's spacing changed.",
+  "pattern": "grep[^|]*'\"type\":\"custom-title\",\"customTitle\":",
+  "paths": [
+    "bin"
+  ],
+  "allowed": [
+    "bin/hivemux-sdk"
+  ],
+  "instead": "Read the title through the shared, whitespace-tolerant lookup or recorded id, not a hand-written fixed-format grep.",
+  "examples": [
+    "c08d5627be91"
+  ]
+}
