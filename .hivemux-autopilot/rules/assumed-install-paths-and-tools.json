@@ -1,0 +1,18 @@
+{
+  "kind": "Hardcoded macOS open/pbcopy",
+  "why": "Calling macOS-only `open` and `pbcopy` directly breaks opening and copying on Linux.",
+  "pattern": "\\[\"(open|pbcopy)\"[],]",
+  "paths": [
+    "bin/hivemux-open-ui",
+    "bin/hivemux-ports",
+    "bin/hivemux-ports-ui",
+    "bin/hivemux-show"
+  ],
+  "allowed": [
+    "bin/hivemux-os"
+  ],
+  "instead": "Run the shared wrapper: [OS, \"open\", ...] or [OS, \"copy\"], where OS is bin/hivemux-os.",
+  "examples": [
+    "9bd363d47e6e"
+  ]
+}
