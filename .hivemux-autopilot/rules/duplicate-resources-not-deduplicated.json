@@ -1,0 +1,15 @@
+{
+  "kind": "Hand-written macOS-only open/copy calls",
+  "why": "Scripts call macOS `open` and `pbcopy` directly, so they break on Linux; the fix moved them to the shared hivemux-os helper.",
+  "pattern": "\\[ *\"(open|pbcopy)\" *[],]",
+  "paths": [
+    "bin"
+  ],
+  "allowed": [
+    "bin/hivemux-os"
+  ],
+  "instead": "Call the shared helper: run [OS, \"open\", ...] or [OS, \"copy\"] (bin/hivemux-os) instead of open or pbcopy.",
+  "examples": [
+    "9bd363d47e6e"
+  ]
+}
